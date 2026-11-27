@@ -37,6 +37,12 @@
 
 ## 源码与历史版本
 
-`src` 保存与发行包对应的工作台源码。第三方许可见 [THIRD-PARTY.md](THIRD-PARTY.md) 及包内 `licenses`。`packaging/v0.2-local` 保存此次本机构建配方，其依赖的原工作区布局见该目录说明；不是可在任意空目录直接执行的独立构建系统。
+`src` 保存与发行包对应的工作台源码。第三方许可见 [THIRD-PARTY.md](THIRD-PARTY.md) 及包内 `licenses`。`packaging/v0.2-local` 保存原始发行配方。新电脑可按[独立 Windows 构建指南](packaging/windows/README.md)重建便携包。
 
 [v0.1.0 发布记录与原便携包](https://github.com/DSHwithdsh/music-workbench-portable/releases/tag/v0.1.0) 继续保留。
+
+## 维护交接与 Mac 构建
+
+从[维护交接总览](HANDOVER.md)查找源码、依赖、构建、发行和验收资料。
+
+Apple Silicon Mac 可下载[构建预览包](https://github.com/DSHwithdsh/music-workbench-portable/releases/download/v0.2.0/MusicWorkbench-0.2.0-Mac-ARM64-BuildKit.zip)，按[Mac 构建说明](macos-v0.2/Mac使用说明.txt)在本机生成应用。原生应用与 DMG 仍待 Mac 验收。

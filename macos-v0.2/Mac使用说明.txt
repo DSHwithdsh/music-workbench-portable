@@ -2,11 +2,12 @@ Music 工作台 v0.2 Mac 移植预览
 目标：Apple Silicon，用户指定的 macOS 27。
 
 当前目录是移植源码与构建素材，不是已经通过 Mac 验收的安装包。
-Windows 主程序、旧版便携包与已部署服务均保留。
+本包包含 ARM64 下载器、fre:ac 构建输入、Docker 服务素材和相关许可。
 
 在 Mac 上构建
 1. 安装 Homebrew（https://brew.sh/）。如需下载音乐，还需安装并启动 Apple Silicon 版 Docker Desktop；本地转码和标签功能不需要 Docker。
-2. 完整复制并解压本构建包。在终端运行：zsh 在Mac上构建.command
+2. 完整解压 BuildKit ZIP。在终端运行：zsh 在Mac上构建.command
+   从 Git 源码构建时，可先安装 Go 并在 macos-v0.2 运行 python3 prepare_assets.py，下载固定输入并编译下载器。有 BuildKit ZIP 时可直接使用预置素材。
 3. 入口会安装 Homebrew 构建依赖、建立本目录内的 Python 虚拟环境，再生成原生 ARM64 .app 和 DMG。构建过程需要联网和足够磁盘空间。
 4. 构建器必须先通过源码检查、实际音频测试、冻结 EXE 的工具检查、测试及窗口初始化，再生成 DMG。失败时请查看 build/reports 与终端输出，不要把未通过检查的 dist 目录当作正式发行版。
 5. 成功后打开 dist 中的 DMG，把 MusicWorkbench.app 拖到 Applications。成品包含 Python、下载器、完整 freac.app、FFmpeg/MP4Box 及其收集的依赖。工具依赖扫描会拒绝残留的 Homebrew 绝对加载路径。

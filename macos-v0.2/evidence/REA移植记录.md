@@ -12,7 +12,7 @@
 | AAC 实现 | Mac fre:ac 采用 CoreAudio：`--encoder=coreaudio -- -f AAC -b 128`；继续检查 AAC-LC 与音频时长 | freac v1.1.7 src/startconsole.cpp 和 BoCA CoreAudio 源码；参数正确性测试不等于实际编码通过 |
 | 解密服务 | 官方 ARM64 wrapper，独立 Docker 容器，两个端口只绑定127.0.0.1；交互登录不把账号密码写到 Docker Env/Cmd 或启动脚本 | 计划、目录及容器所有权约束有宿主测试；Docker Desktop、MFA、完整下载仍待真实 Mac 用户验收 |
 
-完整初始 REA 记录保存在 `windows-v02-rea.json` 及后续合并证据文件；只分析此次指定产物，不读取原账号脚本或登录状态。
+表中列出静态分析结论及证据标识。宿主验证范围见 BUILD-STATUS.json，ARM64 下载器来源见 BUILD-PROVENANCE.json。
 
 Mac 源码与冻结程序构建检查会另存 `build/reports`。GitHub macOS 26 或 macOS 15 ARM64 runner 的运行证据与用户 macOS 27 的最终验收应分别记录；没有实际运行证据的项保持未验证。
 

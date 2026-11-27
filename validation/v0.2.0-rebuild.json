@@ -1,0 +1,30 @@
+{
+  "version": "0.2.0",
+  "date": "2026-11-27",
+  "host": "Windows 11 x64",
+  "python": "3.14.7",
+  "pyinstaller": "6.22.3",
+  "mutagen": "1.48.1",
+  "build": {
+    "source": "GitHub v0.2 application source",
+    "baseline_sha256": "1956c71c8435de7345d1041cb8a8cfda66adf8279787cb5a2df6dd084aba75f5",
+    "baseline_source": "Local copy of the published v0.2.0 Windows portable ZIP, verified against its public SHA256",
+    "dependency_setup": "Validated with local copies of the pinned Python dependencies",
+    "new_test_zip_sha256": "bdc7fc705ee07cd9bebbc26faf5d89f74c9d8394164c569fe333b063fca831cd",
+    "published_windows_binaries": "unchanged"
+  },
+  "checks": {
+    "zip_integrity_and_sha256_manifest_entries": 691,
+    "fresh_extraction_in_path_with_spaces_and_chinese": "passed",
+    "runtime_path_restricted_to_windows_system32": "passed",
+    "gui_initialization": "passed",
+    "flac_and_aac_lc_encoding": "passed",
+    "tag_and_pipeline_tests_passed": 18,
+    "bundled_wsl_service_plan": "passed",
+    "inno_setup_7_1_1_compilation": "passed"
+  },
+  "pending": [
+    "Standard installer shortcut and uninstall registration on a clean PC",
+    "First-time WSL setup, service import, subscription login, and end-to-end download on a clean PC"
+  ]
+}
