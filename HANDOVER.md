@@ -2,14 +2,14 @@
 
 | 资料 | 位置 |
 | --- | --- |
-| Windows v0.2 便携版、安装版、校验文件 | [v0.2.0 Release](https://github.com/DSHwithdsh/music-workbench-portable/releases/tag/v0.2.0) |
+| Windows v0.2.1 便携版、安装版、校验文件 | [GitHub Release](https://github.com/DSHwithdsh/music-workbench-portable/releases/tag/v0.2.1) |
 | Windows v0.1 便携版与历史发布记录 | [v0.1.0 Release](https://github.com/DSHwithdsh/music-workbench-portable/releases/tag/v0.1.0) |
 | Windows 应用源码、测试和使用说明 | [src](src)、[使用说明](使用说明.md) |
 | Windows 构建流程、Python 依赖版本、安装器配方 | [Windows 构建指南](packaging/windows/README.md)、[v0.2 原始构建配方](packaging/v0.2-local) |
 | Mac 源码、构建脚本、固定版本的依赖来源 | [macos-v0.2](macos-v0.2)、[GitHub Actions](.github/workflows/build-macos-v02.yml) |
-| Mac v0.2 Apple Silicon 构建预览包 | [BuildKit ZIP](https://github.com/DSHwithdsh/music-workbench-portable/releases/download/v0.2.0/MusicWorkbench-0.2.0-Mac-ARM64-BuildKit.zip)、[构建说明](macos-v0.2/Mac使用说明.txt) |
-| 设计取舍、组件边界与后续验收 | [集成与验收笔记](docs/integration-notes.md)、[Windows 发布验收](validation/v0.2.0.json)、[Windows 重建验证](validation/v0.2.0-rebuild.json)、[Mac 构建状态](macos-v0.2/BUILD-STATUS.json) |
-| v0.2 变更及第三方材料 | [变更记录](CHANGELOG-v0.2.0.md)、[第三方组件](THIRD-PARTY.md)、[Mac 依赖及许可](macos-v0.2/licenses/SOURCES.txt) |
+| Mac v0.2.1 Apple Silicon 构建预览包 | [BuildKit ZIP](https://github.com/DSHwithdsh/music-workbench-portable/releases/download/v0.2.1/MusicWorkbench-0.2.1-Mac-ARM64-BuildKit.zip)、[构建说明](macos-v0.2/Mac使用说明.txt) |
+| 设计取舍、组件边界与后续验收 | [集成与验收笔记](docs/integration-notes.md)、[v0.2.1 发布验收](validation/v0.2.1.json)、[v0.2.0 历史重建验证](validation/v0.2.0-rebuild.json)、[Mac 构建状态](macos-v0.2/BUILD-STATUS.json) |
+| v0.2.1 变更及第三方材料 | [变更记录](CHANGELOG-v0.2.1.md)、[第三方组件](THIRD-PARTY.md)、[Mac 依赖及许可](macos-v0.2/licenses/SOURCES.txt) |
 
 ## 接手维护
 

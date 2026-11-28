@@ -1,13 +1,7 @@
 {
-  "version": "0.2.0-mac-port.1",
+  "version": "0.2.1",
   "target": "Apple Silicon / macOS 27",
   "native_downloader": "built; REA observed Mach-O arm64",
-  "host_tests": {
-    "tests": 30,
-    "success": true,
-    "host": "Windows-11-10.0.26200-SP0",
-    "aac_implementation": "Windows FDK; Mac CoreAudio arguments tested separately"
-  },
   "Mac_app_and_DMG": "requires macOS native build; not established by this source archive",
   "pending_target_checks": [
     "macOS 27 GUI",
@@ -15,7 +9,12 @@
     "frozen dylib resolution",
     "Docker login and full download"
   ],
-  "Windows_source_and_releases": "hashes unchanged",
   "accounts_music_and_logs": "excluded",
-  "GitHub_Actions": "Recipe published. No completed native build recorded at handover."
+  "GitHub_Actions": "Recipe published. No completed native build recorded at handover.",
+  "v0.2.0_host_tests": {
+    "tests": 30,
+    "success": true,
+    "host": "Windows-11-10.0.26200-SP0",
+    "aac_implementation": "Windows FDK; Mac CoreAudio arguments tested separately"
+  }
 }

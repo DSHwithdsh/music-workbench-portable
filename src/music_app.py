@@ -4,16 +4,20 @@ from __future__ import annotations
 import os
 import queue
 import subprocess
+import sys
 import threading
+import uuid
 from pathlib import Path
 import tkinter as tk
 from tkinter import filedialog, messagebox, scrolledtext, ttk
 
-from music_core import ROOT, Pipeline, Settings, parse_links, scan_folder, service_status
+from music_core import SERVICE_OPTIONS, ROOT, Pipeline, Settings, parse_links, scan_folder
+import service_manager
+from service_manager import inspect_environment
 
 
 class MusicApp:
-    def __init__(self, root):
+    def __init__(self, root, *, interactive=True):
         self.root = root
         self.root.title("AMDL × fre:ac · 音乐工作台")
         self.root.geometry("1080x700")
@@ -27,6 +31,10 @@ class MusicApp:
         self.closing = False
         self.last_report = None
         self.service_process = None
+        self.service_started_by_app = False
+        self.service_session = None
+        self.service_checking = False
+        self.service_action = None
         try:
             self.settings = Settings.load()
         except Exception as exc:
@@ -40,10 +48,14 @@ class MusicApp:
                      for name in ("amdl_root", "freac", "output", "workers", "storefront", "musictag")}
         self.phase = tk.StringVar(value="就绪 · 粘贴链接下载，或选择已有音频转码")
         self.service = tk.StringVar(value="正在检查解密服务…")
+        self.service_vars = {key: tk.BooleanVar(root, value=getattr(self.settings, key))
+                             for key in SERVICE_OPTIONS}
+        self.service_checkboxes = []
         self._style()
         self._build()
         self.root.protocol("WM_DELETE_WINDOW", self.close)
         self.root.after(100, self.poll)
+        self.startup_open_pending = interactive and self.settings.auto_open_service_on_startup
         self.root.after(200, self.refresh_service)
 
     def _style(self):
@@ -125,6 +137,8 @@ class MusicApp:
         self.save_button.pack(side="right")
         ttk.Label(settings_tab, text="地区应与账号对应。原 AMDL 的 config.yaml 继续生效；输出目录由本工具指定。", style="Muted.TLabel").grid(row=4, column=0, columnspan=3, sticky="w", pady=(8, 0))
 
+        self.service_options(settings_tab).grid(row=5, column=0, columnspan=3, sticky="w")
+
         preset = ttk.LabelFrame(outer, text="输出方案", padding=(12, 8))
         preset.pack(fill="x", pady=(12, 7))
         self.preset_buttons = []
@@ -163,9 +177,18 @@ class MusicApp:
         ttk.Label(footer, text="原文件保留 · 成品校验后提交 · 已有成品校验后跳过 · 双击结果查看详情", style="Muted.TLabel").pack(side="left")
         ttk.Button(footer, text="日志与任务报告", command=lambda: self.open_folder(ROOT / "logs")).pack(side="right")
 
+    def service_options(self, parent):
+        frame = ttk.Frame(parent)
+        for key, label in SERVICE_OPTIONS.items():
+            widget = ttk.Checkbutton(frame, text=label, variable=self.service_vars[key])
+            widget.pack(anchor="w")
+            self.service_checkboxes.append(widget)
+        return frame
+
     def read_settings(self):
         data = {key: variable.get().strip() for key, variable in self.vars.items()}
         data["workers"] = int(data["workers"])
+        data.update({key: var.get() for key, var in self.service_vars.items()})
         return Settings(**data)
 
     def save_settings(self):
@@ -202,40 +225,116 @@ class MusicApp:
             self.selection_label.configure(text=f"已选 {len(values)} 个文件")
 
     def refresh_service(self):
+        if self.service_checking:
+            return
+        self.service_checking = True
+
         def check():
-            self.events.put(("service", service_status()))
+            self.events.put(("service", inspect_environment(ROOT)))
         threading.Thread(target=check, daemon=True).start()
 
-    def open_service(self):
+    def open_service(self, action="open"):
+        self.startup_open_pending = False
+        self.service_action = action
+        self.refresh_service()
+
+    def service_checked(self, result):
+        self.service_checking = False
+        action, self.service_action = self.service_action, None
+        status = result["status"]
+        labels = {
+            "running": ("服务运行中", "查看服务状态"),
+            "port_conflict": ("仅一个服务端口被占用，请检查 10020 和 20020", "检查端口"),
+            "state_error": ("服务状态异常", "查看详情"),
+            "distro_ready": ("离线环境已就绪，等待登录", "打开解密服务"),
+            "wsl_ready": ("WSL 已就绪，可导入离线镜像", "打开解密服务"),
+            "wsl_missing": ("需启用 WSL1", "启用 WSL1"),
+        }
+        description, button = labels[status]
+        self.service.set("解密服务：" + description)
+        self.service_button.configure(text=button)
+        if not action:
+            if self.startup_open_pending:
+                self.startup_open_pending = False
+                if status != "running" and not self.busy:
+                    self.open_service()
+            return
+        if self.busy or getattr(self, "tagging_busy", False):
+            return
+        if status == "running":
+            if action in ("download", "auto_download"):
+                self.download_ready()
+            else:
+                self.append_log(description)
+            return
         try:
-            if all(service_status().values()):
-                self.append_log("解密端口已就绪，继续使用现有服务")
-                self.refresh_service()
+            helper_alive = self.service_process is not None and self.service_process.poll() is None
+            if (action in ("download", "auto_download") and self.service_started_by_app and helper_alive
+                    and status in ("port_conflict", "wsl_ready", "distro_ready")):
+                self.download_ready(wait=True)
                 return
-            if self.service_process is not None and self.service_process.poll() is None:
-                self.append_log("解密服务窗口已经打开，请在该窗口查看启动状态")
+            if status in ("port_conflict", "state_error"):
+                raise ValueError(result.get("detail", description))
+            if helper_alive:
+                self.append_log("请在已打开的服务窗口中完成准备或登录。")
                 return
+            if action == "download" and status != "wsl_missing":
+                if not messagebox.askyesno("打开解密服务", "下载需要解密服务。现在打开服务窗口？"
+                                           "登录成功后将自动开始下载。", parent=self.root):
+                    return
             helper = ROOT / "service-tools/ServiceManager.exe"
-            if not helper.is_file():
-                raise ValueError("安装包缺少 ServiceManager.exe，请重新完整解压")
-            self.service_process = subprocess.Popen(
-                [str(helper), "--start"], cwd=ROOT,
+            if getattr(sys, "frozen", False):
+                if not helper.is_file():
+                    raise ValueError("安装包缺少 ServiceManager.exe，请重新完整解压")
+                command = [str(helper)]
+            else:
+                command = [sys.executable, str(Path(__file__).with_name("service_manager.py"))]
+            if status == "wsl_missing":
+                if not messagebox.askyesno("启用 WSL1", "现在以管理员权限启用 WSL1？"
+                                           "如需重启，将提示你保存工作并手动重启 Windows。",
+                                           parent=self.root):
+                    return
+                command.extend(["--enable-wsl", "--gui"])
+            else:
+                command.append("--start")
+            session = uuid.uuid4().hex
+            self.service_process = subprocess.Popen(command, cwd=ROOT,
+                env=dict(os.environ, MUSIC_WORKBENCH_ROOT=str(ROOT), MUSIC_WORKBENCH_SESSION=session),
                 creationflags=subprocess.CREATE_NEW_CONSOLE)
-            self.append_log("已打开安装版独立解密服务；首次会先准备环境，请在新窗口登录。下载结束后可关闭服务窗口。")
-            self.root.after(3000, self.refresh_service)
+            self.service_started_by_app = status != "wsl_missing"
+            self.service_session = session
+            if action in ("download", "auto_download") and self.service_started_by_app:
+                self.download_ready(wait=True)
+            else:
+                self.append_log("请按服务窗口提示操作。登录完成后，再点击下载。")
+            self.root.after(3000, self.monitor_service)
         except Exception as exc:
             messagebox.showerror("启动解密服务", str(exc), parent=self.root)
+
+    def monitor_service(self):
+        self.refresh_service()
+        if self.service_process is not None and self.service_process.poll() is None:
+            self.root.after(5000, self.monitor_service)
 
     def get_presets(self):
         return {"both": ("flac", "aac"), "flac": ("flac",), "aac": ("aac",), "none": ()}[self.mode.get()]
 
     def start_download(self):
+        if not self.busy and not getattr(self, "tagging_busy", False):
+            action = "auto_download" if self.service_vars["auto_open_service_before_download"].get() else "download"
+            self.open_service(action)
+
+    def download_ready(self, wait=False):
         try:
             links = parse_links(self.links.get("1.0", "end"))
             settings = self.read_settings()
             settings.check(download=True)
             presets = self.get_presets()
-            self.start(settings, lambda pipe: pipe.download(links, presets), downloading=True)
+            def work(pipe):
+                if not wait or pipe.wait_for_service(service_alive=lambda: (
+                        self.service_process is not None and self.service_process.poll() is None)):
+                    pipe.download(links, presets)
+            self.start(settings, work, downloading=True)
         except Exception as exc:
             messagebox.showerror("下载任务", str(exc), parent=self.root)
 
@@ -264,6 +363,21 @@ class MusicApp:
         except Exception as exc:
             messagebox.showerror("本地转码", str(exc), parent=self.root)
 
+    def close_download_service(self, pipe):
+        external = "解密服务为外部已有实例，保留运行未自动关闭"
+        if not self.service_started_by_app:
+            pipe.log(external)
+            return
+        process = self.service_process
+        if process is not None and process.poll() is None:
+            process.terminate()
+            process.wait(timeout=10)
+        stopped = service_manager.stop(ROOT, session=self.service_session)
+        self.service_process = None
+        self.service_started_by_app = False
+        self.service_session = None
+        pipe.log("已按设置自动关闭独立解密服务" if stopped else external)
+
     def start(self, settings, work, downloading=False):
         if self.busy:
             return
@@ -289,6 +403,12 @@ class MusicApp:
                 fatal = str(exc)
                 self.pipeline.log("任务错误：" + fatal)
             finally:
+                if downloading and settings.auto_close_service_after_download:
+                    try:
+                        self.close_download_service(self.pipeline)
+                    except Exception as exc:
+                        self.pipeline.log(f"自动关闭解密服务失败：{exc}")
+                    self.events.put(("refresh_service", None))
                 try:
                     report = self.pipeline.finish(fatal)
                     self.events.put(("done", report))
@@ -298,7 +418,7 @@ class MusicApp:
 
     def set_controls(self, enabled):
         state = "normal" if enabled else "disabled"
-        for widget in (self.download_button, self.convert_button, self.save_button, *self.preset_buttons):
+        for widget in (self.download_button, self.convert_button, self.save_button, self.service_button, *self.service_checkboxes, *self.preset_buttons):
             widget.configure(state=state)
         # Settings widgets remain readable; edits apply only to the next task.
 
@@ -322,9 +442,10 @@ class MusicApp:
                 kind, value = self.events.get_nowait()
                 if kind == "log":
                     self.append_log(value)
+                elif kind == "refresh_service":
+                    self.refresh_service()
                 elif kind == "service":
-                    text = " · ".join(f"{port} {'已就绪' if ready else '未启动'}" for port, ready in value.items())
-                    self.service.set("解密服务：" + text)
+                    self.service_checked(value)
                 elif kind == "phase":
                     self.phase.set(value)
                     self.stop_button.configure(text="完成当前曲目后停止" if "转码" in value else "当前链接完成后停止")

@@ -1,4 +1,4 @@
-Music 工作台 v0.2 Mac 移植预览
+Music 工作台 v0.2.1 Mac 移植预览
 目标：Apple Silicon，用户指定的 macOS 27。
 
 当前目录是移植源码与构建素材，不是已经通过 Mac 验收的安装包。
@@ -13,6 +13,7 @@ Music 工作台 v0.2 Mac 移植预览
 5. 成功后打开 dist 中的 DMG，把 MusicWorkbench.app 拖到 Applications。成品包含 Python、下载器、完整 freac.app、FFmpeg/MP4Box 及其收集的依赖。工具依赖扫描会拒绝残留的 Homebrew 绝对加载路径。
 
 运行
+搜索支持跨区回退。设置页可控制启动时打开服务、下载前等待服务及任务结束后关闭本应用启动的服务。
 界面保留“搜索发现”“下载与任务”“标签与歌词”“本地转码”等页面。标签来自 Apple 公开目录，歌词来自 LRCLIB；仅发送歌曲检索文字，不上传音频。支持标签候选预览、同步 LRC、封面补全、写入前备份及音频一致性检查。
 
 Mac 的 AAC 副本使用 fre:ac 的 CoreAudio AAC，按每声道128kbps生成立体声256kbps副本，并检查 AAC-LC。FLAC仍使用等级6并检查 PCM 一致。CoreAudio 与 Windows FDK 的输出字节不保证相同。

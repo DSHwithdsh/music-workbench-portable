@@ -118,8 +118,8 @@ def main():
     if not (stage / "Applications").exists():
         (stage / "Applications").symlink_to("/Applications", target_is_directory=True)
     shutil.copy2(BASE / "Mac使用说明.txt", stage / "Mac使用说明.txt")
-    disk = BASE / "dist/MusicWorkbench-0.2.0-mac-port.1-arm64.dmg"
-    run(["hdiutil", "create", "-volname", "MusicWorkbench v0.2 Mac", "-srcfolder", stage, "-ov", "-format", "UDZO", disk])
+    disk = BASE / "dist/MusicWorkbench-0.2.1-arm64.dmg"
+    run(["hdiutil", "create", "-volname", "MusicWorkbench v0.2.1 Mac", "-srcfolder", stage, "-ov", "-format", "UDZO", disk])
     disk.with_suffix(".dmg.sha256").write_text(sha(disk) + "  " + disk.name + "\n", encoding="ascii")
     print("Built and tested on " + platform.platform() + ": " + str(disk))
 

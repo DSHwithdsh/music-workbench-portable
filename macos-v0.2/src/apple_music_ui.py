@@ -2,6 +2,7 @@
 import json
 import os
 import queue
+import re
 import threading
 import tkinter as tk
 import webbrowser
@@ -9,8 +10,8 @@ from pathlib import Path
 from tkinter import messagebox, scrolledtext, ttk
 
 from music_app import MusicApp
-from music_catalog import artwork_png, item_url, lookup
-from music_core import ROOT, Settings, parse_links
+from music_catalog import STOREFRONTS, artwork_png, extract_apple_music_url, item_url, lookup
+from music_core import CONFIG, ROOT, Settings, parse_links
 
 RED = "#fa243c"
 INK = "#1d1d1f"
@@ -20,11 +21,11 @@ BORDER = "#e5e5ea"
 
 
 class AppleMusicApp(MusicApp):
-    def __init__(self, root):
+    def __init__(self, root, *, interactive=True):
         self.catalog_events = queue.Queue()
         self.query = tk.StringVar(root)
-        self.search_type = tk.StringVar(root, value="专辑")
-        self.catalog_country = tk.StringVar(root, value="gb")
+        self.search_type = tk.StringVar(root, value="综合")
+        self.catalog_country = tk.StringVar(root, value="cn")
         self.catalog_note = tk.StringVar(root, value="搜索歌曲、艺人或专辑，或粘贴 Apple Music 链接。")
         self.catalog_items = {}
         self.current_item = None
@@ -33,8 +34,11 @@ class AppleMusicApp(MusicApp):
         self.catalog_generation = 0
         self.art_generation = 0
         self.art_image = None
-        super().__init__(root)
-        self.root.title("Music 工作台 v0.2 Mac 移植预览 · 标签与歌词")
+        super().__init__(root, interactive=interactive)
+        if CONFIG.exists() and getattr(self.settings, "storefront", ""):
+            self.catalog_country.set(self.settings.storefront)
+        self.result_country = self.catalog_country.get()
+        self.root.title("Music 工作台 v0.2.1 Mac 移植预览 · 标签与歌词")
         # The .app icon is owned by macOS, not Tk iconbitmap.
         self.root.minsize(1040, 700)
         self.root.after(500, self.load_recent)
@@ -99,8 +103,14 @@ class AppleMusicApp(MusicApp):
         # Entry placeholders remain separate from actual search text.
         self.search_hint = ttk.Label(main, text="搜索歌曲、艺人、专辑，或粘贴 Apple Music 链接", style="Muted.TLabel")
         self.search_hint.pack(anchor="w", padx=29, pady=(0, 10))
-        ttk.Combobox(search_bar, textvariable=self.search_type, values=("专辑", "歌曲"), width=5, state="readonly").pack(side="left", padx=4)
-        ttk.Combobox(search_bar, textvariable=self.catalog_country, values=("gb", "us", "cn", "jp", "hk", "tw"), width=4, state="readonly").pack(side="left", padx=4)
+        ttk.Combobox(search_bar, textvariable=self.search_type, values=("综合", "歌曲", "专辑"), width=5, state="readonly").pack(side="left", padx=4)
+        country_choices = STOREFRONTS
+        saved_country = self.settings.storefront
+        if CONFIG.exists() and re.fullmatch(r"[a-z]{2}", saved_country or "") and saved_country not in country_choices:
+            country_choices += (saved_country,)
+        self.country_box = ttk.Combobox(search_bar, textvariable=self.catalog_country, values=country_choices,
+                                        width=4, state="readonly")
+        self.country_box.pack(side="left", padx=4)
         self.search_button = ttk.Button(search_bar, text="搜索 / 解析", command=self.search_catalog)
         self.search_button.pack(side="left", padx=(8, 0))
         tk.Frame(main, bg=BORDER, height=1).pack(fill="x")
@@ -262,6 +272,7 @@ class AppleMusicApp(MusicApp):
         ttk.Entry(row, width=5, textvariable=self.vars["storefront"]).pack(side="left", padx=10)
         self.save_button = ttk.Button(row, text="保存并检查路径", command=self.save_settings, style="Accent.TButton")
         self.save_button.pack(side="right")
+        self.service_options(page).pack(anchor="w")
         ttk.Label(page, text="搜索栏地区只影响目录检索；实际下载权限由账号决定。\n配置位于用户 Library/Application Support；解密服务使用独立 Docker 容器。", style="Muted.TLabel").pack(anchor="w", pady=15)
         ttk.Label(page, text="当前音乐库", font=("PingFang SC", 12, "bold")).pack(anchor="w", pady=(20, 8))
         ttk.Label(page, textvariable=self.vars["output"], style="Muted.TLabel").pack(anchor="w")
@@ -295,17 +306,14 @@ class AppleMusicApp(MusicApp):
             self.load_recent()
 
     def search_catalog(self):
-        query = self.query.get().strip()
-        if not query:
+        query = self.query.get()
+        if not query.strip():
             self.search_entry.focus_set()
             return
-        # Accept a Markdown link pasted from chat as well as an ordinary URL.
-        if query.startswith("[") and "](" in query and query.endswith(")"):
-            query = query.rsplit("](", 1)[1][:-1]
         self.catalog_generation += 1
         generation = self.catalog_generation
         country = self.catalog_country.get()
-        entity = "album" if self.search_type.get() == "专辑" else "song"
+        entity = {"综合": "all", "歌曲": "song", "专辑": "album"}.get(self.search_type.get(), "all")
         self.catalog_note.set("正在查询目录…")
         self.album_download_button.configure(state="disabled")
         self.track_download_button.configure(state="disabled")
@@ -322,7 +330,12 @@ class AppleMusicApp(MusicApp):
     def render_catalog(self, result):
         self.catalog_mode = result["mode"]
         self.current_url = result["url"]
-        self.catalog_country.set(result["country"])
+        self.result_country = result["country"]
+        if result.get("from_url"):
+            choices = tuple(self.country_box["values"])
+            if self.result_country not in choices and re.fullmatch(r"[a-z]{2}", self.result_country):
+                self.country_box.configure(values=choices + (self.result_country,))
+            self.catalog_country.set(self.result_country)
         self.catalog_tree.delete(*self.catalog_tree.get_children())
         self.catalog_items.clear()
         items = result["items"]
@@ -332,9 +345,13 @@ class AppleMusicApp(MusicApp):
         for index, item in enumerate(visible):
             is_track = item.get("kind") == "song"
             duration = item.get("trackTimeMillis", 0) // 1000
-            row = self.catalog_tree.insert("", "end", values=(item.get("trackNumber", index + 1) if is_track else "专辑",
+            number = index + 1
+            if self.catalog_mode in ("album", "song"):
+                number = item.get("trackNumber") or number
+            album_label = f"{item['trackCount']} 首歌曲" if item.get("trackCount") else "专辑"
+            row = self.catalog_tree.insert("", "end", values=(number if is_track else "专辑",
                 item.get("trackName") if is_track else item.get("collectionName", ""), item.get("artistName", ""),
-                item.get("collectionName", "") if is_track else f"{item.get('trackCount', '—')} 首歌曲",
+                item.get("collectionName", "") if is_track else album_label,
                 f"{duration // 60}:{duration % 60:02}" if duration else "—"))
             self.catalog_items[row] = item
         if self.catalog_mode == "playlist":
@@ -361,9 +378,13 @@ class AppleMusicApp(MusicApp):
             self.track_download_button.configure(state="disabled")
             return
         self.set_hero(collection or visible[0])
-        if self.catalog_mode == "song" and visible:
+        if visible and (self.catalog_mode == "song" or visible[0].get("kind") == "song"):
             first = self.catalog_tree.get_children()[0]
             self.catalog_tree.selection_set(first)
+            self.select_catalog()
+        if result.get("fallback_from"):
+            self.catalog_note.set(f"{result['fallback_from'].upper()} 目录无直接结果，已自动在 {result['country'].upper()} 目录找到 {len(visible)} 项结果 · 实际下载权限由账号决定")
+            return
         self.catalog_note.set(f"{len(visible)} {'首歌曲' if tracks and self.catalog_mode != 'search' else '项结果'} · {result['country'].upper()} 目录 · 实际下载音质以引擎取流结果为准")
 
     def set_hero(self, item):
@@ -395,7 +416,7 @@ class AppleMusicApp(MusicApp):
         selected = self.catalog_tree.selection()
         if selected:
             item = self.catalog_items.get(selected[0])
-            if item and self.catalog_mode == "search":
+            if item and self.catalog_mode == "search" and item is not self.current_item:
                 self.set_hero(item)
             self.track_download_button.configure(state="normal" if any(self.catalog_items.get(row, {}).get("kind") == "song" for row in selected) and not self.activity_busy() else "disabled")
 
@@ -404,14 +425,14 @@ class AppleMusicApp(MusicApp):
         if selected:
             item = self.catalog_items.get(selected[0], {})
             if item.get("collectionId"):
-                self.query.set(item_url(item, self.catalog_country.get()))
+                self.query.set(item_url(item, getattr(self, "result_country", "") or self.catalog_country.get()))
                 self.search_catalog()
 
     def download_album(self):
         if self.catalog_mode == "playlist" and self.current_url:
             links = [self.current_url]
         elif self.current_item:
-            links = [item_url(self.current_item, self.catalog_country.get())]
+            links = [item_url(self.current_item, getattr(self, "result_country", "") or self.catalog_country.get())]
         else:
             return
         self.queue_links(links)
@@ -419,7 +440,7 @@ class AppleMusicApp(MusicApp):
     def download_tracks(self):
         items = [self.catalog_items[row] for row in self.catalog_tree.selection() if self.catalog_items[row].get("kind") == "song"]
         if items:
-            self.queue_links([item_url(item, self.catalog_country.get(), track=True) for item in items])
+            self.queue_links([item_url(item, getattr(self, "result_country", "") or self.catalog_country.get(), track=True) for item in items])
 
     def queue_links(self, links):
         if self.activity_busy():
@@ -431,7 +452,7 @@ class AppleMusicApp(MusicApp):
 
     def open_apple(self):
         try:
-            url = self.current_url or (item_url(self.current_item, self.catalog_country.get()) if self.current_item else "https://music.apple.com/")
+            url = self.current_url or (item_url(self.current_item, getattr(self, "result_country", "") or self.catalog_country.get()) if self.current_item else "https://music.apple.com/")
             webbrowser.open(url)
         except Exception as exc:
             messagebox.showerror("Apple Music", str(exc), parent=self.root)
@@ -483,9 +504,13 @@ class AppleMusicApp(MusicApp):
                     self.album_artist.configure(text="可使用链接直接下载")
                     self.album_detail.configure(text="请检查网络，或稍后重试搜索")
                     self.catalog_note.set("目录查询失败；仍可在「下载与任务」中直接下载链接。" + detail)
-                    if query.startswith("https://music.apple.com/"):
+                    try:
+                        url = extract_apple_music_url(query)
+                    except ValueError:
+                        url = ""
+                    if url:
                         self.links.delete("1.0", "end")
-                        self.links.insert("1.0", query)
+                        self.links.insert("1.0", url)
                 elif kind == "art" and generation == self.art_generation and value:
                     self.art_image = tk.PhotoImage(master=self.root, data=value)
                     self.cover.configure(image=self.art_image, text="")

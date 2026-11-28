@@ -1,3 +1,5 @@
 * text=auto
 *.py text eol=lf
 *.md text eol=lf
+macos-v0.2/*.command text eol=lf
+macos-v0.2/resources/service/*.sh text eol=lf

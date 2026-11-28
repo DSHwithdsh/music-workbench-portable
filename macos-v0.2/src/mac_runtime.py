@@ -89,10 +89,13 @@ def open_folder(path):
     return subprocess.Popen(["/usr/bin/open", str(Path(path).resolve())])
 
 
-def launch_service():
+def launch_service(session=None):
     import shlex
     args = [sys.executable, "--service"] if FROZEN else [sys.executable, str(SOURCE / "mac_entry.py"), "--service"]
     command = ROOT / "打开独立解密服务.command"
+    if session:
+        args.extend(["--session", session])
+        command = ROOT / "service-runtime" / (session + ".command")
     command.write_text("#!/bin/zsh\n" + " ".join(shlex.quote(a) for a in args) + '\nresult=$?\nprintf "\\n按回车关闭…"\nread -r _\nexit "$result"\n', encoding="utf-8", newline="\n")
     command.chmod(0o700)
     return subprocess.Popen(["/usr/bin/open", "-a", "Terminal", str(command)])

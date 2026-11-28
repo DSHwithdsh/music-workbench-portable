@@ -59,10 +59,11 @@ def main():
         doctor(options.doctor)
     elif options.self_test:
         import unittest
+        import test_music_catalog
         import test_music_tags
         import test_pipeline
         import test_mac_port
-        suite = unittest.TestSuite(unittest.defaultTestLoader.loadTestsFromModule(m) for m in (test_music_tags, test_pipeline, test_mac_port))
+        suite = unittest.TestSuite(unittest.defaultTestLoader.loadTestsFromModule(m) for m in (test_music_catalog, test_music_tags, test_pipeline, test_mac_port))
         stream = io.StringIO()
         result = unittest.TextTestRunner(stream=stream, verbosity=2).run(suite)
         options.self_test.parent.mkdir(parents=True, exist_ok=True)
@@ -74,7 +75,7 @@ def main():
         import tkinter as tk
         from apple_music_ui import AppleMusicApp
         root = tk.Tk()
-        app = AppleMusicApp(root)
+        app = AppleMusicApp(root, interactive=False)
         root.update()
         options.gui_smoke.write_text(json.dumps({"title": root.title(), "pages": list(app.pages), "host": platform.platform()}), encoding="utf-8")
         root.destroy()

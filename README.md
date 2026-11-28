@@ -1,16 +1,22 @@
-# Music 工作台 v0.2
+# Music 工作台 v0.2.1
 
 整合 AMDL 下载、fre:ac 转码以及自动匹配标签、封面和歌词的 Windows x64 桌面工具，采用 Apple Music 风格的中文界面。
 
-## 下载 v0.2.0 预览版
+## 发行包 v0.2.1
 
-- [便携版 ZIP，约 245 MB（推荐）](https://github.com/DSHwithdsh/music-workbench-portable/releases/download/v0.2.0/MusicWorkbench-0.2.0-Portable-Windows-x64.zip)：完整解压到可写目录，双击 `MusicWorkbench.exe`。
-- [安装版 EXE，约 203 MB](https://github.com/DSHwithdsh/music-workbench-portable/releases/download/v0.2.0/MusicWorkbench-0.2.0-Setup-x64.exe)：标准安装的开始菜单和卸载注册表登记尚未完成验收。
-- [v0.2.0 发布说明、SHA256 和验收报告](https://github.com/DSHwithdsh/music-workbench-portable/releases/tag/v0.2.0)
+- [便携版 ZIP，约 244 MB（推荐）](https://github.com/DSHwithdsh/music-workbench-portable/releases/download/v0.2.1/MusicWorkbench-0.2.1-Portable-Windows-x64.zip)：完整解压到可写目录，双击 `MusicWorkbench.exe`。
+- [安装版 EXE，约 204 MB](https://github.com/DSHwithdsh/music-workbench-portable/releases/download/v0.2.1/MusicWorkbench-0.2.1-Setup-x64.exe)：标准安装的开始菜单和卸载注册表登记尚未完成验收。
+- [v0.2.1 发布说明、SHA256 和验收报告](https://github.com/DSHwithdsh/music-workbench-portable/releases/tag/v0.2.1)
 
 已内置 Python、AMDL 下载引擎、fre:ac、FFmpeg、MP4Box 和 Mutagen，无需自行安装 Python。请保留包内全部子目录，不要在 ZIP 内直接运行。支持 Windows 10/11 的 Intel/AMD 64 位电脑；Windows on ARM 未验收。此构建未配置代码签名证书。
 
-## v0.2 新增
+## v0.2.1 更新
+
+- Apple Music 网页目录与 iTunes 检索互补，当前商店无结果时可跨区查找。
+- Windows 10/11 可从桌面应用准备 WSL1，需要重启时会提示保存工作并手动重启。
+- 设置页可分别控制启动时打开服务、下载前打开服务和任务结束后关闭本应用启动的服务。三项默认关闭。
+
+## 标签与歌词
 
 - “标签与歌词”页面：批量自动匹配、候选预览和手动确认，可选择匹配后自动补全。
 - 支持 M4A（ALAC/AAC）、FLAC、MP3 的标签、封面和歌词读写。
@@ -31,9 +37,9 @@
 
 ## 验收与限制
 
-实际冻结 EXE 已通过 18 项事务与转码测试、FLAC/AAC 编码、GUI 初始化、中文及空格路径、无外部 Python/工具 PATH、在线标签及同步歌词匹配。实际安装器 `/PORTABLE=1` 模式的安装、重复安装及卸载保留个人数据验证通过。
+实际冻结 EXE 已通过 目录、服务、标签及转码测试、FLAC/AAC 编码、GUI 初始化、中文及空格路径、无外部 Python/工具 PATH、在线标签及同步歌词匹配。实际安装器 `/PORTABLE=1` 模式的安装、重复安装及卸载保留个人数据验证通过。
 
-当前测试环境拒绝写入开始菜单与 HKCU 卸载登记，标准安装测试已回滚，这两个系统登记环节尚未验收。首次启用 WSL1 和全新电脑上的服务导入尚未实测。建议优先使用便携 ZIP。公开验收结果见 [validation/v0.2.0.json](validation/v0.2.0.json)。
+标准安装的开始菜单和 HKCU 卸载登记仍待目标机验收。首次启用 WSL1 和全新电脑上的服务导入尚未实测。建议优先使用便携 ZIP。公开验收结果见 [validation/v0.2.1.json](validation/v0.2.1.json)。
 
 ## 源码与历史版本
 
@@ -45,4 +51,4 @@
 
 从[维护交接总览](HANDOVER.md)查找源码、依赖、构建、发行和验收资料。
 
-Apple Silicon Mac 可下载[构建预览包](https://github.com/DSHwithdsh/music-workbench-portable/releases/download/v0.2.0/MusicWorkbench-0.2.0-Mac-ARM64-BuildKit.zip)，按[Mac 构建说明](macos-v0.2/Mac使用说明.txt)在本机生成应用。原生应用与 DMG 仍待 Mac 验收。
+Apple Silicon Mac 可下载[构建预览包](https://github.com/DSHwithdsh/music-workbench-portable/releases/download/v0.2.1/MusicWorkbench-0.2.1-Mac-ARM64-BuildKit.zip)，按[Mac 构建说明](macos-v0.2/Mac使用说明.txt)在本机生成应用。原生应用与 DMG 仍待 Mac 验收。

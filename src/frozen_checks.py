@@ -9,10 +9,12 @@ from music_core import ROOT, atomic_json
 def run():
     if "--tag-self-test" in sys.argv:
         # Package and execute the real integration/rollback/resume test suite.
+        import test_music_catalog
         import test_music_tags
+        import test_service_manager
         import test_pipeline
         suite = unittest.TestSuite(unittest.defaultTestLoader.loadTestsFromModule(module)
-                                   for module in (test_music_tags, test_pipeline))
+                                   for module in (test_music_catalog, test_music_tags, test_pipeline, test_service_manager))
         stream = io.StringIO()
         result = unittest.TextTestRunner(stream=stream, verbosity=2).run(suite)
         report = {"frozen": bool(getattr(sys, "frozen", False)), "root": str(ROOT),

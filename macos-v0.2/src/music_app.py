@@ -5,15 +5,16 @@ import os
 import queue
 import subprocess
 import threading
+import uuid
 from pathlib import Path
 import tkinter as tk
 from tkinter import filedialog, messagebox, scrolledtext, ttk
 
-from music_core import ROOT, Pipeline, Settings, parse_links, scan_folder, service_status
+from music_core import SERVICE_OPTIONS, ROOT, Pipeline, Settings, parse_links, scan_folder, service_status
 
 
 class MusicApp:
-    def __init__(self, root):
+    def __init__(self, root, *, interactive=True):
         self.root = root
         self.root.title("AMDL × fre:ac · 音乐工作台")
         self.root.geometry("1080x700")
@@ -27,6 +28,8 @@ class MusicApp:
         self.closing = False
         self.last_report = None
         self.service_process = None
+        self.service_started_by_app = False
+        self.service_session = None
         try:
             self.settings = Settings.load()
         except Exception as exc:
@@ -40,10 +43,14 @@ class MusicApp:
                      for name in ("amdl_root", "freac", "output", "workers", "storefront", "musictag")}
         self.phase = tk.StringVar(value="就绪 · 粘贴链接下载，或选择已有音频转码")
         self.service = tk.StringVar(value="正在检查解密服务…")
+        self.service_vars = {key: tk.BooleanVar(root, value=getattr(self.settings, key))
+                             for key in SERVICE_OPTIONS}
+        self.service_checkboxes = []
         self._style()
         self._build()
         self.root.protocol("WM_DELETE_WINDOW", self.close)
         self.root.after(100, self.poll)
+        self.startup_open_pending = interactive and self.settings.auto_open_service_on_startup
         self.root.after(200, self.refresh_service)
 
     def _style(self):
@@ -125,6 +132,8 @@ class MusicApp:
         self.save_button.pack(side="right")
         ttk.Label(settings_tab, text="地区应与账号对应。原 AMDL 的 config.yaml 继续生效；输出目录由本工具指定。", style="Muted.TLabel").grid(row=4, column=0, columnspan=3, sticky="w", pady=(8, 0))
 
+        self.service_options(settings_tab).grid(row=5, column=0, columnspan=3, sticky="w")
+
         preset = ttk.LabelFrame(outer, text="输出方案", padding=(12, 8))
         preset.pack(fill="x", pady=(12, 7))
         self.preset_buttons = []
@@ -163,9 +172,18 @@ class MusicApp:
         ttk.Label(footer, text="原文件保留 · 成品校验后提交 · 已有成品校验后跳过 · 双击结果查看详情", style="Muted.TLabel").pack(side="left")
         ttk.Button(footer, text="日志与任务报告", command=lambda: self.open_folder(ROOT / "logs")).pack(side="right")
 
+    def service_options(self, parent):
+        frame = ttk.Frame(parent)
+        for key, label in SERVICE_OPTIONS.items():
+            widget = ttk.Checkbutton(frame, text=label, variable=self.service_vars[key])
+            widget.pack(anchor="w")
+            self.service_checkboxes.append(widget)
+        return frame
+
     def read_settings(self):
         data = {key: variable.get().strip() for key, variable in self.vars.items()}
         data["workers"] = int(data["workers"])
+        data.update({key: var.get() for key, var in self.service_vars.items()})
         return Settings(**data)
 
     def save_settings(self):
@@ -207,18 +225,32 @@ class MusicApp:
         threading.Thread(target=check, daemon=True).start()
 
     def open_service(self):
+        self.startup_open_pending = False
         try:
             ports = service_status()
             if all(ports.values()):
                 self.append_log("端口已就绪，继续使用现有服务")
                 self.refresh_service()
-                return
+                return True
+            if self.service_started_by_app and self.service_session.exists():
+                return True
             if any(ports.values()):
                 raise ValueError("只有一个服务端口就绪，请先检查已有服务")
             from mac_runtime import launch_service
-            launch_service()
+            session = ROOT / "service-runtime" / ("launch-" + uuid.uuid4().hex)
+            session.parent.mkdir(parents=True, exist_ok=True)
+            session.touch(exist_ok=False)
+            try:
+                self.service_process = launch_service(session.name)
+            except OSError:
+                session.unlink(missing_ok=True)
+                session.with_suffix(".command").unlink(missing_ok=True)
+                raise
+            self.service_session = session
+            self.service_started_by_app = True
             self.append_log("已请求在终端打开独立 Docker 服务；请在其中登录，完成后刷新服务状态")
             self.root.after(3000, self.refresh_service)
+            return True
         except Exception as exc:
             messagebox.showerror("启动解密服务", str(exc), parent=self.root)
 
@@ -226,12 +258,20 @@ class MusicApp:
         return {"both": ("flac", "aac"), "flac": ("flac",), "aac": ("aac",), "none": ()}[self.mode.get()]
 
     def start_download(self):
+        if self.busy or getattr(self, "tagging_busy", False):
+            return
         try:
             links = parse_links(self.links.get("1.0", "end"))
             settings = self.read_settings()
             settings.check(download=True)
             presets = self.get_presets()
-            self.start(settings, lambda pipe: pipe.download(links, presets), downloading=True)
+            wait = settings.auto_open_service_before_download and not all(service_status().values())
+            if wait and not self.open_service():
+                return
+            def work(pipe):
+                if not wait or pipe.wait_for_service():
+                    pipe.download(links, presets)
+            self.start(settings, work, downloading=True)
         except Exception as exc:
             messagebox.showerror("下载任务", str(exc), parent=self.root)
 
@@ -260,6 +300,21 @@ class MusicApp:
         except Exception as exc:
             messagebox.showerror("本地转码", str(exc), parent=self.root)
 
+    def close_download_service(self, pipe):
+        external = "解密服务为外部已有实例，保留运行未自动关闭"
+        if not self.service_started_by_app:
+            pipe.log(external)
+            return
+        process = self.service_process
+        from mac_service import stop_session
+        stopped = stop_session(self.service_session)
+        if process is not None and process.poll() is None:
+            process.terminate()
+        self.service_process = None
+        self.service_started_by_app = False
+        self.service_session = None
+        pipe.log("已按设置自动关闭独立解密服务" if stopped else external)
+
     def start(self, settings, work, downloading=False):
         if self.busy:
             return
@@ -285,6 +340,12 @@ class MusicApp:
                 fatal = str(exc)
                 self.pipeline.log("任务错误：" + fatal)
             finally:
+                if downloading and settings.auto_close_service_after_download:
+                    try:
+                        self.close_download_service(self.pipeline)
+                    except Exception as exc:
+                        self.pipeline.log(f"自动关闭解密服务失败：{exc}")
+                    self.events.put(("refresh_service", None))
                 try:
                     report = self.pipeline.finish(fatal)
                     self.events.put(("done", report))
@@ -294,7 +355,7 @@ class MusicApp:
 
     def set_controls(self, enabled):
         state = "normal" if enabled else "disabled"
-        for widget in (self.download_button, self.convert_button, self.save_button, *self.preset_buttons):
+        for widget in (self.download_button, self.convert_button, self.save_button, self.service_button, *self.service_checkboxes, *self.preset_buttons):
             widget.configure(state=state)
         # Settings widgets remain readable; edits apply only to the next task.
 
@@ -318,9 +379,15 @@ class MusicApp:
                 kind, value = self.events.get_nowait()
                 if kind == "log":
                     self.append_log(value)
+                elif kind == "refresh_service":
+                    self.refresh_service()
                 elif kind == "service":
                     text = " · ".join(f"{port} {'已就绪' if ready else '未启动'}" for port, ready in value.items())
                     self.service.set("解密服务：" + text)
+                    if self.startup_open_pending:
+                        self.startup_open_pending = False
+                        if not self.busy and not all(value.values()):
+                            self.open_service()
                 elif kind == "phase":
                     self.phase.set(value)
                     self.stop_button.configure(text="完成当前曲目后停止" if "转码" in value else "当前链接完成后停止")

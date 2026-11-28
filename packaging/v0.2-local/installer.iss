@@ -1,4 +1,4 @@
-#define AppVersion "0.2.0"
+#define AppVersion "0.2.1"
 [Code]
 function PortableMode: Boolean;
 begin
@@ -15,6 +15,8 @@ DefaultGroupName=Music 工作台
 PrivilegesRequired=lowest
 CreateUninstallRegKey=not PortableMode
 UsePreviousAppDir=not PortableMode
+DirExistsWarning=no
+DisableDirPage=auto
 AllowNoIcons=yes
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
@@ -28,10 +30,10 @@ OutputDir=release
 OutputBaseFilename=MusicWorkbench-{#AppVersion}-Setup-x64
 SetupIconFile=payload\MusicWorkbench\app.ico
 UninstallDisplayIcon={app}\MusicWorkbench.exe
-CloseApplications=no
+CloseApplications=yes
 RestartApplications=no
 UninstallDisplayName=Music 工作台 {#AppVersion}
-VersionInfoVersion=0.2.0.0
+VersionInfoVersion=0.2.1.0
 VersionInfoDescription=Music 工作台安装程序
 InfoBeforeFile=安装提示.txt
 
@@ -40,27 +42,49 @@ Name: "chinesesimp"; MessagesFile: "compiler:Languages\ChineseSimplified.isl"
 Name: "english"; MessagesFile: "compiler:Default.isl"
 
 [Tasks]
+Name: "setupservice"; Description: "安装完成后准备 WSL1 解密服务"; Flags: unchecked; Check: not PortableMode and not WizardSilent
 Name: "desktopicon"; Description: "创建桌面快捷方式"; GroupDescription: "快捷方式："; Flags: unchecked
 
+[InstallDelete]
+Type: filesandordirs; Name: "{app}\_internal"
+Type: filesandordirs; Name: "{app}\service-tools"
+Type: filesandordirs; Name: "{app}\source"
+Type: files; Name: "{group}\Music 工作台 v*.lnk"; Check: not PortableMode
+Type: files; Name: "{autodesktop}\Music 工作台 v*.lnk"; Check: not PortableMode
+
 [Files]
-Source: "payload\MusicWorkbench\*"; DestDir: "{app}"; Excludes: "tools\amdl\GUI-downloader\_internal\src\core\config.yaml"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "payload\MusicWorkbench\*"; DestDir: "{app}"; Excludes: "\settings.json,\Music,\logs,\tag-backups,\service-runtime,\tools\amdl\GUI-downloader\_internal\src\core\config.yaml"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "payload\MusicWorkbench\tools\amdl\GUI-downloader\_internal\src\core\config.yaml"; DestDir: "{app}\tools\amdl\GUI-downloader\_internal\src\core"; Flags: onlyifdoesntexist uninsneveruninstall
 
 [Icons]
-Name: "{group}\Music 工作台 v0.2"; Filename: "{app}\MusicWorkbench.exe"; WorkingDir: "{app}"; Check: not PortableMode
+Name: "{group}\Music 工作台"; Filename: "{app}\MusicWorkbench.exe"; WorkingDir: "{app}"; Check: not PortableMode
 Name: "{group}\使用说明"; Filename: "{app}\使用说明.md"; Check: not PortableMode
 Name: "{group}\卸载 Music 工作台"; Filename: "{uninstallexe}"; Check: not PortableMode
-Name: "{autodesktop}\Music 工作台 v0.2"; Filename: "{app}\MusicWorkbench.exe"; WorkingDir: "{app}"; Tasks: desktopicon; Check: not PortableMode
+Name: "{autodesktop}\Music 工作台"; Filename: "{app}\MusicWorkbench.exe"; WorkingDir: "{app}"; Tasks: desktopicon; Check: not PortableMode
 
 [Run]
-Filename: "{app}\MusicWorkbench.exe"; Description: "启动 Music 工作台 v0.2"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\service-tools\ServiceManager.exe"; Parameters: "--setup --gui"; WorkingDir: "{app}"; Tasks: setupservice; Check: not PortableMode; Flags: nowait skipifsilent
+Filename: "{app}\MusicWorkbench.exe"; Description: "启动 Music 工作台 v{#AppVersion}"; Flags: nowait postinstall skipifsilent
 
 [Code]
 function PrepareToInstall(var NeedsRestart: Boolean): String;
+var
+  Manager: String;
+  ExitCode: Integer;
 begin
   Result := '';
-  if (FileExists(ExpandConstant('{app}\apple_music_ui.py')) or
-      FileExists(ExpandConstant('{app}\source\portable_entry.py'))) and
-     not FileExists(ExpandConstant('{app}\.music-workbench-installer')) then
-    Result := '此目录已有本地开发版或便携版。请选择一个新目录，以保留原部署。';
+  if FileExists(ExpandConstant('{app}\apple_music_ui.py')) then
+  begin
+    Result := '此目录包含开发版源码。请选择安装版或便携版的程序目录，或选择新目录。';
+    Exit;
+  end;
+
+  Manager := ExpandConstant('{app}\service-tools\ServiceManager.exe');
+  if FileExists(Manager) then
+  begin
+    if Exec(Manager, '--stop', ExpandConstant('{app}'), SW_HIDE, ewWaitUntilTerminated, ExitCode) then
+      Log(Format('ServiceManager --stop exited with code %d.', [ExitCode]))
+    else
+      Log(Format('Could not launch ServiceManager --stop (error %d).', [ExitCode]));
+  end;
 end;

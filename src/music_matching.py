@@ -117,16 +117,26 @@ class Matcher:
     def __init__(self, country="gb", stop=None, client=None):
         self.stop = stop or threading.Event()
         self.country = country
-        self.client = client or PublicClient(self.stop)
+        self._custom_client = client is not None
+        self.client = client if self._custom_client else PublicClient(self.stop)
 
     def metadata(self, local, query=""):
-        data = self.client.get("https://itunes.apple.com", "/search", {
-            "term": query or (local["title"] + " " + local["artist"]).strip(),
-            "country": self.country, "media": "music", "entity": "song", "limit": 20})
+        if self.stop.is_set():
+            raise MatchCancelled("已停止匹配")
+        term = query or (local["title"] + " " + local["artist"]).strip()
+        songs = []
+        if self._custom_client or self.country != "cn":
+            data = self.client.get("https://itunes.apple.com", "/search", {
+                "term": term, "country": self.country, "media": "music", "entity": "song", "limit": 20})
+            songs = [row for row in (data or {}).get("results", []) if row.get("kind") == "song"]
+        if not songs and not self._custom_client:
+            if self.stop.is_set():
+                raise MatchCancelled("已停止匹配")
+            from music_catalog import lookup
+            catalog = lookup(term, country=self.country, entity="song", allow_fallback=True)
+            songs = [row for row in catalog["items"] if row.get("kind") == "song"]
         candidates = []
-        for item in (data or {}).get("results", []):
-            if item.get("kind") != "song":
-                continue
+        for item in songs:
             candidates.append({"provider": "Apple 目录", "id": str(item["trackId"]),
                 "title": item.get("trackName", ""), "artist": item.get("artistName", ""),
                 "album": item.get("collectionName", ""), "albumartist": item.get("artistName", ""),

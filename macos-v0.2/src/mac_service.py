@@ -1,5 +1,7 @@
 """App-owned ARM64 Docker service; no credentials in Docker config or scripts."""
+from contextlib import contextmanager
 import argparse
+import re
 import hashlib
 import json
 import os
@@ -154,7 +156,36 @@ def prepare():
     return state
 
 
-def start():
+@contextmanager
+def locked_session(path):
+    # Serialize cancellation with Docker start and recording its instance identity.
+    import fcntl
+    with (path.parent / "launch.lock").open("a+b") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        if path.exists():
+            with path.open("r+", encoding="utf-8") as stream:
+                yield stream
+        else:
+            yield None
+
+
+def stop_session(path):
+    with locked_session(path) as stream:
+        if stream is None:
+            return False
+        receipt = stream.read()
+        if receipt:
+            instance = json.loads(receipt)
+            if not isinstance(instance, list) or len(instance) != 2 or not all(isinstance(v, str) and v for v in instance):
+                raise ValueError("启动记录无效，保留现有容器")
+            stopped = stop(instance)
+        else:
+            stopped = not ports()
+        path.unlink()
+        return stopped
+
+
+def start(session=None):
     ready = ports()
     if len(ready) == 2:
         print("端口已就绪，继续使用已有服务，未操作容器。")
@@ -162,26 +193,45 @@ def start():
     if ready:
         raise ValueError("只有一个服务端口被占用，请先检查已有服务")
     state = prepare()
-    data = owned_container(state)
+    # Manual and GUI launches share the same lock, including before ports appear.
+    manual = session is None
+    if manual:
+        session = ROOT / "service-runtime" / ("launch-" + uuid.uuid4().hex)
+        session.touch(exist_ok=False)
     try:
-        if data["State"]["Running"]:
-            call("attach", state["name"], capture=False)
-        else:
-            print("请在下方登录自己的 Apple Music 账号；下载结束后可按 Ctrl+C 结束此独立服务。", flush=True)
-            call("start", "-ai", state["name"], capture=False)
-    except KeyboardInterrupt:
-        stop()
+        with locked_session(session) as stream:
+            if stream is None:
+                return
+            data = owned_container(state)
+            if data["State"]["Running"] or ports():
+                return
+            call("start", data["Id"])
+            print("请在终端中完成登录；首次登录请输入 Apple ID 后按回车。", flush=True)
+            data = owned_container(state)
+            json.dump([data["Id"], data["State"]["StartedAt"]], stream)
+            stream.flush()
+        try:
+            call("attach", data["Id"], capture=False)
+        except KeyboardInterrupt:
+            stop_session(session)
+    finally:
+        if manual:
+            session.unlink(missing_ok=True)
 
 
-def stop():
+def stop(instance=None):
     state = read_state()
     if state is None:
         print("没有本工作台的独立容器记录，未操作其他容器。")
         return
     data = owned_container(state)
     if data is not None and data["State"]["Running"]:
-        call("stop", "--time", "10", state["name"])
+        if instance is not None and instance != [data["Id"], data["State"]["StartedAt"]]:
+            return False
+        call("stop", "--time", "10", data["Id"] if instance else state["name"])
         print("本工作台独立容器已停止；账号数据保留，其他容器未操作。")
+        return True
+    return False
 
 
 def main(argv=None):
@@ -189,6 +239,7 @@ def main(argv=None):
     parser.add_argument("--plan", action="store_true")
     parser.add_argument("--setup", action="store_true")
     parser.add_argument("--stop", action="store_true")
+    parser.add_argument("--session", help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
     if args.plan:
         print(json.dumps(plan(), ensure_ascii=False, indent=2))
@@ -196,6 +247,23 @@ def main(argv=None):
         stop()
     elif args.setup:
         prepare()
+    elif args.session:
+        if not re.fullmatch(r"launch-[0-9a-f]{32}", args.session):
+            parser.error("invalid launch session")
+        path = ROOT / "service-runtime" / args.session
+        try:
+            if path.exists():
+                start(path)
+        finally:
+            # Preserve a running instance receipt if Terminal detached early.
+            with locked_session(path) as stream:
+                if stream is not None:
+                    receipt = stream.read()
+                    data = owned_container(read_state()) if receipt else None
+                    if not data or not data["State"]["Running"] or json.loads(receipt) != [
+                            data["Id"], data["State"]["StartedAt"]]:
+                        path.unlink()
+            path.with_suffix(".command").unlink(missing_ok=True)
     else:
         start()
 

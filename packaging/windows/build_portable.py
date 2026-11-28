@@ -14,13 +14,13 @@ from pathlib import Path, PurePosixPath
 
 ROOT = Path(__file__).resolve().parents[2]
 PACKAGE = "MusicWorkbench"
-ARCHIVE = "MusicWorkbench-0.2.0-Portable-Windows-x64.zip"
+BASELINE_ARCHIVE = "MusicWorkbench-0.2.0-Portable-Windows-x64.zip"
 BASELINE_URL = (
     "https://github.com/DSHwithdsh/music-workbench-portable/releases/download/v0.2.0/"
-    + ARCHIVE
+    + BASELINE_ARCHIVE
 )
 BASELINE_SHA256 = "1956c71c8435de7345d1041cb8a8cfda66adf8279787cb5a2df6dd084aba75f5"
-ASSET_DIRS = {"tools", "service", "service-tools", "licenses"}
+ASSET_DIRS = {"tools", "service", "licenses"}
 ASSET_FILES = {
     "app.ico",
     "一键准备解密服务.cmd",
@@ -81,15 +81,28 @@ def freeze(source, payload, work):
     )
     shutil.copytree(work / "dist" / PACKAGE, payload, dirs_exist_ok=True)
 
+    subprocess.run(
+        [
+            sys.executable, "-m", "PyInstaller", "--noconfirm", "--clean",
+            "--onedir", "--console", "--name", "ServiceManager",
+            "--distpath", str(work / "dist"), "--workpath", str(work / "build"),
+            "--specpath", str(work), "--icon", str(payload / "app.ico"),
+            str(source / "service_manager.py"),
+        ],
+        cwd=source,
+        check=True,
+    )
+    shutil.copytree(work / "dist" / "ServiceManager", payload / "service-tools")
 
-def write_package(source, payload, output):
+
+def write_package(source, payload, output, version):
     packaged_sources = payload / "source"
     packaged_sources.mkdir()
     for path in sorted(source.glob("*.py")):
         shutil.copy2(path, packaged_sources)
     shutil.copy2(ROOT / "使用说明.md", payload / "使用说明.md")
     info = {
-        "version": "0.2.0",
+        "version": version,
         "platform": "Windows x64",
         "python": platform.python_version(),
         "baseline": {"url": BASELINE_URL, "sha256": BASELINE_SHA256},
@@ -104,14 +117,14 @@ def write_package(source, payload, output):
         "".join(f"{sha256(path)}  {path.relative_to(payload).as_posix()}\n" for path in files),
         encoding="utf-8",
     )
-    archive_path = output / ARCHIVE
+    archive_path = output / f"MusicWorkbench-{version}-Portable-Windows-x64.zip"
     with zipfile.ZipFile(
         archive_path, mode="x", compression=zipfile.ZIP_DEFLATED, compresslevel=6
     ) as archive:
         for path in [*files, manifest]:
             archive.write(path, path.relative_to(payload.parent).as_posix())
     archive_path.with_suffix(".zip.sha256").write_text(
-        f"{sha256(archive_path)}  {ARCHIVE}\n", encoding="ascii"
+        f"{sha256(archive_path)}  {archive_path.name}\n", encoding="ascii"
     )
     print(archive_path)
 
@@ -120,7 +133,12 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, required=True, help="New output directory")
     parser.add_argument("--baseline-zip", type=Path, help="Existing copy of the published ZIP")
+    parser.add_argument("--version", default="0.2.1")
     args = parser.parse_args()
+    if len(args.version.split(".")) != 3 or not all(
+        part.isascii() and part.isdecimal() for part in args.version.split(".")
+    ):
+        parser.error("--version must be a three-part numeric version")
     if (
         sys.platform != "win32"
         or platform.machine().upper() != "AMD64"
@@ -144,7 +162,7 @@ def main():
                     shutil.copyfileobj(response, stream)
         extract_dependencies(baseline, payload)
         freeze(source, payload, work)
-    write_package(source, payload, output)
+    write_package(source, payload, output, args.version)
 
 
 if __name__ == "__main__":

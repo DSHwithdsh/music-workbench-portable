@@ -44,12 +44,19 @@ def main():
         import tkinter as tk
         from apple_music_ui import AppleMusicApp
         root = tk.Tk()
-        app = AppleMusicApp(root)
-        root.update()
+        app = AppleMusicApp(root, interactive=False)
+        # Exercise the initial status callback with a service available to open.
+        from unittest.mock import patch
+        with patch.object(app, "open_service") as open_service:
+            app.service_checked({"status": "wsl_ready"})
+            root.update()
+            open_service.assert_not_called()
         atomic_json(Path(sys.argv[sys.argv.index("--gui-smoke") + 1]),
-                    {"root": str(ROOT), "title": root.title(), "pages": list(app.pages), "bundled": bool(getattr(sys, "frozen", False))})
+                    {"root": str(ROOT), "title": root.title(), "startup_auto_open_triggered": open_service.called, "pages": list(app.pages), "bundled": bool(getattr(sys, "frozen", False))})
         root.destroy()
         return
+    if "--doctor" in sys.argv or "--service" in sys.argv:
+        raise SystemExit("Unsupported desktop option")
     from apple_music_ui import main as ui_main
     ui_main()
 

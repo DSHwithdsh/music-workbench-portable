@@ -1,7 +1,7 @@
 """Platform contracts runnable on the host; these do not claim macOS execution."""
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 import hashlib
 import json
 import os
@@ -128,6 +128,117 @@ class MacPortTests(unittest.TestCase):
             with patch.object(runtime, "FROZEN", True), patch.object(runtime, "RESOURCES", root / "resources"), patch.object(runtime.sys, "executable", str(executable)), patch.dict(os.environ, {"MUSIC_WORKBENCH_FFMPEG": "external-ffmpeg", "MUSIC_WORKBENCH_FREAC": "external-freac"}):
                 self.assertEqual(runtime.tool("ffmpeg"), root / "resources/tools/bin/ffmpeg")
                 self.assertEqual(runtime.freac(), executable.resolve().parent.parent / "Helpers/freac.app/Contents/MacOS/freaccmd")
+
+    def test_settings_defaults_legacy_and_boolean_roundtrip(self):
+        import music_core as core
+        target = Path(self.enterContext(tempfile.TemporaryDirectory(dir=runtime.ROOT))) / "settings.json"
+        with patch.object(core, "CONFIG", target):
+            for old in (None, {"workers": 7}):
+                if old is not None:
+                    target.write_text(json.dumps(old))
+                settings = core.Settings.load()
+                for key in core.SERVICE_OPTIONS:
+                    self.assertIs(getattr(settings, key), False)
+            for value, expected in (("false", False), ("true", True), (0, False), (1, True)):
+                target.write_text(json.dumps(dict.fromkeys(core.SERVICE_OPTIONS, value)))
+                core.Settings.load().save()
+                data = json.loads(target.read_text(encoding="utf-8"))
+                for key in core.SERVICE_OPTIONS:
+                    self.assertIs(data[key], expected)
+
+    def test_wait_for_both_ports_cancel_and_timeout(self):
+        import music_core as core
+        pipe = Mock()
+        pipe.stop.is_set.return_value = False
+        partial = {10020: True, 20020: False}
+        with patch.object(core, "service_status", side_effect=[partial, dict.fromkeys(partial, True)]):
+            self.assertTrue(core.Pipeline.wait_for_service(pipe))
+            pipe.stop.wait.assert_called_once()
+            pipe.emit.assert_called_once_with("phase", "已自动打开解密服务，正在等待登录及 10020/20020 端口就绪…")
+        with patch.object(core, "service_status", return_value=partial):
+            with self.assertRaisesRegex(TimeoutError, "10020/20020"):
+                core.Pipeline.wait_for_service(pipe, timeout=0)
+            pipe.stop.wait.side_effect = lambda _: setattr(pipe.stop.is_set, "return_value", True)
+            self.assertFalse(core.Pipeline.wait_for_service(pipe))
+
+    def test_startup_only_opens_for_interactive_missing_ports(self):
+        import music_app
+        settings = music_app.Settings(auto_open_service_on_startup=True)
+        with patch.object(music_app.Settings, "load", return_value=settings), \
+             patch.object(music_app.tk, "StringVar"), patch.object(music_app.tk, "BooleanVar"), \
+             patch.object(music_app.MusicApp, "_style"), patch.object(music_app.MusicApp, "_build"):
+            for interactive, ready in ((False, False), (True, True), (True, False)):
+                with self.subTest(interactive=interactive, ready=ready):
+                    app = music_app.MusicApp(Mock(), interactive=interactive)
+                    app.open_service = Mock()
+                    app.events.put(("service", {10020: ready, 20020: ready}))
+                    app.poll()
+                    self.assertEqual(app.open_service.called, interactive and not ready)
+
+    def test_gui_smoke_suppresses_startup_open(self):
+        import sys
+        import tkinter
+        import apple_music_ui
+        import mac_entry as entry
+        with tempfile.TemporaryDirectory() as folder:
+            report = str(Path(folder) / "gui.json")
+            with patch.object(sys, "argv", ["app", "--gui-smoke", report]), patch.object(tkinter, "Tk") as tk, \
+                 patch.object(apple_music_ui, "AppleMusicApp") as app:
+                tk.return_value.title.return_value = "Music"
+                with patch.object(entry, "initialize_engine"):
+                    entry.main()
+                app.assert_called_once_with(tk.return_value, interactive=False)
+
+    def test_auto_open_wait_and_external_close(self):
+        import music_app
+        app = Mock(busy=False, tagging_busy=False, service_started_by_app=False)
+        app.links.get.return_value = "https://music.apple.com/us/album/example/123"
+        app.read_settings.return_value.auto_open_service_before_download = True
+        with patch.object(music_app, "service_status", return_value={10020: False, 20020: False}):
+            music_app.MusicApp.start_download(app)
+        app.open_service.assert_called_once()
+        work = app.start.call_args.args[1]
+        pipe = Mock()
+        pipe.wait_for_service.return_value = False
+        work(pipe)
+        pipe.download.assert_not_called()
+        pipe.wait_for_service.return_value = True
+        work(pipe)
+        pipe.download.assert_called_once()
+        with patch.object(service, "stop_session") as stop:
+            music_app.MusicApp.close_download_service(app, pipe)
+            stop.assert_not_called()
+            app.service_process.terminate.assert_not_called()
+            app.service_started_by_app = True
+            app.service_process.poll.return_value = None
+            process, session = app.service_process, app.service_session
+            music_app.MusicApp.close_download_service(app, pipe)
+            stop.assert_called_once_with(session)
+            process.terminate.assert_called_once()
+            self.assertFalse(app.service_started_by_app)
+
+    def test_helper_reuses_external_and_cancelled_launch_never_starts(self):
+        from contextlib import nullcontext
+        import io
+        for stream, running in ((None, False), (io.StringIO(), True)):
+            with patch.object(service, "ports", return_value=[]), patch.object(service, "prepare"), \
+                 patch.object(service, "locked_session", return_value=nullcontext(stream)), \
+                 patch.object(service, "owned_container", return_value={"State": {"Running": running}}), \
+                 patch.object(service, "call") as docker:
+                service.start(Path("session"))
+                docker.assert_not_called()
+                if stream is not None:
+                    self.assertEqual(stream.getvalue(), "")
+
+    def test_restarted_container_is_external(self):
+        state = {"name": "owned"}
+        data = {"Id": "container", "State": {"Running": True, "StartedAt": "new"}}
+        with patch.object(service, "read_state", return_value=state), \
+             patch.object(service, "owned_container", return_value=data), patch.object(service, "call") as call:
+            self.assertFalse(service.stop(["container", "old"]))
+            call.assert_not_called()
+            self.assertTrue(service.stop(["container", "new"]))
+            call.assert_called_once_with("stop", "--time", "10", "container")
 
 
 if __name__ == "__main__":

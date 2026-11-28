@@ -25,6 +25,13 @@ LOSSLESS = {"alac", "flac", "wavpack", "ape"}
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
 
+SERVICE_OPTIONS = {
+    "auto_open_service_on_startup": "启动应用时自动打开解密服务",
+    "auto_open_service_before_download": "下载前自动打开解密服务（端口就绪后自动开始下载）",
+    "auto_close_service_after_download": "下载完成后自动关闭本应用启动的独立解密服务",
+}
+
+
 @dataclasses.dataclass
 class Settings:
     amdl_root: str = str(ROOT / "tools/amdl")
@@ -33,6 +40,14 @@ class Settings:
     workers: int = 4
     storefront: str = "us"
     musictag: str = ""
+    auto_open_service_on_startup: bool = False
+    auto_open_service_before_download: bool = False
+    auto_close_service_after_download: bool = False
+
+    def __post_init__(self):
+        for key in SERVICE_OPTIONS:
+            value = str(getattr(self, key)).strip().lower()
+            setattr(self, key, value in ("true", "1", "yes", "on"))
 
     @property
     def downloader(self):
@@ -373,6 +388,22 @@ class Pipeline:
             futures = [pool.submit(self.convert_one, s, r, presets) for s, r in planned]
             for future in concurrent.futures.as_completed(futures):
                 future.result()
+
+    def wait_for_service(self, timeout=240, service_alive=None):
+        message = "已自动打开解密服务，正在等待登录及 10020/20020 端口就绪…"
+        self.log(message)
+        self.emit("phase", message)
+        deadline = time.monotonic() + timeout
+        while not self.stop.is_set():
+            if all(service_status().values()):
+                return not self.stop.is_set()
+            if service_alive is not None and not service_alive():
+                raise RuntimeError("解密服务窗口已退出，未检测到 10020/20020 端口就绪；请查看服务窗口提示并重新登录")
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise TimeoutError(f"等待解密服务超时（{timeout} 秒），请检查登录及 10020/20020 端口")
+            self.stop.wait(min(1, remaining))
+        return False
 
     def download(self, links, presets):
         self.settings.check(download=True)
