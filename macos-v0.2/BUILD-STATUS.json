@@ -1,12 +1,13 @@
 {
-  "release": "0.2.2",
-  "sha256": "98aa1901b322b92326409990f7a1a575017df6e3c0bbc6907c234ad035cf15a3",
-  "bytes": 141382667,
-  "actions_run": "https://github.com/DSHwithdsh/music-workbench-portable/actions/runs/47213709831",
+  "release": "0.2.2-r2",
+  "build_commit": "e2c940f0897bf5f3457f5af2304e2e79945dc8b5",
+  "sha256": "bcb4f4b8d72e81cfd0b4b381de741e29d07c9601df6496fcd9e3929bf23b807f",
+  "bytes": 142521673,
+  "actions_run": "https://github.com/DSHwithdsh/music-workbench-portable/actions/runs/47220938438",
   "build_host": {
     "macOS": "26.7.2",
     "architecture": "arm64",
-    "tests": 55,
+    "tests": 75,
     "pages": [
       "discover",
       "library",
@@ -15,6 +16,7 @@
       "convert",
       "settings"
     ],
+    "download_environment_dialog": "passed",
     "tools": [
       "ffmpeg",
       "freac_fdkaac",
@@ -25,7 +27,7 @@
   "installed_app_host": {
     "macOS": "27.0.1",
     "architecture": "arm64",
-    "tests": 55,
+    "tests": 75,
     "pages": [
       "discover",
       "library",
@@ -34,6 +36,7 @@
       "convert",
       "settings"
     ],
+    "download_environment_dialog": "passed",
     "tools": [
       "ffmpeg",
       "freac_fdkaac",
@@ -41,7 +44,18 @@
       "MP4Box"
     ]
   },
+  "docker_install": {
+    "macOS": "27.0.1",
+    "machine": "arm64",
+    "official_checksum_verified": true,
+    "dmg_bytes": 565000372,
+    "installation": "installed from selected local DMG",
+    "installed_signature_and_arm64_verified": true,
+    "cli_version": "Docker version 29.10.1, build c48360f",
+    "desktop_open_requested": true,
+    "engine_ready": false,
+    "service_provisioned": false
+  },
   "signing": "ad hoc",
-  "Apple_Music_account_download": "not exercised",
-  "build_commit": "8ed36dba68969f0ea61a2593a82a17919b27b288"
+  "Apple_Music_account_download": "not exercised"
 }
