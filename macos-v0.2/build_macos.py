@@ -123,6 +123,9 @@ def package_portable_app(app):
              BASE / "launcher.m", "-framework", "Foundation", "-framework", "AppKit", "-framework", "Security",
              "-o", launcher])
         run(["lipo", launcher, "-verify_arch", "arm64"])
+        # Strip build-host metadata (including hdiutil's FinderInfo) from this
+        # newly generated outer bundle before signing its ordinary files.
+        run(["/usr/bin/xattr", "-cr", app])
         run(["codesign", "--force", "--sign", "-", "--timestamp=none", app])
         run(["codesign", "--verify", "--deep", "--strict", "--verbose=2", app])
         for item in app.rglob("*"):
