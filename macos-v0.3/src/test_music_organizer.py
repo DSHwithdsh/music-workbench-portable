@@ -36,7 +36,7 @@ class OrganizerTests(unittest.TestCase):
     def test_sanitized_template_fallback_and_unchanged(self):
         set_tags(self.source, {"title": 'a<>:"/\\|?*b. ', "track": "3", "album": "AUX"})
         item, = plan_rename([self.source], self.dest, DEFAULT_TEMPLATE)
-        self.assertEqual(item.destination, self.dest / "未知艺人" / "_AUX" / "03 - a_________b.flac")
+        self.assertEqual(item.destination, self.dest.resolve() / "未知艺人" / "_AUX" / "03 - a_________b.flac")
         self.assertEqual(item.status, "ready")
         self.assertFalse(self.dest.exists())
         same, = plan_rename([self.source], self.directory, "01. Song")
@@ -78,7 +78,7 @@ class OrganizerTests(unittest.TestCase):
         plan = plan_rename([self.source], self.dest, "new")
         move = music_organizer._move_new
         def fail_sidecar(src, dst):
-            if src == lrc:
+            if src == lrc.resolve():
                 raise PermissionError("locked")
             move(src, dst)
         with patch("music_organizer._move_new", side_effect=fail_sidecar):
@@ -92,13 +92,16 @@ class OrganizerTests(unittest.TestCase):
         plan = plan_rename([self.source], self.dest, "copy")
         original = self.source.read_bytes()
         rename = music_organizer._rename_new
+        crossed = []
         def cross_device(src, dst):
-            if src == self.source:
+            if src == self.source.resolve():
+                crossed.append(src)
                 raise OSError(errno.EXDEV, "different volumes")
             rename(src, dst)
         with patch("music_organizer._rename_new", side_effect=cross_device):
             result, = execute_rename(plan)
         self.assertEqual(result.status, "moved")
+        self.assertEqual(crossed, [self.source.resolve()])
         self.assertEqual(result.destination.read_bytes(), original)
         shutil.copy2(self.fixture, self.source)
         self.assertEqual(plan_rename([self.source], self.dest, "copy")[0].status, "conflict")
@@ -112,6 +115,31 @@ class OrganizerTests(unittest.TestCase):
         set_tags(self.source, {"title": "changed"})
         self.assertEqual(execute_rename(plan)[0].status, "conflict")
         self.assertFalse(self.dest.exists())
+
+    def test_directory_alias_and_leaf_links(self):
+        alias = self.directory / "source alias"
+        try:
+            alias.symlink_to(self.directory.resolve(), target_is_directory=True)
+        except OSError as exc:
+            self.skipTest("Directory symlinks unavailable: " + str(exc))
+        self.addCleanup(alias.unlink)
+        linked_audio = self.directory / "linked.flac"
+        linked_audio.symlink_to(self.source)
+        with self.assertRaisesRegex(ValueError, "真实音频文件"):
+            plan_rename([linked_audio], self.dest, "linked")
+        self.assertTrue(linked_audio.is_symlink())
+        self.dest.mkdir()
+        outside = self.directory / "outside"
+        outside.mkdir()
+        (self.dest / "escape").symlink_to(outside, target_is_directory=True)
+        escape, = plan_rename([alias / self.source.name], self.dest, "escape/out")
+        self.assertEqual(escape.status, "conflict")
+        self.assertFalse((outside / "out.flac").exists())
+        self.source.with_suffix(".lrc").write_bytes(b"lyrics")
+        ready, = plan_rename([alias / self.source.name, self.source], alias / self.dest.name, "renamed")
+        moved, = execute_rename([ready])
+        self.assertEqual(moved.status, "moved", moved.reason)
+        self.assertEqual(moved.destination.with_suffix(".lrc").read_bytes(), b"lyrics")
 
     def legacy_track(self, relative):
         path = self.dest / relative
@@ -154,7 +182,7 @@ class OrganizerTests(unittest.TestCase):
             self.legacy_track(Path(profile, task, "001/disc/a.flac"))
         plan = plan_legacy_task_folders(self.dest, "flat_album")
         for item in plan[0]:
-            self.assertEqual(item.destination.relative_to(self.dest).parts[1:], ("乐队 - 专辑", "a.flac"))
+            self.assertEqual(item.destination.relative_to(self.dest.resolve()).parts[1:], ("乐队 - 专辑", "a.flac"))
         blocked = plan[0][0]
         blocked.destination.parent.mkdir(parents=True)
         blocked.destination.write_bytes(b"late")
@@ -186,5 +214,5 @@ class OrganizerTests(unittest.TestCase):
         saved = read_track(self.source)
         self.assertEqual((saved["tag_title"], saved["track"]), ("Song", "1"))
         self.assertEqual(writer.pipeline.pcm_hash(self.source), pcm)
-        backup = Path(result["originals"][str(self.source)]["backup"])
+        backup = Path(result["originals"][str(self.source.resolve())]["backup"])
         self.assertEqual(backup.read_bytes(), old)

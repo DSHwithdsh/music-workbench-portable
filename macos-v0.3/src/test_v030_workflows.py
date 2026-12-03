@@ -78,7 +78,8 @@ class QueueTests(unittest.TestCase):
 
 class LocalWorkflowTests(unittest.TestCase):
     def setUp(self):
-        self.base = Path(self.enterContext(tempfile.TemporaryDirectory(dir=os.environ.get("MUSIC_WORKBENCH_TEST_OUTPUT"))))
+        temp_dir = self.enterContext(tempfile.TemporaryDirectory(dir=os.environ.get("MUSIC_WORKBENCH_TEST_OUTPUT")))
+        self.base = Path(temp_dir).resolve()
         self.enterContext(patch("music_core.ROOT", self.base))
         self.enterContext(patch("music_tags.ROOT", self.base))
         self.enterContext(patch("music_core.CONFIG", self.base / "settings.json"))

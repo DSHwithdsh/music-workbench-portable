@@ -37,6 +37,12 @@ class UpdateTests(unittest.TestCase):
             with patch.object(updater, "urlopen", side_effect=error):
                 self.assertEqual(updater.check_latest_release()["status"], "error")
 
+    def test_release_pages_share_timeout_budget(self):
+        with patch.object(updater, "monotonic", side_effect=[10, 12, 16]), \
+             patch.object(updater, "_release_json", side_effect=[{}, [{}] * 30]) as fetch:
+            self.assertEqual(updater.check_latest_release()["status"], "error")
+        self.assertEqual([call.args[1] for call in fetch.call_args_list], [5.0, 3.0])
+
     def test_invalid_json_and_tags(self):
         for data in (b"html", b"[]", b"{}", b'{"tag_name":"nightly"}'):
             with patch.object(updater, "urlopen", side_effect=lambda *args, **kwargs: io.BytesIO(data)):

@@ -2,6 +2,7 @@
 import http.client
 import json
 import re
+from time import monotonic
 from urllib.error import HTTPError
 from urllib.parse import quote
 from urllib.request import Request, urlopen
@@ -50,6 +51,7 @@ def _mac_download(release):
 
 
 def check_latest_release(current_version=APP_VERSION, *, url=API_URL, timeout=5.0):
+    deadline = monotonic() + timeout
     try:
         try:
             release = _release_json(url, timeout)
@@ -66,7 +68,10 @@ def check_latest_release(current_version=APP_VERSION, *, url=API_URL, timeout=5.
             candidates = []
             page = 1
             while True:
-                feed = _release_json(url.removesuffix("/latest") + f"?per_page=30&page={page}", timeout)
+                remaining = deadline - monotonic()
+                if remaining <= 0:
+                    raise TimeoutError("检查更新超时")
+                feed = _release_json(url.removesuffix("/latest") + f"?per_page=30&page={page}", remaining)
                 if not isinstance(feed, list):
                     raise ValueError("GitHub 版本列表无效")
                 for entry in feed:

@@ -124,11 +124,17 @@ def _plan_move(src, dst, base, include_output_sidecars, *, source_stamp=None):
     return replace(item, status="conflict", reason=reason) if reason else item
 
 
+def _selected_source(path):
+    # /var aliases /private/var on macOS. Preserve the leaf to reject file symlinks.
+    source = Path(path)
+    return source.parent.resolve() / source.name
+
+
 def plan_rename(paths, base_dir, template=DEFAULT_TEMPLATE, *, include_output_sidecars=False):
     parsed = _parse(template)
     base = Path(base_dir).resolve()
     items = []
-    for src in dict.fromkeys(Path(p).absolute() for p in paths):
+    for src in dict.fromkeys(_selected_source(p) for p in paths):
         stamp = _stamp(src)
         track = read_track(src, fingerprint=False)
         relative = Path(*(_format_part(part, track) for part in parsed))
@@ -200,7 +206,7 @@ def publish_download(source, output_root, relative):
     while any(os.path.lexists(p) for p in _output_paths(dst)):
         number += 1
         dst = target.with_name(f"{target.stem} ({number}){target.suffix}")
-    result, = execute_rename([_plan_move(source, dst, base, True)])
+    result, = execute_rename([_plan_move(_selected_source(source), dst, base, True)])
     if result.status != "moved":
         raise ValueError(result.reason)
     return result.destination

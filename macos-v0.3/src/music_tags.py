@@ -365,7 +365,7 @@ class TagWriter:
         candidates = {own} if own.is_file() else set()
         if self._receipt_sources is None:
             self._receipt_sources = {}
-            library = Path(self.settings.output)
+            library = Path(self.settings.output).resolve()
             if library.is_dir():
                 for receipt in library.rglob("*.amdl.json"):
                     try:
@@ -513,7 +513,8 @@ class TagWriter:
         if manifest.name != "manifest.json" or not manifest.is_relative_to(self.backup_root.parent.resolve()):
             raise ValueError("请选择 tag-backups 中的 manifest.json")
         record = json.loads(manifest.read_text(encoding="utf-8"))
-        if Path(record["path"]) != path or not record["originals"]:
+        recorded_path = Path(record["path"])
+        if not recorded_path.is_absolute() or recorded_path.resolve() != path or not record["originals"]:
             raise ValueError("备份与所选曲目不符或没有可恢复的修改")
         changes, temporary = [], []
         with track_lock(path):

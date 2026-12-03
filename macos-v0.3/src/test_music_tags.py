@@ -272,7 +272,7 @@ class TagTests(unittest.TestCase):
         import music_tags
         real_replace = music_tags.os.replace
         def fail_receipt(src, dst):
-            if Path(dst) == receipt and Path(src).name.startswith(".tag-stage-"):
+            if Path(dst) == receipt.resolve() and Path(src).name.startswith(".tag-stage-"):
                 raise OSError("injected receipt commit failure")
             return real_replace(src, dst)
         with patch("music_tags.os.replace", side_effect=fail_receipt):
