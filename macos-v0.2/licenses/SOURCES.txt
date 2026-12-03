@@ -15,7 +15,9 @@ Fresh upstream ARM64 release, verified SHA256 in prepare_assets.py.
 The original license is included. No user login cache is distributed.
 
 Mutagen 1.48.1: https://github.com/quodlibet/mutagen ; GPL-2.0-or-later.
-FFmpeg: https://ffmpeg.org/ ; build obtained through Homebrew ffmpeg@6.
+FFmpeg: https://ffmpeg.org/ ; build obtained through the Homebrew ffmpeg formula.
+FDK AAC: https://github.com/mstorsjo/fdk-aac ; ARM64 library from Homebrew fdk-aac.
+Its upstream notice is included as fdk-aac-NOTICE.txt.
 GPAC: https://github.com/gpac/gpac ; build obtained through Homebrew gpac.
 CPython: https://docs.python.org/3/license.html
 Tcl/Tk: https://www.tcl-lang.org/software/tcltk/license.html

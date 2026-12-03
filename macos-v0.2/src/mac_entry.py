@@ -32,9 +32,9 @@ def doctor(report):
         if name == "downloader_flags":
             assert all(flag in output for flag in ("codec-preference", "alac-save-folder", "storefront", "song"))
         else:
-            assert result.returncode == 0, name + " probe failed"
+            assert result.returncode == 0, name + " probe failed: " + output[-1500:]
         if name == "freac_fdkaac":
-            assert "AAC" in output and "bitrate" in output.lower(), "FDK AAC support not reported"
+            assert "AAC" in output and "bitrate" in output.lower(), "FDK AAC support not reported: " + output[-1500:]
     data = {"platform": sys.platform, "machine": platform.machine(), "macOS": platform.mac_ver()[0],
             "frozen": bool(getattr(sys, "frozen", False)), "probes": probes, "status": "passed"}
     report.parent.mkdir(parents=True, exist_ok=True)
