@@ -1,20 +1,47 @@
 {
-  "version": "0.2.2",
-  "target": "Apple Silicon / macOS 27",
-  "native_downloader": "built; REA observed Mach-O arm64",
-  "Mac_app_and_DMG": "requires macOS native build; not established by this source archive",
-  "pending_target_checks": [
-    "macOS 27 GUI",
-    "native CoreAudio AAC",
-    "frozen dylib resolution",
-    "Docker login and full download"
-  ],
-  "accounts_music_and_logs": "excluded",
-  "GitHub_Actions": "Recipe published. No completed native build recorded at handover.",
-  "v0.2.0_host_tests": {
-    "tests": 30,
-    "success": true,
-    "host": "Windows-11-10.0.26200-SP0",
-    "aac_implementation": "Windows FDK; Mac CoreAudio arguments tested separately"
-  }
+  "release": "0.2.2",
+  "sha256": "98aa1901b322b92326409990f7a1a575017df6e3c0bbc6907c234ad035cf15a3",
+  "bytes": 141382667,
+  "actions_run": "https://github.com/DSHwithdsh/music-workbench-portable/actions/runs/47213709831",
+  "build_host": {
+    "macOS": "26.7.2",
+    "architecture": "arm64",
+    "tests": 55,
+    "pages": [
+      "discover",
+      "library",
+      "tags",
+      "queue",
+      "convert",
+      "settings"
+    ],
+    "tools": [
+      "ffmpeg",
+      "freac_fdkaac",
+      "downloader_flags",
+      "MP4Box"
+    ]
+  },
+  "installed_app_host": {
+    "macOS": "27.0.1",
+    "architecture": "arm64",
+    "tests": 55,
+    "pages": [
+      "discover",
+      "library",
+      "tags",
+      "queue",
+      "convert",
+      "settings"
+    ],
+    "tools": [
+      "ffmpeg",
+      "freac_fdkaac",
+      "downloader_flags",
+      "MP4Box"
+    ]
+  },
+  "signing": "ad hoc",
+  "Apple_Music_account_download": "not exercised",
+  "build_commit": "8ed36dba68969f0ea61a2593a82a17919b27b288"
 }
