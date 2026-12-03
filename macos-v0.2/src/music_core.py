@@ -36,7 +36,7 @@ SERVICE_OPTIONS = {
 class Settings:
     amdl_root: str = str(ROOT / "tools/amdl")
     freac: str = str(freac())
-    aac_encoder: str = "coreaudio" if sys.platform == "darwin" else "fdkaac"
+    aac_encoder: str = "fdkaac"
     output: str = str(Path.home() / "Music/MusicWorkbench")
     workers: int = 4
     storefront: str = "us"

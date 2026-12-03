@@ -64,6 +64,19 @@ def main():
     if sys.platform != "darwin" or platform.machine() != "arm64":
         raise SystemExit("This build must run on native Apple Silicon macOS; Windows cannot freeze the Mac Python runtime.")
     freac_app = prepare_freac()
+    fdk = Path(subprocess.check_output(["brew", "--prefix", "fdk-aac"], text=True).strip())
+    codec = freac_app / "Contents/Resources/codecs/fdk-aac.dylib"
+    shutil.copy2(fdk / "lib/libfdk-aac.dylib", codec)
+    codec.chmod(0o755)
+    run(["lipo", codec, "-verify_arch", "arm64"])
+    run(["install_name_tool", "-id", "@loader_path/fdk-aac.dylib", codec])
+    run(["codesign", "--force", "--sign", "-", codec])
+    run(["codesign", "--force", "--deep", "--sign", "-", freac_app])
+    notice = next((p for p in fdk.resolve().rglob("*") if p.is_file() and p.name.upper() in {"NOTICE", "NOTICE.TXT", "COPYING", "LICENSE"}), None)
+    if notice:
+        shutil.copy2(notice, BASE / "licenses/fdk-aac-NOTICE.txt")
+    else:
+        urllib.request.urlretrieve("https://raw.githubusercontent.com/mstorsjo/fdk-aac/v2.0.3/NOTICE", BASE / "licenses/fdk-aac-NOTICE.txt")
     tools = executable_paths()
     run(["lipo", freac_app / "Contents/MacOS/freaccmd", "-verify_arch", "arm64"])
     env = os.environ.copy()

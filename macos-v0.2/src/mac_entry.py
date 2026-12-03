@@ -18,7 +18,7 @@ def doctor(report):
     settings.check(download=True)
     probes = {}
     commands = {"ffmpeg": [str(settings.ffmpeg), "-version"],
-                "freac_coreaudio": [settings.freac, "--help=coreaudio"],
+                "freac_fdkaac": [settings.freac, "--help=fdkaac"],
                 "downloader_flags": [str(settings.downloader), "-h"]}
     from mac_runtime import tool, process_env
     commands["MP4Box"] = [str(tool("MP4Box")), "-version"]
@@ -33,8 +33,8 @@ def doctor(report):
             assert all(flag in output for flag in ("codec-preference", "alac-save-folder", "storefront", "song"))
         else:
             assert result.returncode == 0, name + " probe failed"
-        if name == "freac_coreaudio":
-            assert "AAC" in output and "bitrate" in output.lower(), "CoreAudio AAC support not reported"
+        if name == "freac_fdkaac":
+            assert "AAC" in output and "bitrate" in output.lower(), "FDK AAC support not reported"
     data = {"platform": sys.platform, "machine": platform.machine(), "macOS": platform.mac_ver()[0],
             "frozen": bool(getattr(sys, "frozen", False)), "probes": probes, "status": "passed"}
     report.parent.mkdir(parents=True, exist_ok=True)

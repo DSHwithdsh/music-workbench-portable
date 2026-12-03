@@ -416,14 +416,14 @@ def artwork_png(item, ffmpeg, size=180):
     url = item.get("artworkUrl100", "")
     if not url:
         return None
-    url = re.sub(r"\d+x\d+bb", "400x400bb", url).replace("http://", "https://", 1)
+    url = re.sub(r"\d+x\d+bb", f"{max(600, size)}x{max(600, size)}bb", url).replace("http://", "https://", 1)
     host = urlsplit(url).hostname or ""
     if not host.endswith(".mzstatic.com"):
         return None
     with urlopen(Request(url, headers={"User-Agent": "MusicWorkbench/1.0"}), timeout=20) as response:
         data = response.read(12 * 1024 * 1024)
     result = subprocess.run([str(ffmpeg), "-nostdin", "-v", "error", "-i", "pipe:0",
-                             "-vf", f"scale={size}:{size}", "-frames:v", "1", "-f", "image2pipe", "-c:v", "png", "pipe:1"],
+                             "-vf", f"scale={size}:{size}:flags=lanczos", "-frames:v", "1", "-f", "image2pipe", "-c:v", "png", "pipe:1"],
                             input=data, capture_output=True, timeout=25,
                             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     return result.stdout if result.returncode == 0 else None
