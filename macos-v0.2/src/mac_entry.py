@@ -5,11 +5,31 @@ import json
 import os
 from pathlib import Path
 import platform
+import shutil
 import subprocess
 import sys
 import traceback
 
 from mac_runtime import ROOT, RESOURCES, initialize_engine
+
+
+def docker_helper_probe():
+    from mac_docker_setup import docker_env, find_desktop
+    desktop = find_desktop()
+    if desktop is None:
+        return {"status": "Docker Desktop not installed"}
+    env = docker_env()
+    name = "docker-credential-desktop"
+    executable = shutil.which(name, path=env["PATH"])
+    if not executable or not Path(executable).resolve().is_relative_to(desktop.resolve()):
+        return {"status": "bundled helper unavailable"}
+    try:
+        result = subprocess.run([name, "version"], env=env, capture_output=True, text=True,
+                                errors="replace", timeout=15)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        return {"status": "failed", "error": str(exc)}
+    return {"status": "passed" if result.returncode == 0 else "failed",
+            "executable": executable, "version": result.stdout.strip()[:256], "exit_code": result.returncode}
 
 
 def doctor(report):
@@ -36,7 +56,8 @@ def doctor(report):
         if name == "freac_fdkaac":
             assert "AAC" in output and "bitrate" in output.lower(), "FDK AAC support not reported: " + output[-1500:]
     data = {"platform": sys.platform, "machine": platform.machine(), "macOS": platform.mac_ver()[0],
-            "frozen": bool(getattr(sys, "frozen", False)), "probes": probes, "status": "passed"}
+            "frozen": bool(getattr(sys, "frozen", False)), "probes": probes, "status": "passed",
+            "docker_credential_helper": docker_helper_probe()}
     report.parent.mkdir(parents=True, exist_ok=True)
     report.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
 

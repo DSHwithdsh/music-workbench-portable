@@ -52,6 +52,12 @@ def docker_command(cli, *args):
 
 def docker_env():
     env = os.environ.copy()
+    app = find_desktop()
+    if app:
+        # Finder does not inherit the shell PATH that exposes Docker's credential helpers.
+        bundle_bin = str(app / "Contents/Resources/bin")
+        search_path = (env.get("PATH") or os.defpath).split(os.pathsep)
+        env["PATH"] = os.pathsep.join([bundle_bin] + [path for path in search_path if path != bundle_bin])
     for key in ("DOCKER_CONTEXT", "DOCKER_HOST", "DOCKER_TLS", "DOCKER_TLS_VERIFY",
                 "DOCKER_CERT_PATH", "DOCKER_API_VERSION"):
         env.pop(key, None)

@@ -5,6 +5,7 @@ import io
 import os
 import queue
 import shlex
+import shutil
 import tempfile
 import threading
 import unittest
@@ -176,6 +177,29 @@ class InstallerSelectionTests(unittest.TestCase):
 
 
 class DockerEngineTests(unittest.TestCase):
+    def test_desktop_helper_is_discoverable_from_a_finder_launch(self):
+        with tempfile.TemporaryDirectory() as temp:
+            app = Path(temp) / "用户 Applications" / "Docker.app"
+            bundle_bin = app / "Contents/Resources/bin"
+            bundle_bin.mkdir(parents=True)
+            helper_name = "docker-credential-desktop" + (".exe" if os.name == "nt" else "")
+            helper = bundle_bin / helper_name
+            helper.touch(mode=0o755)
+            finder_path = os.pathsep.join(("/usr/bin", "/bin", "/usr/sbin", "/sbin"))
+            config = str(Path(temp) / "用户 Docker 配置")
+            with patch.object(setup, "find_desktop", return_value=app):
+                for inherited in (finder_path, finder_path + os.pathsep + str(bundle_bin)):
+                    with self.subTest(inherited=inherited), patch.dict(os.environ, {"PATH": inherited, "DOCKER_CONFIG": config}):
+                        env = setup.docker_env()
+                        self.assertEqual(env["PATH"].split(os.pathsep), [str(bundle_bin), *finder_path.split(os.pathsep)])
+                        self.assertEqual(Path(shutil.which(helper_name, path=env["PATH"])), helper)
+                        self.assertEqual(env["DOCKER_CONFIG"], config)
+                        self.assertEqual(os.environ["PATH"], inherited)
+
+    def test_standalone_cli_preserves_its_helper_search_path(self):
+        with patch.object(setup, "find_desktop", return_value=None), patch.dict(os.environ, {"PATH": "/custom/bin"}):
+            self.assertEqual(setup.docker_env()["PATH"], "/custom/bin")
+
     def test_only_local_arm_linux_engine_is_accepted(self):
         remote = {"DOCKER_CONTEXT": "remote-work", "DOCKER_HOST": "tcp://remote.invalid:2376"}
         with patch.dict(os.environ, remote), patch.object(setup.subprocess, "run") as run:

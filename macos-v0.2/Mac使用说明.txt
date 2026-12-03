@@ -1,7 +1,7 @@
-Music 工作台 0.2.2 修订 2 · macOS ARM64
+Music 工作台 0.2.2 修订 3 · macOS ARM64
 
 安装
-打开 MusicWorkbench-0.2.2-r2-arm64.dmg，将应用拖入 Applications，再从应用程序启动。系统要求及首次运行说明见随镜像提供的 Mac安装说明.txt。
+打开 MusicWorkbench-0.2.2-r3-arm64.dmg，将应用拖入「应用程序」或外置硬盘上的工作台文件夹，再从该位置启动。系统要求及首次运行说明见随镜像提供的 Mac安装说明.txt。
 
 构建
 在 Apple Silicon Mac 安装 Homebrew（https://brew.sh/）。从本分支的 macos-v0.2 目录运行 zsh 在Mac上构建.command。

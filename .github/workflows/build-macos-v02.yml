@@ -54,18 +54,25 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: MusicWorkbench-0.2.2-macOS-arm64
-      - name: Install and exercise the built disk image on macOS 27
+      - name: Run the installed application from a separate APFS volume on macOS 27
         shell: bash
         run: |
           set -euo pipefail
           test "$(uname -m)" = arm64
           test "$(sw_vers -productVersion | cut -d. -f1)" = 27
           cd dist
-          shasum -a 256 -c MusicWorkbench-0.2.2-r2-arm64.dmg.sha256
+          shasum -a 256 -c MusicWorkbench-0.2.2-r3-arm64.dmg.sha256
           mount="$RUNNER_TEMP/MusicWorkbench-volume"
-          mkdir -p "$mount" "$RUNNER_TEMP/Applications" "$GITHUB_WORKSPACE/mac27"
-          hdiutil attach -nobrowse -readonly -mountpoint "$mount" MusicWorkbench-0.2.2-r2-arm64.dmg
-          app="$RUNNER_TEMP/Applications/MusicWorkbench.app"
+          mkdir -p "$mount" "$GITHUB_WORKSPACE/mac27"
+          volume="工作台 External $GITHUB_RUN_ID"
+          test_disk="$RUNNER_TEMP/Workbench-external.sparseimage"
+          test ! -e "/Volumes/$volume"
+          hdiutil create -size 2g -type SPARSE -fs APFS -volname "$volume" "$test_disk"
+          hdiutil attach -nobrowse "$test_disk"
+          test -d "/Volumes/$volume"
+          app="/Volumes/$volume/MusicWorkbench.app"
+          echo "WORKBENCH_TEST_APP=$app" >> "$GITHUB_ENV"
+          hdiutil attach -nobrowse -readonly -mountpoint "$mount" MusicWorkbench-0.2.2-r3-arm64.dmg
           ditto "$mount/MusicWorkbench.app" "$app"
           hdiutil detach "$mount"
           codesign --verify --deep --strict "$app"
@@ -81,6 +88,9 @@ jobs:
           python-version: '3.14'
       - name: Verify official download and local Docker.dmg installation
         run: python source/macos-v0.2/verify_docker_install.py mac27/docker-install.json
+      - name: Eject the test volume
+        if: always() && env.WORKBENCH_TEST_APP != ''
+        run: hdiutil detach "$(dirname "$WORKBENCH_TEST_APP")"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
