@@ -1,5 +1,6 @@
 """Exercise the real installer on the disposable macOS 27 runner."""
 import json
+import os
 from pathlib import Path
 import platform
 import subprocess
@@ -42,6 +43,13 @@ def verify():
         time.sleep(2)
     else:
         report["engine_ready"] = False
+    report["service_provisioned"] = False
+    if report["engine_ready"]:
+        runner = Path(os.environ["RUNNER_TEMP"])
+        entry = runner / "Applications/MusicWorkbench.app/Contents/MacOS/MusicWorkbench"
+        env = {**os.environ, "MUSIC_WORKBENCH_ROOT": str(runner / "服务 验证")}
+        subprocess.run([entry, "--service", "--setup"], env=env, check=True, timeout=600)
+        report["service_provisioned"] = True
     return report
 
 

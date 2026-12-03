@@ -187,9 +187,18 @@ app="$mount/Docker.app"
 for binary in "$app/Contents/Resources/bin/docker" "$app/Contents/MacOS/com.docker.backend"; do
     /usr/bin/file -Lb "$binary" | /usr/bin/grep -Eq 'Mach-O.*arm64' || exit 3
 done
-installer=$(/usr/bin/realpath "$app/Contents/MacOS/install")
+installer="$app/Contents/MacOS/install"
+while [ -L "$installer" ]; do
+    link=$(/usr/bin/readlink "$installer")
+    case "$link" in
+        /*) installer="$link" ;;
+        *) installer="${installer%/*}/$link" ;;
+    esac
+done
+parent=$(cd -P "${installer%/*}" && pwd -P)
+installer="$parent/${installer##*/}"
 case "$installer" in "$mount"/Docker.app/*) ;; *) exit 3 ;; esac
-"$installer"
+"$app/Contents/MacOS/install"
 '''
 
 
