@@ -1,4 +1,4 @@
-Music 工作台 v0.2.1 Mac 移植预览
+Music 工作台 v0.2.2 Mac 移植预览
 目标：Apple Silicon，用户指定的 macOS 27。
 
 当前目录是移植源码与构建素材，不是已经通过 Mac 验收的安装包。

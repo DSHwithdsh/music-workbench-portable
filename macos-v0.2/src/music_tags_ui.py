@@ -68,21 +68,23 @@ class TagPanel(ttk.Frame):
             self.option_widgets.append(widget)
         frame = ttk.Frame(self)
         frame.pack(fill="both", expand=True)
-        self.tree = ttk.Treeview(frame, columns=("file", "title", "artist", "metadata", "lyrics", "state"), show="headings", selectmode="extended", height=4)
+        self.tree = ttk.Treeview(frame, style="Tags.Treeview", columns=("file", "title", "artist", "metadata", "lyrics", "state"), show="headings", selectmode="extended", height=4)
         for key, text, width in (("file", "文件", 205), ("title", "歌名", 170), ("artist", "艺人", 105),
                                  ("metadata", "标签匹配", 100), ("lyrics", "歌词匹配", 105), ("state", "结果", 150)):
-            self.tree.heading(key, text=text)
+            self.tree.heading(key, text=text, anchor="w")
             self.tree.column(key, width=width, minwidth=55)
-        self.tree.pack(side="left", fill="both", expand=True)
         scroll = ttk.Scrollbar(frame, orient="vertical", command=self.tree.yview)
         scroll.pack(side="right", fill="y")
+        self.tree.pack(side="left", fill="both", expand=True)
         self.tree.configure(yscrollcommand=scroll.set)
-        self.tree.tag_configure("ok", foreground="#26734a")
+        self.tree.tag_configure("odd", background="#ffffff")
+        self.tree.tag_configure("even", background="#fafafa")
+        self.tree.tag_configure("ok", foreground="#248a3d")
         self.tree.tag_configure("review", foreground="#a65c00")
-        self.tree.tag_configure("error", foreground="#b9152e")
+        self.tree.tag_configure("error", foreground="#d70015")
         self.tree.bind("<<TreeviewSelect>>", self.preview)
         self.tree.bind("<Double-1>", self.choose_candidates)
-        self.details = scrolledtext.ScrolledText(self, height=3, font=("PingFang SC", 9), wrap="word", bg="#f5f5f7", relief="flat", padx=8, pady=7, state="disabled")
+        self.details = scrolledtext.ScrolledText(self, height=3, font=("PingFang SC", 9), wrap="word", bg="#f7f7fa", fg="#1d1d1f", highlightbackground="#e6e6eb", highlightthickness=1, relief="flat", padx=12, pady=7, state="disabled")
         self.details.pack(fill="x", pady=(9, 7))
         row = ttk.Frame(self)
         row.pack(fill="x")
@@ -220,7 +222,8 @@ class TagPanel(ttk.Frame):
             from music_matching import is_synced
             existing = track.get("lyrics") or track.get("sidecar_lyrics")
             lyrics_text = ("同步歌词" if is_synced(existing) else "纯文本歌词") if existing else ("暂无歌词" if saved else "待检索")
-        self.tree.item(row, values=(Path(track["path"]).name, track["title"], track["artist"], metadata_text, lyrics_text, state or entry.get("state", "待匹配")), tags=("error" if state.startswith("失败") else tag,))
+        stripe = ("odd", "even")[self.tree.index(row) % 2]
+        self.tree.item(row, values=(Path(track["path"]).name, track["title"], track["artist"], metadata_text, lyrics_text, state or entry.get("state", "待匹配")), tags=(stripe, "error" if state.startswith("失败") else tag))
 
     def preview(self, _event=None):
         selected = self.selected()

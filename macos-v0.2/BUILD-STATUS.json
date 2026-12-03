@@ -1,5 +1,5 @@
 {
-  "version": "0.2.1",
+  "version": "0.2.2",
   "target": "Apple Silicon / macOS 27",
   "native_downloader": "built; REA observed Mach-O arm64",
   "Mac_app_and_DMG": "requires macOS native build; not established by this source archive",

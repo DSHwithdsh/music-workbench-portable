@@ -50,8 +50,8 @@ def prepare_freac():
 
 def executable_paths():
     paths = {}
-    for name, prefix in (("ffmpeg", "/opt/homebrew/opt/ffmpeg@6/bin"), ("MP4Box", "/opt/homebrew/bin")):
-        path = Path(prefix) / name
+    for name in ("ffmpeg", "MP4Box"):
+        path = Path(shutil.which(name) or "/opt/homebrew/bin/" + name)
         if not path.is_file():
             raise RuntimeError("Missing build prerequisite: " + str(path))
         paths[name] = path
@@ -86,6 +86,11 @@ def main():
                 "--add-data", str(BASE / "licenses") + ":licenses", str(BASE / "src/mac_entry.py")]
     run(command, cwd=BASE)
     app = BASE / "dist" / (APP_NAME + ".app")
+    plist_path = app / "Contents/Info.plist"
+    info = plistlib.loads(plist_path.read_bytes())
+    info.update(CFBundleVersion="0.2.2", CFBundleShortVersionString="0.2.2",
+                NSHighResolutionCapable=True)
+    plist_path.write_bytes(plistlib.dumps(info))
     helpers = app / "Contents/Helpers"
     helpers.mkdir(exist_ok=True)
     run(["ditto", freac_app, helpers / "freac.app"])
@@ -118,8 +123,8 @@ def main():
     if not (stage / "Applications").exists():
         (stage / "Applications").symlink_to("/Applications", target_is_directory=True)
     shutil.copy2(BASE / "Mac使用说明.txt", stage / "Mac使用说明.txt")
-    disk = BASE / "dist/MusicWorkbench-0.2.1-arm64.dmg"
-    run(["hdiutil", "create", "-volname", "MusicWorkbench v0.2.1 Mac", "-srcfolder", stage, "-ov", "-format", "UDZO", disk])
+    disk = BASE / "dist/MusicWorkbench-0.2.2-arm64.dmg"
+    run(["hdiutil", "create", "-volname", "MusicWorkbench v0.2.2 Mac", "-srcfolder", stage, "-ov", "-format", "UDZO", disk])
     disk.with_suffix(".dmg.sha256").write_text(sha(disk) + "  " + disk.name + "\n", encoding="ascii")
     print("Built and tested on " + platform.platform() + ": " + str(disk))
 

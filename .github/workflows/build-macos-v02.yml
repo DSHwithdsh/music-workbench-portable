@@ -1,11 +1,11 @@
-name: Build macOS v0.2 port
+name: Build MusicWorkbench 0.2.2 for Apple Silicon
 on:
   workflow_dispatch:
     inputs:
       runner:
         description: Apple Silicon macOS runner
         required: true
-        default: macos-26
+        default: macos-15
         type: choice
         options:
           - macos-26
@@ -19,7 +19,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Native build dependencies
-        run: brew install python@3.14 python-tk@3.14 ffmpeg@6 gpac go
+        run: brew install python@3.14 python-tk@3.14 ffmpeg gpac
       - name: Build and test on Apple Silicon
         shell: bash
         run: |
@@ -28,13 +28,13 @@ jobs:
           cd macos-v0.2
           "$(brew --prefix python@3.14)/bin/python3.14" -m venv .venv
           .venv/bin/python -m pip install -r requirements-macos.txt
-          .venv/bin/python prepare_assets.py
+          .venv/bin/python restore_release_inputs.py
           .venv/bin/python build_macos.py
       - name: Upload DMG and acceptance reports
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: MusicWorkbench-v0.2-Mac-ARM64-preview
+          name: MusicWorkbench-0.2.2-macOS-arm64
           path: |
             macos-v0.2/dist/*.dmg
             macos-v0.2/dist/*.sha256
