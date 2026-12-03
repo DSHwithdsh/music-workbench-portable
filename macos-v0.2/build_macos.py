@@ -55,8 +55,8 @@ def executable_paths():
         if not path.is_file():
             raise RuntimeError("Missing build prerequisite: " + str(path))
         paths[name] = path
-        run(["lipo", "-verify_arch", "arm64", path])
-    run(["lipo", "-verify_arch", "arm64", RES / "tools/amdl/downloader"])
+        run(["lipo", path, "-verify_arch", "arm64"])
+    run(["lipo", RES / "tools/amdl/downloader", "-verify_arch", "arm64"])
     return paths
 
 
@@ -65,7 +65,7 @@ def main():
         raise SystemExit("This build must run on native Apple Silicon macOS; Windows cannot freeze the Mac Python runtime.")
     freac_app = prepare_freac()
     tools = executable_paths()
-    run(["lipo", "-verify_arch", "arm64", freac_app / "Contents/MacOS/freaccmd"])
+    run(["lipo", freac_app / "Contents/MacOS/freaccmd", "-verify_arch", "arm64"])
     env = os.environ.copy()
     env["MUSIC_WORKBENCH_FFMPEG"] = str(tools["ffmpeg"])
     env["MUSIC_WORKBENCH_MP4BOX"] = str(tools["MP4Box"])
@@ -125,6 +125,19 @@ def main():
     shutil.copy2(BASE / "Mac使用说明.txt", stage / "Mac使用说明.txt")
     disk = BASE / "dist/MusicWorkbench-0.2.2-arm64.dmg"
     run(["hdiutil", "create", "-volname", "MusicWorkbench v0.2.2 Mac", "-srcfolder", stage, "-ov", "-format", "UDZO", disk])
+    mount = BASE / "build" / ("mounted-" + uuid.uuid4().hex[:10])
+    mount.mkdir()
+    run(["hdiutil", "attach", "-readonly", "-nobrowse", "-mountpoint", mount, disk])
+    try:
+        installed = mount / app.name
+        run(["codesign", "--verify", "--deep", "--strict", installed])
+        entry = installed / "Contents/MacOS" / APP_NAME
+        run(["lipo", entry, "-verify_arch", "arm64"])
+        bundled_env["MUSIC_WORKBENCH_ROOT"] = str(BASE / "build/mounted-test-state")
+        run([entry, "--gui-smoke", reports / "mounted-gui.json"], env=bundled_env)
+        run([entry, "--doctor", reports / "mounted-tools.json"], env=bundled_env)
+    finally:
+        run(["hdiutil", "detach", mount])
     disk.with_suffix(".dmg.sha256").write_text(sha(disk) + "  " + disk.name + "\n", encoding="ascii")
     print("Built and tested on " + platform.platform() + ": " + str(disk))
 

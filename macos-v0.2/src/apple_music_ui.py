@@ -688,12 +688,6 @@ class AppleMusicApp(MusicApp):
 
 
 def main():
-    try:
-        import ctypes
-        # Let Windows scale pixel layout and point-sized fonts together.
-        ctypes.windll.shcore.SetProcessDpiAwareness(0)
-    except (AttributeError, OSError):
-        pass
     root = tk.Tk()
     # Preserve native Retina scaling.
     AppleMusicApp(root)
