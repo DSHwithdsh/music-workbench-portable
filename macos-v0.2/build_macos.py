@@ -130,10 +130,16 @@ def main():
             magic = stream.read(4)
         if magic not in (b"\xcf\xfa\xed\xfe", b"\xca\xfe\xba\xbe", b"\xbe\xba\xfe\xca"):
             continue
-        dependencies = subprocess.check_output(["otool", "-L", str(path)], text=True)
-        for line in dependencies.splitlines()[1:]:
-            if line.lstrip().startswith(("/opt/homebrew/", "/usr/local/")):
-                raise RuntimeError("Unbundled dependency: " + str(path) + "\n" + line)
+        commands = subprocess.check_output(["otool", "-l", str(path)], text=True)
+        command = ""
+        for raw in commands.splitlines():
+            line = raw.strip()
+            if line.startswith("cmd "):
+                command = line[4:]
+            elif command in {"LC_LOAD_DYLIB", "LC_LOAD_WEAK_DYLIB", "LC_REEXPORT_DYLIB",
+                             "LC_LAZY_LOAD_DYLIB", "LC_LOAD_UPWARD_DYLIB"}:
+                if line.startswith(("name /opt/homebrew/", "name /usr/local/")):
+                    raise RuntimeError("Unbundled dependency: " + str(path) + "\n" + line)
     bundled_env = os.environ.copy()
     for name in ("MUSIC_WORKBENCH_FFMPEG", "MUSIC_WORKBENCH_MP4BOX", "MUSIC_WORKBENCH_FREAC", "PYTHONPATH"):
         bundled_env.pop(name, None)
