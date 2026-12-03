@@ -1,0 +1,121 @@
+from pathlib import Path
+import subprocess
+import tempfile
+import unittest
+import wave
+from unittest.mock import Mock, patch
+
+from music_library import AudioPreviewPlayer, filter_tracks, group_by_album, quality_badge, scan_music_library
+from test_music_tags import fixture_settings
+
+
+class LibraryTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = cls.enterClassContext(tempfile.TemporaryDirectory())
+        cls.root = Path(cls.tmp)
+        cls.ffmpeg = fixture_settings(cls.tmp).ffmpeg
+        for name, codec, rate in (("hi.flac", "flac", 96000), ("alac.m4a", "alac", 44100),
+                                  ("aac.m4a", "aac", 44100), ("test.mp3", "libmp3lame", 44100),
+                                  ("test.opus", "libopus", 48000), ("test.wv", "wavpack", 44100),
+                                  ("test.wav", "pcm_s16le", 44100)):
+            subprocess.run([str(cls.ffmpeg), "-v", "error", "-f", "lavfi", "-i", f"sine=duration=0.25:sample_rate={rate}",
+                            "-ac", "2", "-metadata", "artist=演奏者", "-metadata", "album=Album", "-metadata",
+                            "album_artist=Ensemble", "-metadata", "title=" + name, "-metadata", "track=3",
+                            "-c:a", codec, str(cls.root / name)], check=True, capture_output=True)
+
+    def test_index_and_quality(self):
+        (self.root / "corrupt.flac").write_bytes(b"invalid")
+        rows = {Path(t["path"]).name: t for t in scan_music_library(self.root)}
+        self.assertEqual(len(rows), 7)
+        self.assertEqual({name: t["quality"] for name, t in rows.items()},
+                         {"hi.flac": "Hi-Res Lossless", "alac.m4a": "Lossless", "aac.m4a": "AAC",
+                          "test.mp3": "MP3", "test.opus": "Opus", "test.wv": "Lossless", "test.wav": "WAV"})
+        hi = rows["hi.flac"]
+        self.assertEqual((hi["title"], hi["album_artist"], hi["track"], hi["channels"], hi["sample_rate"]),
+                         ("hi.flac", "Ensemble", "3", 2, 96000))
+        self.assertGreater(hi["duration"], 0)
+        self.assertEqual(quality_badge("ALAC", 44100, 24), "Hi-Res Lossless")
+        self.assertEqual(quality_badge("AAC", 96000, 24), "AAC")
+
+    def test_album_filter_search_and_track_order(self):
+        rows = scan_music_library(self.root)
+        album = group_by_album(rows)["Ensemble", "Album"]
+        self.assertGreaterEqual(len(album), 5)
+        self.assertEqual([t["format"] for t in filter_tracks(rows, "ALBUM HI", "演奏者", "FLAC")], ["FLAC"])
+        self.assertEqual(filter_tracks(rows, artist="Elsewhere"), [])
+        self.assertEqual(scan_music_library(self.root / "absent"), [])
+
+    def test_hidden_staging_is_never_indexed(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            stage = Path(tmp, ".staging", "task", "001")
+            stage.mkdir(parents=True)
+            (stage / "music.flac").write_bytes((self.root / "hi.flac").read_bytes())
+            self.assertEqual(scan_music_library(tmp), [])
+
+    def test_native_play_switch_pause_and_cleanup(self):
+        direct = Mock()
+        direct.poll.return_value = None
+        wav = Mock()
+        wav.poll.return_value = None
+        popen = subprocess.Popen
+        afplay = Mock(side_effect=[direct, wav])
+        def start(command, **kwargs):
+            if command[0] == "/usr/bin/afplay":
+                return afplay(command, **kwargs)
+            return popen(command, **kwargs)
+        player = AudioPreviewPlayer(self.ffmpeg)
+        self.addCleanup(player.stop)
+        with patch("music_library.subprocess.Popen", side_effect=start), \
+             patch("music_library.signal.SIGSTOP", 19, create=True), patch("music_library.signal.SIGCONT", 18, create=True):
+            player.play(self.root / "alac.m4a")
+            self.assertEqual(afplay.call_args.args[0], ["/usr/bin/afplay", str((self.root / "alac.m4a").resolve())])
+            self.assertIsNone(player.decoder)
+            self.assertEqual(player.status(), "playing")
+            player.pause()
+            direct.send_signal.assert_called_with(19)
+            self.assertEqual(player.status(), "paused")
+            player.resume()
+            direct.send_signal.assert_called_with(18)
+            self.assertEqual(player.status(), "playing")
+            player.play(self.root / "test.opus", background=True)
+            direct.kill.assert_called_once()
+            player.decoder.wait(timeout=10)
+            wave_path = player.wave
+            with wave.open(str(wave_path)) as stream:
+                self.assertEqual((stream.getnchannels(), stream.getsampwidth(), stream.getframerate()), (2, 2, 44100))
+                self.assertGreater(stream.getnframes(), 0)
+            self.assertEqual(player.status(), "playing")
+            self.assertEqual(afplay.call_args.args[0], ["/usr/bin/afplay", str(wave_path)])
+            wav.poll.return_value = 0
+            self.assertEqual(player.status(), "stopped")
+            self.assertFalse(wave_path.parent.exists())
+
+    def test_failed_native_play_falls_back_and_cleanup_on_cancel(self):
+        failed = Mock()
+        failed.poll.return_value = 1
+        popen = subprocess.Popen
+        def start(command, **kwargs):
+            return failed if command[0] == "/usr/bin/afplay" else popen(command, **kwargs)
+        player = AudioPreviewPlayer(self.ffmpeg)
+        self.addCleanup(player.stop)
+        with patch("music_library.subprocess.Popen", side_effect=start):
+            player.play(self.root / "hi.flac")
+            self.assertEqual(player.status(), "loading")
+            decoder, stage = player.decoder, player.wave.parent
+            player.stop()
+            self.assertIsNotNone(decoder.poll())
+            self.assertFalse(stage.exists())
+
+    def test_decoder_error_and_missing_source(self):
+        player = AudioPreviewPlayer(self.ffmpeg)
+        self.addCleanup(player.stop)
+        damaged = self.root / "bad.wv"
+        damaged.write_bytes(b"unreadable audio")
+        player.play(damaged, background=True)
+        player.decoder.wait(timeout=10)
+        with self.assertRaisesRegex(ValueError, "FFmpeg"):
+            player.status()
+        self.assertFalse(player.wave.parent.exists())
+        with self.assertRaises(FileNotFoundError):
+            player.play(self.root / "missing.wav")

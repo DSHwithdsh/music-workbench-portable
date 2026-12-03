@@ -1,0 +1,420 @@
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import signal
+import tempfile
+import threading
+import time
+import tkinter as tk
+import unittest
+from unittest.mock import Mock, patch
+
+import app_updater
+from apple_music_ui import AppleMusicApp, resolve_download_items
+import freac_engine
+import music_core as core
+from music_library import filter_tracks, group_by_album, scan_music_library
+from music_organizer import execute_rename, plan_rename
+import music_tags
+from test_music_tags import fixture_settings
+
+
+ALBUM = "https://music.apple.com/us/album/id/123"
+ONE, TWO = ALBUM + "?i=41", ALBUM + "?i=42"
+
+
+class QueueTests(unittest.TestCase):
+    def test_progress_quality_errors_and_failed_only(self):
+        event = core.parse_download_line('AMDL_PROGRESS::{"track_id":42,"name":"Two","progress":37.8,'
+                                         '"codec":"ALAC","bit_depth":24,"sample_rate":96000}')
+        self.assertEqual(event, dict(title="Two", adamId="42", quality="ALAC 24-bit/96kHz", progress=37))
+        for badge in ("Lossless", "AAC 256k", "ALAC 24-bit/96kHz"):
+            self.assertEqual(core.parse_download_line(badge + " 52%"), {"quality": badge, "progress": 52})
+        for line, state in (("download completed", "完成"), ("Already downloaded", "已跳过"), ("error: offline", "失败")):
+            self.assertEqual(core.parse_download_line(line)["status"], state)
+        self.assertEqual(core.parse_download_line("AMDL_PROGRESS::bad"), {})
+        rows = [dict(url=ONE, status="完成"), dict(url=ALBUM, aggregate=True, status="失败"),
+                dict(url=TWO, status="失败"), dict(url=TWO, status="失败")]
+        self.assertEqual(core.failed_download_urls(rows), [TWO])
+
+    def test_album_expansion_and_partial_catalog(self):
+        header = dict(wrapperType="collection", collectionName="Record", trackCount=2)
+        songs = [dict(kind="song", trackId=i, trackName=str(i), collectionId=123) for i in (41, 42)]
+        with patch("apple_music_ui.lookup", return_value={"items": [header, *songs], "country": "us"}):
+            self.assertEqual([r["url"] for r in resolve_download_items([ALBUM, ONE], {}, "us", False)], [ONE, TWO])
+        with patch("apple_music_ui.lookup", return_value={"items": [header, songs[0]], "country": "us"}):
+            self.assertEqual([r["url"] for r in resolve_download_items([ALBUM], {}, "us", False)], [ALBUM])
+
+    def test_duplicate_identity_album_completeness_and_normalization(self):
+        tracks = [dict(title=" SONG  X ", artist="Ｔest", album="Other", path=f"/Music/Record/{i}.flac",
+                       track=i, adamId=str(i+40)) for i in (1, 2)]
+        album = dict(url=ALBUM, album="record", artist="Test", trackCount=2)
+        by_name = dict(url=ALBUM+"?i=99", artist="Test", title="Song x")
+        found = core.find_library_duplicates([ONE, album, by_name], tracks)
+        self.assertEqual(set(found), {ONE, ALBUM, by_name["url"]})
+        self.assertNotIn(ALBUM, core.find_library_duplicates([album], tracks[:1]))
+        self.assertEqual(core.find_library_duplicates([dict(album, artist="Other")], tracks), {})
+
+    def test_engine_stream_group_and_track_event_types(self):
+        line = 'AMDL_PROGRESS::{"name":"Song","tracknum":1,"type":"trackstream","streamgroup":"audio-alac-stereo-44100-16"}'
+        self.assertEqual(core.parse_download_line(line)["quality"], "ALAC 16-bit/44.1kHz")
+        for kind, state in (("track_error", "失败"), ("track_complete", "完成"), ("track_skip", "已跳过")):
+            self.assertEqual(core.parse_download_line("AMDL_PROGRESS::" + json.dumps(dict(type=kind)))["status"], state)
+        event = 'AMDL_PROGRESS::{"type":"bytes","downloaded_bytes":17,"total_bytes":20}'
+        self.assertEqual(core.parse_download_line(event)["progress"], 85)
+
+    def test_retry_resolves_only_selected_playlist_track(self):
+        playlist = "https://music.apple.com/us/playlist/id/pl.fixture"
+        key = playlist + "#mw-track-2"
+        songs = [dict(trackId=i, trackName=str(i)) for i in (41, 42)]
+        with patch("apple_music_ui.collection_tracks", return_value=songs):
+            retries = resolve_download_items([key], {key: {"title": "42"}}, "us", True)
+            self.assertEqual([r["url"] for r in retries], ["https://music.apple.com/us/song/id/42"])
+            with self.assertRaises(ValueError):
+                resolve_download_items([key], {key: {"title": "Changed"}}, "us", True)
+
+
+class LocalWorkflowTests(unittest.TestCase):
+    def setUp(self):
+        self.base = Path(self.enterContext(tempfile.TemporaryDirectory(dir=os.environ.get("MUSIC_WORKBENCH_TEST_OUTPUT"))))
+        self.enterContext(patch("music_core.ROOT", self.base))
+        self.enterContext(patch("music_tags.ROOT", self.base))
+        self.enterContext(patch("music_core.CONFIG", self.base / "settings.json"))
+        self.settings = fixture_settings(self.base / "Library")
+        self.src = self.base / "Original.m4a"
+        self.cover = self.base / "cover.png"
+        self.events = []
+        self.pipe = core.Pipeline(self.settings, lambda *event: self.events.append(event))
+        for args in (["-f", "lavfi", "-i", "sine=duration=1:sample_rate=48000", "-metadata", "title=One",
+                      "-metadata", "artist=Artist", "-metadata", "album=Record", "-metadata", "track=1", "-c:a", "alac", self.src],
+                     ["-f", "lavfi", "-i", "color=s=16x16", "-frames:v", "1", self.cover]):
+            code, detail = self.pipe.run_process([self.settings.ffmpeg, "-v", "error", *args])
+            self.assertEqual(code, 0, detail)
+        self.src.with_suffix(".lrc").write_text("[00:00.25]line", encoding="utf-8")
+
+    def app(self):
+        root = tk.Tk()
+        def close():
+            for timer in root.tk.splitlist(root.tk.call("after", "info")):
+                root.tk.call("after", "cancel", timer)
+            root.destroy()
+        self.addCleanup(close)
+        with patch.object(core.Settings, "load", return_value=self.settings):
+            app = AppleMusicApp(root, interactive=False)
+        return app
+
+    def wait(self, app, predicate):
+        deadline = time.monotonic() + 30
+        while not predicate() and time.monotonic() < deadline:
+            app.root.update()
+            time.sleep(.015)
+        self.assertTrue(predicate(), app.phase.get())
+
+    def test_offline_gui_convert_cue_tags_library_release_check(self):
+        with patch("app_updater.urlopen", side_effect=TimeoutError) as fetch:
+            app = self.offline_app()
+            app.show_page("convert")
+            app.source_mode.set("files")
+            app.file_selection = [self.src]
+            app.start_convert()
+            self.wait(app, lambda: app.last_report and not app.busy)
+            self.assertEqual(app.last_report["results"][0]["status"], "完成")
+            cue = self.base / "disc.cue"
+            cue.write_text('TITLE "Record"\nFILE "Original.m4a" WAVE\nTRACK 01 AUDIO\nTITLE "Part"\nINDEX 01 00:00:00', encoding="utf-8")
+            app.cue_sheet = freac_engine.parse_cue(cue, self.pipe.probe)
+            app.studio_mode.set("cue")
+            app.start_convert()
+            self.wait(app, lambda: not app.busy)
+            self.assertEqual(app.last_report["results"][0]["status"], "完成")
+            target = Path(app.last_report["results"][0]["output"])
+            writer = music_tags.TagWriter(self.settings)
+            music_tags.apply_batch_edits([target], {"album": "Offline", "artist": "Artist"}, writer=writer)
+            music_tags.replace_cover([target], self.cover, writer=writer)
+            text = music_tags.shift_lrc_timestamps("[00:00.25]line", 500)
+            target.with_suffix(".lrc").write_text(text, encoding="utf-8")
+            music_tags.embed_lrc_file(target, writer=writer)
+            moved = execute_rename(plan_rename([target], self.base / "sorted"))[0]
+            self.assertEqual(moved.status, "moved", moved.reason)
+            track = music_tags.read_track(moved.destination)
+            self.assertTrue(track["cover"])
+            self.assertIn("[00:00.75]", track["lyrics"])
+            albums = group_by_album(filter_tracks(scan_music_library(self.base / "sorted"), "Offline", "Artist"))
+            self.assertEqual(len(albums), 1)
+            app.check_updates()
+            fetch.assert_not_called()
+            self.assertEqual(app_updater.check_latest_release()["status"], "error")
+
+    def test_end_to_end_post_download_and_verified_skip(self):
+        self.settings.auto_tag_after_download = True
+        self.settings.auto_organize_after_download = True
+        self.settings.auto_embed_lyrics_after_download = True
+        run = self.pipe.run_process
+        def download(args, **kwargs):
+            if args[0] != str(self.settings.downloader):
+                return run(args, **kwargs)
+            folder = Path(args[args.index("-alac-save-folder")+1])
+            shutil.copy2(self.src, folder / self.src.name)
+            shutil.copy2(self.src.with_suffix(".lrc"), folder / "Original.lrc")
+            self.pipe.log("ALAC 24-bit/96kHz 41%")
+            return 0, ""
+        meta = dict(ready=True, albumartist="Ensemble", genre="Classical", title="One")
+        with patch.object(self.pipe, "run_process", side_effect=download), patch("music_core.service_status", return_value={10020: True, 20020: True}), \
+             patch("music_matching.Matcher.metadata", return_value=[meta]), patch("music_catalog.artwork_png", return_value=self.cover.read_bytes()):
+            self.pipe.download([ONE], ["flac"])
+            report = self.pipe.finish()
+        self.assertEqual(report["downloads"][0]["status"], "完成", report)
+        output = Path(report["results"][0]["output"])
+        self.assertEqual(output.relative_to(self.settings.output).as_posix(), "Ensemble/Record/01 - One.flac")
+        track = music_tags.read_track(output)
+        self.assertEqual((track["genre"], track["cover"], track["lyrics"]), ("Classical", True, "[00:00.25]line"))
+        self.assertTrue(output.with_name(output.name+".amdl.json").is_file())
+        self.assertEqual(self.pipe.pcm_hash(output), self.pipe.pcm_hash(self.src))
+        with patch("music_core.service_status") as ports:
+            second = core.Pipeline(self.settings)
+            second.download([ONE], ["flac"])
+            self.assertEqual(second.downloads[0]["status"], "已跳过")
+            ports.assert_not_called()
+            output.write_bytes(b"corrupt")
+            self.assertEqual(second.prepare_downloads([ONE]), [core.download_item(ONE)])
+
+    def test_all_duplicates_skip_before_gui_service_launch(self):
+        app = self.app()
+        app.interactive = True
+        Path(self.settings.output).mkdir()
+        shutil.copy2(self.src, Path(self.settings.output) / self.src.name)
+        app.catalog_by_url[ONE] = core.download_item(dict(url=ONE, artist="Artist", title="One"))
+        with patch.object(app, "open_service") as launch, patch("music_core.service_status") as ports:
+            app.start_download([ONE])
+            self.wait(app, lambda: app.last_report is not None and not app.busy)
+            self.assertEqual(app.queue_rows[ONE]["status"], "已跳过")
+            launch.assert_not_called()
+            ports.assert_not_called()
+
+    def test_mixed_album_events_retry_only_unverified_track(self):
+        run = self.pipe.run_process
+        def download(args, **kwargs):
+            if args[0] != str(self.settings.downloader):
+                return run(args, **kwargs)
+            folder = Path(args[args.index("-alac-save-folder")+1])
+            shutil.copy2(self.src, folder / self.src.name)
+            for number, title, kind in ((1, "One", "trackstream"), (1, "One", "track_start"), (1, "One", "track_complete"),
+                                        (2, "Two", "track_start"), (2, "Two", "track_error")):
+                self.pipe.log("AMDL_PROGRESS::" + json.dumps(dict(type=kind, track_num=number, name=title)))
+            return 1, ""
+        with patch.object(self.pipe, "run_process", side_effect=download), patch("music_core.service_status", return_value={10020: True, 20020: True}):
+            self.pipe.download([ALBUM], [])
+        app = self.app()
+        for event, row in self.events:
+            if event == "queue_item":
+                app.update_queue_row(row)
+        self.assertEqual(app.queue_rows[ALBUM+"#mw-track-1"]["status"], "完成")
+        self.assertTrue(Path(app.queue_rows[ALBUM+"#mw-track-1"]["output"]).is_file())
+        with patch.object(app, "start_download") as retry:
+            app.retry_failed()
+            retry.assert_called_once_with([ALBUM+"#mw-track-2"], retry=True)
+
+    def offline_app(self):
+        self.settings.amdl_root = str(self.base / "unconfigured-amdl")
+        for name in ("music_core.service_status", "music_app.service_status", "apple_music_ui.service_status",
+                     "mac_service.ports", "mac_service.start", "mac_runtime.launch_service",
+                     "mac_docker_setup.prepare_docker", "apple_music_ui.AppleMusicApp.open_service"):
+            guard = self.enterContext(patch(name, side_effect=AssertionError(name)))
+            self.addCleanup(guard.assert_not_called)
+        return self.app()
+
+    def right_click(self, app, widget, menu, row=None, button=2):
+        app.root.update()
+        if row is None:
+            x = y = 15
+        else:
+            x, y, width, height = widget.bbox(row)
+            x, y = x + width//2, y + height//2
+        with patch.object(menu, "tk_popup") as popup:
+            widget.event_generate(f"<Button-{button}>", x=x, y=y)
+            popup.assert_called_once()
+        app.root.update()
+
+    def test_offline_context_menus_library_tags_convert_and_delete(self):
+        app = self.offline_app()
+        lib, tags = app.library, app.tag_panel
+        root = Path(self.settings.output)
+        root.mkdir()
+        files = [root / f"{i}.m4a" for i in (1, 2)]
+        for path in files:
+            shutil.copyfile(self.src, path)
+        app.show_page("library")
+        lib.refresh()
+        self.wait(app, lambda: len(lib.tracks) == 2)
+        reveals = self.enterContext(patch.object(app, "reveal_in_explorer"))
+        self.right_click(app, lib.canvas, lib.album_menu)
+        lib.album_menu.invoke("打开专辑目录")
+        reveals.assert_called_once_with(root)
+        lib.album_menu.invoke("在「标签与歌词」中批量编辑整专")
+        self.wait(app, lambda: len(tags.rows) == 2 and not tags.busy)
+        self.assertEqual(app.current_page, "tags")
+        rows = tags.tree.get_children()
+        tags.tree.selection_set(rows[0])
+        self.right_click(app, tags.tree, tags.track_menu, rows[1], 2)
+        self.assertEqual(tags.selected(), [rows[1]])
+        tags.track_menu.invoke("打开所在文件夹（定位文件）")
+        reveals.assert_called_with(str(files[1]))
+        tags.track_menu.invoke("复制文件路径")
+        self.assertEqual(app.root.clipboard_get(), str(files[1]))
+        player = Mock()
+        player.poll.return_value = None
+        launch = Mock(return_value=player)
+        native_popen = subprocess.Popen
+
+        def play_or_run(command, **options):
+            if command[0] == "/usr/bin/afplay":
+                return launch(command, **options)
+            return native_popen(command, **options)
+
+        self.enterContext(patch("music_library.subprocess.Popen", side_effect=play_or_run))
+        # A Windows-host smoke run can exercise the macOS pause/resume control flow.
+        for name, value in (("SIGSTOP", 17), ("SIGCONT", 19)):
+            if not hasattr(signal, name):
+                self.enterContext(patch.object(signal, name, value, create=True))
+        with patch.object(app, "interactive", True):
+            tags.track_menu.invoke("试听此曲目")
+            self.wait(app, lambda: lib.player.status() == "playing")
+            self.assertEqual(lib.now["path"], str(files[1]))
+            self.assertEqual(launch.call_args.args[0], ["/usr/bin/afplay", str(files[1].resolve())])
+        with patch("music_tags_ui.Matcher.match", return_value={}) as match:
+            tags.track_menu.invoke("自动匹配所选标签与歌词")
+            self.wait(app, lambda: not tags.busy)
+            self.assertEqual(match.call_args.args[0]["path"], str(files[1]))
+        app.studio_mode.set("cue")
+        tags.track_menu.invoke("发送到「本地转码」")
+        self.assertEqual((app.current_page, app.studio_mode.get(), app.source_mode.get(), app.file_selection),
+                         ("convert", "batch", "files", files[1:]))
+        app.show_page("tags")
+        tags.track_menu.invoke("从当前列表移除（不删文件）")
+        self.assertTrue(files[1].exists())
+        self.assertEqual(len(tags.rows), 1)
+        app.show_page("library")
+        lib.album_menu.invoke("发送到「本地转码」")
+        self.assertCountEqual(app.file_selection, files)
+        app.show_page("library")
+        lib.view.set("曲目列表")
+        lib.render()
+        lib.tree.selection_set("0")
+        self.right_click(app, lib.tree, lib.track_menu, "1")
+        lib.track_menu.invoke("播放 / 暂停试听")
+        self.assertEqual(lib.player.status(), "paused")
+        player.send_signal.assert_called_with(signal.SIGSTOP)
+        lib.track_menu.invoke("播放 / 暂停试听")
+        self.assertEqual(lib.player.status(), "playing")
+        player.send_signal.assert_called_with(signal.SIGCONT)
+        lib.track_menu.invoke("复制歌名与艺人")
+        self.assertEqual(app.root.clipboard_get(), "One - Artist")
+        lib.track_menu.invoke("复制文件路径")
+        self.assertEqual(app.root.clipboard_get(), str(files[1]))
+        lib.track_menu.invoke("在「标签与歌词」中编辑")
+        self.wait(app, lambda: not tags.busy)
+        self.assertEqual(tags.selected_paths(), [str(files[1])])
+        app.show_page("library")
+        lib.tree.selection_set(("0", "1"))
+        self.right_click(app, lib.tree, lib.track_menu, "0")
+        lib.track_menu.invoke("发送到「本地转码」")
+        self.assertEqual(app.file_selection, files)
+        app.show_page("library")
+        lib.tree.selection_set("0")
+        self.right_click(app, lib.tree, lib.track_menu, "1")
+        with patch("music_library_ui.messagebox.askyesno", return_value=False) as confirm:
+            lib.track_menu.invoke("删除本地文件…")
+            confirm.assert_called_once()
+            self.assertTrue(files[1].is_file())
+        with patch("music_library_ui.messagebox.askyesno", return_value=True), patch.object(lib.player, "stop", wraps=lib.player.stop) as stop:
+            lib.track_menu.invoke("删除本地文件…")
+            stop.assert_called_once()
+        self.wait(app, lambda: len(lib.tracks) == 1)
+        self.assertTrue(files[0].is_file())
+        self.assertFalse(files[1].exists())
+
+    def test_context_targets_catalog_and_queue_row(self):
+        app = self.offline_app()
+        song = {"kind": "song", "trackName": "Two", "trackId": 42, "collectionId": 123}
+        album = {"wrapperType": "collection", "collectionId": 123, "collectionName": "Record"}
+        app.render_catalog(dict(items=[album, song], mode="search", country="us", url=""))
+        rows = app.catalog_tree.get_children()
+        self.right_click(app, app.catalog_tree, app.catalog_menu, rows[1])
+        app.catalog_menu.invoke("复制 Apple Music 链接")
+        self.assertEqual(app.root.clipboard_get(), TWO)
+        with patch("webbrowser.open") as browser, patch.object(app, "queue_links") as queue_links:
+            app.catalog_menu.invoke("查看曲目 / 在 Apple Music 中打开")
+            browser.assert_called_once_with(TWO)
+            app.catalog_menu.invoke("下载选中曲目 / 专辑")
+            queue_links.assert_called_once_with([TWO])
+        self.right_click(app, app.catalog_tree, app.catalog_menu, rows[0])
+        with patch.object(app, "search_catalog") as search:
+            app.catalog_menu.invoke("查看曲目 / 在 Apple Music 中打开")
+            self.assertEqual(app.query.get(), ALBUM)
+            search.assert_called_once()
+        app.show_page("queue")
+        for url, status in ((ONE, "完成"), (TWO, "失败")):
+            app.update_queue_row(dict(url=url, status=status, output=str(self.src)))
+        with patch.object(app, "open_output") as folder, patch.object(app, "reveal_in_explorer") as reveal, \
+             patch.object(app, "start_download") as retry:
+            app.reveal_queue_selection()
+            folder.assert_called_once()
+            self.right_click(app, app.queue_tree, app.queue_menu, ONE)
+            app.queue_menu.invoke("打开所在文件夹（定位文件）")
+            reveal.assert_called_once_with(str(self.src))
+            self.assertEqual(app.queue_menu.entrycget(1, "state"), "disabled")
+            self.right_click(app, app.queue_tree, app.queue_menu, TWO)
+            app.queue_menu.invoke("仅重试此失败项")
+            retry.assert_called_once_with([TWO], retry=True)
+            app.queue_menu.invoke("复制任务链接")
+            self.assertEqual(app.root.clipboard_get(), TWO)
+
+    def test_offline_settings_cleanup_preview_cancel_apply_and_refresh(self):
+        app = self.offline_app()
+        folder = Path(self.settings.output) / "ALAC/20261201-175301-abc/001"
+        folder.mkdir(parents=True)
+        track = folder / "test.m4a"
+        shutil.copyfile(self.src, track)
+        app.show_page("settings")
+        app.layout_box.current(1)
+        app.layout_box.event_generate("<<ComboboxSelected>>")
+        self.assertEqual(core.Settings.load().folder_layout, "flat_album")
+        with patch("apple_music_ui.messagebox.askyesno", return_value=False) as ask:
+            app.flatten_legacy()
+            self.wait(app, lambda: ask.called)
+            self.assertIn("预计移动 1 首", ask.call_args.args[1])
+            self.assertTrue(track.exists())
+        with patch("apple_music_ui.messagebox.askyesno", return_value=True), patch("apple_music_ui.messagebox.showinfo") as done:
+            app.flatten_legacy()
+            self.wait(app, lambda: done.called and len(app.library.tracks) == 1)
+        target = Path(self.settings.output) / "Artist - Record/test.m4a"
+        self.assertEqual(Path(app.library.tracks[0]["path"]), target)
+        self.assertFalse(folder.exists())
+
+    def test_update_worker_leaves_ui_responsive_and_opens_release_only_on_click(self):
+        app = self.app()
+        app.interactive = True
+        started, release = threading.Event(), threading.Event()
+        page = app_updater.RELEASES + "/download/v0.3.1/MusicWorkbench-0.3.1-arm64.dmg"
+        def fetch():
+            started.set()
+            release.wait(5)
+            return dict(status="update_available", latest="v0.3.1", url=page)
+        with patch("app_updater.check_latest_release", side_effect=fetch), patch("webbrowser.open") as browser, \
+             patch("music_app.service_status") as service_check, patch.object(app, "open_service") as launch:
+            app.check_updates()
+            self.assertTrue(started.wait(1))
+            self.assertTrue(app.updating)
+            heartbeat = []
+            app.root.after_idle(lambda: heartbeat.append(True))
+            app.root.update()
+            self.assertTrue(heartbeat)
+            release.set()
+            self.wait(app, lambda: not app.updating)
+            self.assertTrue(app.update_badge.winfo_manager())
+            browser.assert_not_called()
+            app.release_button.invoke()
+            browser.assert_called_once_with(page)
+            launch.assert_not_called()
+            service_check.assert_not_called()

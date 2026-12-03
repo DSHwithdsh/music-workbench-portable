@@ -3,3 +3,6 @@
 *.md text eol=lf
 macos-v0.2/*.command text eol=lf
 macos-v0.2/resources/service/*.sh text eol=lf
+macos-v0.3/*.command text eol=lf
+macos-v0.3/resources/service/*.sh text eol=lf
+macos-v0.3/launcher.m text eol=lf

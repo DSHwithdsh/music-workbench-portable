@@ -1,0 +1,857 @@
+"""Chinese desktop front end for the local music pipeline."""
+from __future__ import annotations
+
+import dataclasses
+import math
+import os
+import queue
+import subprocess
+import threading
+import uuid
+from pathlib import Path
+import tkinter as tk
+from tkinter import filedialog, messagebox, scrolledtext, simpledialog, ttk
+
+from music_core import SERVICE_OPTIONS, ROOT, Pipeline, Settings, parse_links, scan_folder, service_status
+from freac_engine import DspOptions, resolve_profile, split_cue
+
+
+def open_folder(path):
+    folder = Path(path).expanduser().resolve()
+    folder.mkdir(parents=True, exist_ok=True)
+    subprocess.Popen(["/usr/bin/open", str(folder)])
+
+
+def reveal_in_explorer(path):
+    target = Path(path).expanduser().resolve()
+    if target.is_file():
+        subprocess.Popen(["/usr/bin/open", "-R", str(target)])
+    elif target.is_dir():
+        open_folder(target)
+    elif target.parent.is_dir():
+        open_folder(target.parent)
+    else:
+        raise FileNotFoundError(f"找不到文件或其所在目录：{target}")
+
+
+def bind_context_menu(widget, commands, *, select=None, prepare=None):
+    """Keep an existing multi-selection when the pointer is over one of its rows."""
+    menu = tk.Menu(widget, tearoff=0)
+    for entry in commands:
+        if entry is None:
+            menu.add_separator()
+        else:
+            label, command = entry
+            menu.add_command(label=label, command=command)
+
+    def popup(event):
+        if select:
+            if not select(event):
+                return "break"
+        else:
+            row = widget.identify_row(event.y)
+            if not row:
+                return "break"
+            if row not in widget.selection():
+                widget.selection_set(row)
+            widget.focus(row)
+        if prepare:
+            prepare(menu)
+        try:
+            menu.tk_popup(event.x_root, event.y_root)
+        finally:
+            menu.grab_release()
+        return "break"
+
+    for sequence in ("<Button-3>", "<Button-2>"):
+        widget.bind(sequence, popup)
+    if widget.tk.call("tk", "windowingsystem") == "aqua":
+        widget.bind("<Control-Button-1>", popup)
+    return menu
+
+
+def focused_selection(tree):
+    rows = list(tree.selection())
+    focus = tree.focus()
+    if focus in rows:
+        rows.remove(focus)
+        rows.insert(0, focus)
+    return rows
+
+
+def window_dpi_scale(root):
+    try:
+        override = float(os.environ.get("AMDL_DPI_SCALE", "0"))
+        if math.isfinite(override) and override > 0:
+            return override
+    except ValueError:
+        pass
+    return 1.0
+
+
+class DownloadEnvironmentDialog:
+    """Prepare Docker off the Tk thread and return permission to start the service."""
+
+    def __init__(self, root, *, require_confirmation=False):
+        self.window = tk.Toplevel(root)
+        self.window.title("一键准备下载环境")
+        self.window.transient(root)
+        self.window.protocol("WM_DELETE_WINDOW", self.cancel)
+        self.window.bind("<Escape>", lambda _: self.cancel())
+        self.on_progress = None
+        self.require_confirmation = require_confirmation
+        self.events = queue.Queue()
+        self.cancel_event = threading.Event()
+        self.running = False
+        self.ready = False
+        self.installer_dmg = None
+        self.install_approved = False
+        self.poll_id = None
+
+        body = ttk.Frame(self.window, padding=20)
+        body.pack(fill="both", expand=True)
+        self.status = tk.StringVar(self.window, value="正在检查下载环境…")
+        self.detail = tk.StringVar(self.window)
+        ttk.Label(body, textvariable=self.status, font=("PingFang SC", 13, "bold"),
+                  wraplength=460, justify="left").pack(anchor="w")
+        ttk.Label(body, textvariable=self.detail, wraplength=460, justify="left").pack(
+            fill="x", pady=(8, 10))
+        self.online_button = ttk.Button(body, text="改用 Docker 官网下载", command=self.use_online_installer)
+        self.progress = ttk.Progressbar(body, mode="indeterminate", length=460)
+        self.progress.pack(fill="x", pady=(0, 14))
+        actions = ttk.Frame(body)
+        actions.pack(fill="x")
+        self.copy_button = ttk.Button(actions, text="复制安装命令", command=self.copy_install_command)
+        self.copy_button.pack(side="left")
+        self.choose_button = ttk.Button(actions, text="选择已有 Docker.dmg", command=self.choose_installer)
+        self.choose_button.pack(side="left", padx=(6, 0))
+        self.cancel_button = ttk.Button(actions, text="取消", command=self.cancel)
+        self.cancel_button.pack(side="right")
+        self.primary = ttk.Button(actions, style="Accent.TButton", command=self.approve)
+        self.primary.pack(side="right", padx=6)
+        self.copy_note = ttk.Label(body, text="已复制命令。请打开“终端”，粘贴后按回车运行。")
+
+    def run(self):
+        self.window.grab_set()
+        if self.require_confirmation:
+            self._offer_install(download=True)
+        else:
+            self._start()
+        self.poll_id = self.window.after(75, self._poll)
+        self.window.wait_window()
+        return self.ready
+
+    def _offer_install(self, *, download=False):
+        self.status.set("下载服务尚未启动" if download else "需要安装 Docker Desktop")
+        self.detail.set("准备工作将启动 Docker 和下载服务。如需安装 Docker Desktop，工作台会从 Docker 官网获取 Apple Silicon 版。"
+                        "你也可以选择已下载的 Docker.dmg。请按 macOS 和 Docker 窗口中的提示完成授权和首次设置。")
+        self.primary.configure(state="normal", text="准备并继续下载" if download else "安装 Docker 并继续",
+                               command=self.approve)
+        self.choose_button.configure(state="normal")
+
+    def approve(self):
+        self.install_approved = True
+        self._start()
+
+    def choose_installer(self, picker=None):
+        picker = picker or filedialog.askopenfilename
+        path = picker(parent=self.window, title="选择 Apple Silicon 版 Docker Desktop 安装包",
+                      filetypes=[("磁盘映像", "*.dmg")])
+        if path:
+            self.installer_dmg = Path(path)
+            self.status.set("使用已有的 Docker 安装包")
+            self.detail.set(f"{path}\n工作台将校验所选安装包，再安装并启动 Docker Desktop。")
+            self.primary.configure(state="normal", text="安装并继续", command=self.approve)
+            self.online_button.pack(before=self.progress, anchor="w", pady=(0, 8))
+            self.copy_note.pack_forget()
+
+    def use_online_installer(self):
+        self.installer_dmg = None
+        self.online_button.pack_forget()
+        self.copy_note.pack_forget()
+        self._offer_install(download=self.require_confirmation)
+
+    def copy_install_command(self):
+        from mac_docker_setup import copy_command
+        try:
+            command = copy_command(self.installer_dmg)
+            self.window.clipboard_clear()
+            self.window.clipboard_append(command)
+            self.copy_note.pack(anchor="w", pady=(8, 0))
+        except (OSError, ValueError, tk.TclError) as exc:
+            messagebox.showerror("复制安装命令", str(exc), parent=self.window)
+
+    def _start(self):
+        if self.running or self.cancel_event.is_set():
+            return
+        self.running = True
+        self.status.set("正在准备下载环境…")
+        self.detail.set("正在检查 Docker。首次安装时，请留意系统授权和 Docker Desktop 的窗口。")
+        self.primary.configure(text="准备中…", state="disabled")
+        self.choose_button.configure(state="disabled")
+        self.online_button.configure(state="disabled")
+        self.progress.start(12)
+        threading.Thread(target=self._prepare, daemon=True).start()
+
+    def _prepare(self):
+        # Return to the dialog for consent before passing a selected DMG into a new attempt.
+        needs_consent = False
+
+        def confirm_install():
+            nonlocal needs_consent
+            needs_consent = not self.install_approved
+            return self.install_approved and not self.cancel_event.is_set()
+
+        def progress(message):
+            self.events.put(("progress", str(message)))
+
+        try:
+            from mac_docker_setup import prepare_docker
+            prepare_docker(progress, cancel=self.cancel_event, confirm_install=confirm_install,
+                           installer_dmg=self.installer_dmg)
+            if not self.cancel_event.is_set():
+                from mac_service import prepare
+                progress("正在准备 ARM64 下载服务。首次使用需要联网获取基础镜像。")
+                prepare(progress=progress, cancel=self.cancel_event)
+        except Exception as exc:
+            self.events.put(("offer" if needs_consent else "error", str(exc)))
+        else:
+            self.events.put(("ready", ""))
+
+    def _poll(self):
+        self.poll_id = None
+        try:
+            while True:
+                kind, value = self.events.get_nowait()
+                if kind == "progress":
+                    if not self.cancel_event.is_set():
+                        self.detail.set(value)
+                        if self.on_progress:
+                            self.on_progress(value)
+                    continue
+                self.running = False
+                self.progress.stop()
+                if self.cancel_event.is_set() or kind == "ready":
+                    self.ready = kind == "ready" and not self.cancel_event.is_set()
+                    self.window.destroy()
+                    return
+                if kind == "offer":
+                    self._offer_install()
+                else:
+                    self.status.set("下载环境准备未完成")
+                    self.detail.set(value)
+                    self.primary.configure(text="重试", state="normal", command=self._start)
+                    self.choose_button.configure(state="normal")
+                self.online_button.configure(state="normal")
+        except queue.Empty:
+            pass
+        self.poll_id = self.window.after(75, self._poll)
+
+    def cancel(self):
+        self.cancel_event.set()
+        if self.running:
+            self.status.set("正在取消…")
+            self.detail.set("等待当前系统操作结束。")
+            self.cancel_button.configure(state="disabled")
+        else:
+            if self.poll_id is not None:
+                self.window.after_cancel(self.poll_id)
+            self.window.destroy()
+
+
+class MusicApp:
+    def __init__(self, root, *, interactive=True):
+        self.root = root
+        self.interactive = interactive
+        self.root.title("AMDL × fre:ac · 音乐工作台")
+        self.root.configure(bg="#f3f6f8")
+        self.events = queue.Queue()
+        self.pipeline = None
+        self.busy = False
+        self.total = 0
+        self.completed = 0
+        self.closing = False
+        self.last_report = None
+        self.service_process = None
+        self.service_started_by_app = False
+        self.service_session = None
+        self.setup_dialog = None
+        try:
+            self.settings = Settings.load()
+        except Exception as exc:
+            self.settings = Settings()
+            self.events.put(("log", f"设置读取失败，已使用默认路径：{exc}"))
+        self.mode = tk.StringVar(value="both")
+        self.source_mode = tk.StringVar(value="folder")
+        self.source_folder = tk.StringVar(value=str(ROOT / "Music/ALAC"))
+        self.file_selection = []
+        self.vars = {name: tk.StringVar(value=str(getattr(self.settings, name)))
+                     for name in ("amdl_root", "freac", "output", "workers", "storefront")}
+        self.phase = tk.StringVar(value="就绪 · 粘贴链接下载，或选择已有音频转码")
+        self.service = tk.StringVar(value="等待检查")
+        self.service_vars = {key: tk.BooleanVar(root, value=getattr(self.settings, key))
+                             for key in SERVICE_OPTIONS}
+        self.service_checkboxes = []
+        self._style()
+        self._build()
+        self.root.protocol("WM_DELETE_WINDOW", self.close)
+        self.root.after(100, self.poll)
+
+    def px(self, value, *rest):
+        if rest:
+            return tuple(self.px(v) for v in (value, *rest))
+        return round(value * self.dpi_scale)
+
+    def size_window(self, window, width, height, minimum=None):
+        left = top = 0
+        available_w, available_h = window.winfo_screenwidth(), window.winfo_screenheight()
+        # Leave room for native window borders and the caption.
+        max_w = max(1, available_w - self.px(20))
+        max_h = max(1, available_h - self.px(48))
+        width, height = min(self.px(width), max_w), min(self.px(height), max_h)
+        geometry = f"{width}x{height}"
+        if window is self.root:
+            geometry += f"+{left + (max_w - width) // 2}+{top + (max_h - height) // 2}"
+        window.geometry(geometry)
+        if minimum:
+            window.minsize(min(self.px(minimum[0]), max_w), min(self.px(minimum[1]), max_h))
+
+    def _style(self):
+        self.dpi_scale = window_dpi_scale(self.root)
+        self.size_window(self.root, 1220, 780, minimum=(1040, 700))
+        self._widget_styles()
+
+    def _widget_styles(self):
+        px = self.px
+        style = ttk.Style()
+        style.theme_use("clam")
+        style.configure(".", font=("PingFang SC", 10), background="#f3f6f8", foreground="#263849")
+        style.configure("TNotebook", borderwidth=0)
+        style.configure("TNotebook.Tab", padding=px(18, 9))
+        style.configure("TButton", padding=px(12, 7))
+        style.configure("Accent.TButton", background="#007f75", foreground="white", font=("PingFang SC", 10, "bold"))
+        style.map("Accent.TButton", background=[("active", "#00695f"), ("disabled", "#b9c8c9")])
+        style.configure("Title.TLabel", font=("PingFang SC", 22, "bold"))
+        style.configure("Muted.TLabel", foreground="#5c7080", font=("PingFang SC", 9))
+        style.configure("TLabelframe.Label", font=("PingFang SC", 10, "bold"))
+        style.configure("Treeview", background="white", fieldbackground="white", rowheight=px(27))
+        style.configure("Treeview.Heading", font=("PingFang SC", 9, "bold"), padding=px(5))
+        style.configure("TProgressbar", background="#007f75", troughcolor="#dfe8ec")
+
+    def _build(self):
+        px = self.px
+        outer = ttk.Frame(self.root, padding=px(22, 16))
+        outer.pack(fill="both", expand=True)
+        title = ttk.Frame(outer)
+        title.pack(fill="x")
+        ttk.Label(title, text="音乐工作台", style="Title.TLabel").pack(side="left")
+        ttk.Label(title, text="AMDL 下载  →  fre:ac 转码  →  音频校验", style="Muted.TLabel").pack(side="left", padx=px(18), pady=px(10, 0))
+        service_row = ttk.Frame(outer)
+        service_row.pack(fill="x", pady=px(10, 12))
+        ttk.Label(service_row, textvariable=self.service).pack(side="left")
+        self.service_button = ttk.Button(service_row, text="打开解密服务窗口", command=self.open_service)
+        self.service_button.pack(side="right")
+        ttk.Button(service_row, text="刷新状态", command=self.refresh_service).pack(side="right", padx=px(7))
+
+        self.tabs = ttk.Notebook(outer)
+        self.tabs.pack(fill="x")
+        download_tab = ttk.Frame(self.tabs, padding=px(15))
+        convert_tab = ttk.Frame(self.tabs, padding=px(15))
+        settings_tab = ttk.Frame(self.tabs, padding=px(15))
+        self.tabs.add(download_tab, text="下载并转换")
+        self.tabs.add(convert_tab, text="本地音频转码")
+        self.tabs.add(settings_tab, text="路径与设置")
+
+        ttk.Label(download_tab, text="Apple Music 专辑／歌单／单曲链接（每行一个）").pack(anchor="w")
+        self.links = scrolledtext.ScrolledText(download_tab, height=4, wrap="word", font=("PingFang SC", 10), relief="flat", padx=px(8), pady=px(7))
+        self.links.pack(fill="x", pady=px(7))
+        row = ttk.Frame(download_tab)
+        row.pack(fill="x")
+        ttk.Label(row, text="下载 ALAC 原始无损；单曲链接会自动识别。", style="Muted.TLabel").pack(side="left")
+        self.download_button = ttk.Button(row, text="开始下载并处理", style="Accent.TButton", command=self.start_download)
+        self.download_button.pack(side="right")
+
+        source_row = ttk.Frame(convert_tab)
+        source_row.pack(fill="x")
+        ttk.Radiobutton(source_row, text="整个文件夹（含子目录）", variable=self.source_mode, value="folder").pack(side="left")
+        ttk.Radiobutton(source_row, text="指定音频文件", variable=self.source_mode, value="files").pack(side="left", padx=px(16))
+        self.source_entry = ttk.Entry(convert_tab, textvariable=self.source_folder)
+        self.source_entry.pack(fill="x", pady=px(9))
+        row = ttk.Frame(convert_tab)
+        row.pack(fill="x")
+        ttk.Button(row, text="选择文件夹", command=self.choose_source_folder).pack(side="left")
+        ttk.Button(row, text="选择音频文件…", command=self.choose_files).pack(side="left", padx=px(8))
+        self.selection_label = ttk.Label(row, text="尚未选择单独文件", style="Muted.TLabel")
+        self.selection_label.pack(side="left")
+        self.convert_button = ttk.Button(row, text="开始转码", style="Accent.TButton", command=self.start_convert)
+        self.convert_button.pack(side="right")
+        ttk.Label(convert_tab, text="保留原目录层级、文件名和内嵌标签／封面；同名 LRC 随成品复制。有损输入会跳过。", style="Muted.TLabel").pack(anchor="w", pady=px(10, 0))
+
+        for index, (label, key) in enumerate((("AMDL 安装目录", "amdl_root"), ("freaccmd", "freac"), ("音乐库输出目录", "output"))):
+            ttk.Label(settings_tab, text=label).grid(row=index, column=0, sticky="w", padx=px(0, 10), pady=px(4))
+            ttk.Entry(settings_tab, textvariable=self.vars[key]).grid(row=index, column=1, sticky="ew", pady=px(4))
+            ttk.Button(settings_tab, text="浏览…", command=lambda k=key: self.browse_setting(k)).grid(row=index, column=2, padx=px(8, 0), pady=px(4))
+        settings_tab.columnconfigure(1, weight=1)
+        options = ttk.Frame(settings_tab)
+        options.grid(row=3, column=0, columnspan=3, sticky="ew", pady=px(9, 0))
+        ttk.Label(options, text="并行曲目数").pack(side="left")
+        ttk.Spinbox(options, from_=1, to=10, width=4, textvariable=self.vars["workers"]).pack(side="left", padx=px(8, 18))
+        ttk.Label(options, text="AMDL 商店地区").pack(side="left")
+        ttk.Entry(options, width=5, textvariable=self.vars["storefront"]).pack(side="left", padx=px(8))
+        self.save_button = ttk.Button(options, text="保存并检查路径", command=self.save_settings)
+        self.save_button.pack(side="right")
+        ttk.Label(settings_tab, text="地区应与账号对应。原 AMDL 的 config.yaml 继续生效；输出目录由本工具指定。", style="Muted.TLabel").grid(row=4, column=0, columnspan=3, sticky="w", pady=px(8, 0))
+
+        self.service_options(settings_tab).grid(row=5, column=0, columnspan=3, sticky="w")
+
+        preset = ttk.LabelFrame(outer, text="输出方案", padding=px(12, 8))
+        preset.pack(fill="x", pady=px(12, 7))
+        self.preset_buttons = []
+        for text, value in (("FLAC + AAC-LC 256k", "both"), ("仅 FLAC（等级 6）", "flac"), ("仅 AAC-LC 256k", "aac"), ("仅下载 ALAC", "none")):
+            button = ttk.Radiobutton(preset, text=text, value=value, variable=self.mode)
+            button.pack(side="left", padx=px(0, 15))
+            self.preset_buttons.append(button)
+        output_row = ttk.Frame(outer)
+        output_row.pack(fill="x", pady=px(0, 10))
+        ttk.Label(output_row, text="音乐库：", style="Muted.TLabel").pack(side="left")
+        ttk.Label(output_row, textvariable=self.vars["output"], style="Muted.TLabel").pack(side="left", fill="x", expand=True)
+        ttk.Button(output_row, text="打开音乐库", command=self.open_output).pack(side="right")
+
+        self.tree = ttk.Treeview(outer, columns=("file", "preset", "status", "detail"), show="headings", height=5)
+        for column, label, width in (("file", "曲目", 290), ("preset", "格式", 80), ("status", "状态", 125), ("detail", "校验／说明", 420)):
+            self.tree.heading(column, text=label)
+            self.tree.column(column, width=px(width), minwidth=px(60))
+        self.tree.pack(fill="both", expand=True)
+        self.tree.bind("<Double-1>", self.show_result)
+        self.tree.tag_configure("failed", foreground="#b53b3b")
+        self.tree.tag_configure("ok", foreground="#007f75")
+        self.row_results = {}
+
+        progress_row = ttk.Frame(outer)
+        progress_row.pack(fill="x", pady=px(10, 3))
+        self.phase_label = ttk.Label(progress_row, textvariable=self.phase, wraplength=px(790))
+        self.phase_label.pack(side="left", fill="x", expand=True)
+        self.stop_button = ttk.Button(progress_row, text="完成当前曲目后停止", command=self.request_stop, state="disabled")
+        self.stop_button.pack(side="right")
+        self.progress = ttk.Progressbar(outer, mode="determinate")
+        self.progress.pack(fill="x", pady=px(4, 8))
+        self.log_view = scrolledtext.ScrolledText(outer, height=6, wrap="word", font=("PingFang SC", 9), background="#eaf0f4", relief="flat", padx=px(8), pady=px(7), state="disabled")
+        self.log_view.pack(fill="x")
+        footer = ttk.Frame(outer)
+        footer.pack(fill="x", pady=px(7, 0))
+        ttk.Label(footer, text="原文件保留 · 成品校验后提交 · 已有成品校验后跳过 · 双击结果查看详情", style="Muted.TLabel").pack(side="left")
+        ttk.Button(footer, text="日志与任务报告", command=lambda: self.open_folder(ROOT / "logs")).pack(side="right")
+
+    def service_options(self, parent, *, card=False):
+        frame = ttk.Frame(parent, style="Card.TFrame" if card else "TFrame")
+        for key, label in SERVICE_OPTIONS.items():
+            if key == "auto_open_service_on_startup":
+                continue
+            widget = ttk.Checkbutton(frame, text=label, variable=self.service_vars[key],
+                                     style="Card.TCheckbutton" if card else "TCheckbutton")
+            widget.pack(anchor="w")
+            self.service_checkboxes.append(widget)
+        return frame
+
+    def read_settings(self):
+        data = {key: variable.get().strip() for key, variable in self.vars.items()}
+        data["workers"] = int(data["workers"])
+        data.update({key: var.get() for key, var in self.service_vars.items()})
+        return dataclasses.replace(self.settings, **data)
+
+    def save_settings(self):
+        try:
+            settings = self.read_settings()
+            settings.check()
+            settings.save()
+            self.settings = settings
+            self.append_log("设置已保存，fre:ac 和 FFmpeg 路径均可用")
+            self.phase.set("设置已保存，路径检查通过")
+        except Exception as exc:
+            messagebox.showerror("设置检查", str(exc), parent=self.root)
+
+    def browse_setting(self, key):
+        if key == "freac":
+            value = filedialog.askopenfilename(title="选择 freaccmd 或 fre:ac 应用", parent=self.root)
+            if value and Path(value).suffix == ".app":
+                value = str(Path(value) / "Contents/MacOS/freaccmd")
+        else:
+            value = filedialog.askdirectory(title="选择 AMDL 安装目录" if key == "amdl_root" else "选择音乐库目录")
+        if value:
+            self.vars[key].set(value)
+
+    def choose_source_folder(self):
+        value = filedialog.askdirectory(title="选择已有无损音频目录")
+        if value:
+            self.source_folder.set(value)
+            self.source_mode.set("folder")
+
+    def choose_files(self):
+        values = filedialog.askopenfilenames(title="选择音频文件", filetypes=[("音频文件", "*.m4a *.flac *.wav *.wv *.ape *.aif *.aiff *.alac *.mp3 *.aac *.ogg *.opus"), ("所有文件", "*.*")])
+        if values:
+            self.file_selection = [Path(value) for value in values]
+            self.source_mode.set("files")
+            self.selection_label.configure(text=f"已选 {len(values)} 个文件")
+
+    def refresh_service(self):
+        if self.interactive:
+            self.show_service_ports(service_status())
+            self.log_service(self.service.get())
+
+    def show_service_ports(self, ports):
+        if all(ports.values()):
+            detail, color = "下载服务已就绪", "#248a3d"
+        elif any(ports.values()):
+            detail, color = "仅一个端口已就绪", "#b77900"
+        else:
+            detail, color = "下载服务尚未启动", "#86868b"
+        self.service.set(detail)
+        if hasattr(self, "service_dot"):
+            self.service_dot.configure(fg=color)
+
+    def log_service(self, text):
+        getattr(self, "append_service_log", self.append_log)(text)
+
+    def smoke_download_environment(self):
+        """Exercise the installed app's real Tk controls without starting a setup job."""
+        import tempfile
+        from mac_docker_setup import copy_command
+
+        dialog = DownloadEnvironmentDialog(self.root, require_confirmation=True)
+        example = Path(tempfile.gettempdir()) / "测试 'Apple Silicon' Docker.dmg"
+        dialog.choose_button.configure(command=lambda: dialog.choose_installer(lambda **_: str(example)))
+        try:
+            old_text = self.root.clipboard_get()
+        except tk.TclError:
+            old_text = None
+        failures = []
+
+        def exercise():
+            try:
+                if self.service_button.cget("text") != "一键准备下载环境" or dialog.primary.instate(["disabled"]):
+                    raise RuntimeError("未显示一键准备入口或准备按钮不可用")
+                dialog.copy_button.invoke()
+                if self.root.clipboard_get() != copy_command():
+                    raise RuntimeError("在线安装命令复制失败")
+                dialog.choose_button.invoke()
+                dialog.copy_button.invoke()
+                if dialog.installer_dmg != example or self.root.clipboard_get() != copy_command(example):
+                    raise RuntimeError("本地 DMG 选择或命令复制失败")
+                dialog.online_button.invoke()
+                dialog.copy_button.invoke()
+                if dialog.installer_dmg is not None or self.root.clipboard_get() != copy_command():
+                    raise RuntimeError("未能切换回在线安装")
+            except Exception as exc:
+                failures.append(exc)
+            finally:
+                dialog.cancel()
+
+        dialog.window.after_idle(exercise)
+        try:
+            if dialog.run() or not dialog.cancel_event.is_set() or dialog.window.winfo_exists():
+                raise RuntimeError("准备窗口取消后未正常关闭")
+            if failures:
+                raise failures[0]
+        finally:
+            self.root.clipboard_clear()
+            if old_text is not None:
+                self.root.clipboard_append(old_text)
+
+    def open_service(self, *, require_confirmation=False):
+        if not self.interactive:
+            return False
+        if self.setup_dialog is not None:
+            self.setup_dialog.window.lift()
+            return False
+        try:
+            ports = service_status()
+            if all(ports.values()):
+                self.log_service("端口已就绪，继续使用现有服务。")
+                self.show_service_ports(ports)
+                return True
+            if self.service_started_by_app and self.service_session.exists():
+                return True
+            if any(ports.values()):
+                raise ValueError("只有一个服务端口就绪，请先检查已有服务")
+            self.setup_dialog = DownloadEnvironmentDialog(self.root, require_confirmation=require_confirmation)
+            self.setup_dialog.on_progress = self.log_service
+            try:
+                if not self.setup_dialog.run():
+                    return False
+            finally:
+                self.setup_dialog = None
+                if self.closing:
+                    self.root.after_idle(self.close)
+            ports = service_status()
+            if all(ports.values()):
+                self.show_service_ports(ports)
+                return True
+            if any(ports.values()):
+                raise ValueError("只有一个服务端口就绪，请先检查已有服务")
+            from mac_runtime import launch_service
+            session = ROOT / "service-runtime" / ("launch-" + uuid.uuid4().hex)
+            session.parent.mkdir(parents=True, exist_ok=True)
+            session.touch(exist_ok=False)
+            try:
+                self.service_process = launch_service(session.name)
+            except OSError:
+                session.unlink(missing_ok=True)
+                session.with_suffix(".command").unlink(missing_ok=True)
+                raise
+            self.service_session = session
+            self.service_started_by_app = True
+            self.service.set("已打开登录终端，等待服务就绪")
+            self.log_service("下载环境已准备。请在终端中登录 Apple Music。")
+            return True
+        except Exception as exc:
+            messagebox.showerror("启动解密服务", str(exc), parent=self.root)
+            return False
+
+    def get_presets(self):
+        if self.mode.get() == "active":
+            return (self.studio_profile(),)
+        return {"both": ("flac", "aac"), "flac": ("flac",), "aac": ("aac",), "none": ()}[self.mode.get()]
+
+    def studio_profile(self):
+        profile = resolve_profile(self.settings.active_transcode_preset, self.settings.transcode_presets)
+        return dataclasses.replace(profile, dsp=DspOptions.from_settings(self.settings))
+
+    def start_download(self):
+        if not self.interactive or self.busy or getattr(self, "tagging_busy", False):
+            return
+        try:
+            links = parse_links(self.links.get("1.0", "end"))
+            settings = self.read_settings()
+            settings.check(download=True)
+            presets = self.get_presets()
+            wait = not all(service_status().values())
+            if wait and not self.open_service(require_confirmation=not settings.auto_open_service_before_download):
+                return
+            def work(pipe):
+                if not wait or pipe.wait_for_service():
+                    pipe.download(links, presets)
+            self.start(settings, work, downloading=True)
+        except Exception as exc:
+            messagebox.showerror("下载任务", str(exc), parent=self.root)
+
+    def start_convert(self):
+        try:
+            settings = self.read_settings()
+            settings.check()
+            presets = (self.studio_profile(),) if hasattr(self, "studio_mode") else self.get_presets()
+            if not presets:
+                raise ValueError("本地转码请先选择 FLAC 或 AAC 输出方案")
+            if hasattr(self, "studio_mode") and self.studio_mode.get() == "cue":
+                sheet = self.cue_sheet
+                if sheet is None:
+                    raise ValueError("请先选择 CUE 文件并检查音轨预览")
+                profile = presets[0]
+                folder = Path(settings.output) / profile.folder / sheet.path.stem
+                def work(pipe):
+                    split_cue(sheet, folder, profile, pipeline=pipe)
+            elif self.source_mode.get() == "folder":
+                source_root = Path(self.source_folder.get().strip()).resolve()
+                # Scanning can be expensive; perform it in the worker below.
+                def work(pipe):
+                    files = scan_folder(source_root, settings.output)
+                    pipe.log(f"扫描完成：{len(files)} 个音频文件")
+                    pipe.convert(files, source_root, presets)
+            else:
+                files = list(self.file_selection)
+                if not files:
+                    raise ValueError("请先选择音频文件")
+                source_root = Path(os.path.commonpath([str(path.parent) for path in files]))
+                def work(pipe):
+                    pipe.convert(files, source_root, presets)
+            self.start(settings, work)
+        except Exception as exc:
+            messagebox.showerror("本地转码", str(exc), parent=self.root)
+
+    def close_download_service(self, pipe):
+        external = "解密服务为外部已有实例，保留运行未自动关闭"
+        if not self.service_started_by_app:
+            pipe.log(external)
+            return
+        process = self.service_process
+        from mac_service import stop_session
+        stopped = stop_session(self.service_session)
+        if process is not None and process.poll() is None:
+            process.terminate()
+        self.service_process = None
+        self.service_started_by_app = False
+        self.service_session = None
+        detail = "已按设置自动关闭独立解密服务" if stopped else external
+        pipe.log(detail)
+        self.events.put(("service_log", detail))
+
+    def start(self, settings, work, downloading=False, *, pipeline=None):
+        if self.busy:
+            return
+        settings.save()
+        self.settings = settings
+        self.pipeline = pipeline or Pipeline(settings, lambda kind, value: self.events.put((kind, value)))
+        self.busy = True
+        self.completed = self.total = 0
+        self.tree.delete(*self.tree.get_children())
+        self.row_results.clear()
+        self.progress.configure(mode="indeterminate", value=0)
+        self.progress.start(15)
+        self.phase.set("正在下载；停止将在当前链接完成后生效" if downloading else "正在扫描并校验源音频…")
+        self.set_controls(False)
+        self.stop_button.configure(state="normal", text="当前链接完成后停止" if downloading else "完成当前曲目后停止")
+        self.append_log(f"任务 {self.pipeline.id} 开始。输出目录：{settings.output}")
+
+        def worker():
+            fatal = ""
+            try:
+                work(self.pipeline)
+            except Exception as exc:
+                fatal = str(exc)
+                self.pipeline.log("任务错误：" + fatal)
+            finally:
+                if downloading and settings.auto_close_service_after_download:
+                    try:
+                        self.close_download_service(self.pipeline)
+                    except Exception as exc:
+                        self.pipeline.log(f"自动关闭解密服务失败：{exc}")
+                try:
+                    report = self.pipeline.finish(fatal)
+                    self.events.put(("done", report))
+                except Exception as exc:
+                    self.events.put(("done", {"fatal": f"无法写入报告：{exc}", "results": [], "downloads": []}))
+        threading.Thread(target=worker, daemon=False).start()
+
+    def set_controls(self, enabled):
+        state = "normal" if enabled else "disabled"
+        for widget in (self.download_button, self.convert_button, self.save_button, self.service_button, *self.service_checkboxes, *self.preset_buttons):
+            widget.configure(state=state)
+        # Settings widgets remain readable; edits apply only to the next task.
+
+    def request_stop(self):
+        if self.pipeline:
+            self.pipeline.stop.set()
+            self.phase.set("正在安全停止：等待进行中的下载链接／曲目完成，后续任务不再开始")
+            self.stop_button.configure(state="disabled")
+
+    def append_log(self, text):
+        self.log_view.configure(state="normal")
+        self.log_view.insert("end", text + "\n")
+        if int(self.log_view.index("end-1c").split(".")[0]) > 1500:
+            self.log_view.delete("1.0", "300.0")
+        self.log_view.see("end")
+        self.log_view.configure(state="disabled")
+
+    def poll(self):
+        try:
+            for _ in range(250):
+                kind, value = self.events.get_nowait()
+                if kind == "log":
+                    self.append_log(value)
+                elif kind == "service_log":
+                    getattr(self, "append_service_log", self.append_log)(value)
+                elif kind == "queue_item" and hasattr(self, "update_queue_row"):
+                    self.update_queue_row(value)
+                elif kind == "result_updated":
+                    for row, old in self.row_results.items():
+                        if (old["source"], old["preset"]) == (value["source"], value["preset"]):
+                            self.row_results[row] = value
+                            self.tree.item(row, values=(Path(value["output"]).name, value["preset"].upper(),
+                                           value["status"], value["detail"]), tags=("failed" if value["status"] == "失败" else "ok",))
+                            break
+                elif kind == "phase":
+                    self.phase.set(value)
+                    self.stop_button.configure(text="完成当前曲目后停止" if "转码" in value else "当前链接完成后停止")
+                elif kind == "download_progress":
+                    name = value.get("name", "")
+                    number = value.get("track_num", value.get("tracknum", ""))
+                    count = value.get("total_tracks", value.get("totaltracks", ""))
+                    quality = value.get("streamgroup", value.get("codec", "ALAC"))
+                    if name and not self.pipeline.stop.is_set():
+                        self.phase.set(f"下载 {number}/{count} · {name} · {quality}")
+                elif kind == "total":
+                    self.total = value
+                    self.progress.stop()
+                    self.progress.configure(mode="determinate", maximum=max(1, value), value=self.completed)
+                elif kind == "result":
+                    self.completed += 1
+                    tag = "failed" if value["status"] == "失败" else "ok"
+                    item = self.tree.insert("", "end", values=(Path(value["source"]).name, value["preset"].upper(), value["status"], value["detail"]), tags=(tag,))
+                    self.row_results[item] = value
+                    self.tree.see(item)
+                    self.progress.configure(value=self.completed)
+                    self.phase.set(f"已处理 {self.completed}/{self.total} 个输出")
+                elif kind == "done":
+                    self.busy = False
+                    self.last_report = value
+                    self.progress.stop()
+                    self.progress.configure(mode="determinate", maximum=max(1, self.total), value=self.completed)
+                    self.set_controls(True)
+                    self.stop_button.configure(state="disabled")
+                    successes = sum(r["status"] == "完成" for r in value["results"])
+                    skipped = sum(r["status"] == "已验证并跳过" for r in value["results"])
+                    failures = sum(r["status"] == "失败" for r in value["results"])
+                    canceled = sum(r["status"] == "已取消" for r in value["results"])
+                    warnings = sum(d["status"] not in ("完成", "已跳过") for d in value["downloads"])
+                    prefix = "已停止" if value.get("stopped") else "任务结束"
+                    summary = f"{prefix} · 完成 {successes} · 已验证跳过 {skipped} · 失败 {failures} · 取消 {canceled} · 下载需检查 {warnings}"
+                    self.phase.set(summary)
+                    self.append_log(summary)
+                    self.append_log(f"详细报告：{self.pipeline.report_path}")
+                    if value.get("fatal"):
+                        messagebox.showerror("任务未完成", value["fatal"], parent=self.root)
+                    if self.closing:
+                        self.root.destroy()
+                        return
+        except queue.Empty:
+            pass
+        self.root.after(100, self.poll)
+
+    def show_result(self, _event=None):
+        selected = self.tree.selection()
+        if selected:
+            result = self.row_results[selected[0]]
+            messagebox.showinfo("曲目结果", f"源文件：{result['source']}\n\n输出：{result['output']}\n\n{result['status']}\n{result['detail']}", parent=self.root)
+
+    def open_folder(self, path):
+        try:
+            open_folder(path)
+        except Exception as exc:
+            messagebox.showerror("打开目录", str(exc), parent=self.root)
+
+    def reveal_in_explorer(self, path):
+        try:
+            reveal_in_explorer(path)
+        except OSError as exc:
+            messagebox.showerror("打开所在文件夹", str(exc), parent=self.root)
+
+    def copy_lines(self, lines):
+        text = "\n".join(map(str, lines))
+        if text:
+            self.root.clipboard_clear()
+            self.root.clipboard_append(text)
+
+    def open_output(self):
+        value = self.vars["output"].get().strip()
+        if value:
+            self.open_folder(Path(value))
+
+    def close(self):
+        if self.setup_dialog is not None:
+            self.closing = True
+            self.setup_dialog.cancel()
+            return
+        if self.busy:
+            if messagebox.askyesno("安全退出", "任务还在进行。完成进行中的曲目或下载链接后停止并退出？", parent=self.root):
+                self.closing = True
+                self.request_stop()
+        else:
+            self.root.destroy()
+
+
+def main():
+    from apple_music_ui import main as open_workbench
+    open_workbench()
+
+
+if __name__ == "__main__":
+    main()
