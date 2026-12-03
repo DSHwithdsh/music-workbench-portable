@@ -46,8 +46,11 @@ jobs:
   verify-macos-27:
     needs: apple-silicon
     runs-on: xcode-27
-    timeout-minutes: 15
+    timeout-minutes: 30
     steps:
+      - uses: actions/checkout@v4
+        with:
+          path: source
       - uses: actions/download-artifact@v4
         with:
           name: MusicWorkbench-0.2.2-macOS-arm64
@@ -58,10 +61,10 @@ jobs:
           test "$(uname -m)" = arm64
           test "$(sw_vers -productVersion | cut -d. -f1)" = 27
           cd dist
-          shasum -a 256 -c MusicWorkbench-0.2.2-arm64.dmg.sha256
+          shasum -a 256 -c MusicWorkbench-0.2.2-r2-arm64.dmg.sha256
           mount="$RUNNER_TEMP/MusicWorkbench-volume"
           mkdir -p "$mount" "$RUNNER_TEMP/Applications" "$GITHUB_WORKSPACE/mac27"
-          hdiutil attach -nobrowse -readonly -mountpoint "$mount" MusicWorkbench-0.2.2-arm64.dmg
+          hdiutil attach -nobrowse -readonly -mountpoint "$mount" MusicWorkbench-0.2.2-r2-arm64.dmg
           app="$RUNNER_TEMP/Applications/MusicWorkbench.app"
           ditto "$mount/MusicWorkbench.app" "$app"
           hdiutil detach "$mount"
@@ -73,6 +76,11 @@ jobs:
           for mode in doctor gui-smoke self-test; do
             "$exe" "--$mode" "$GITHUB_WORKSPACE/mac27/$mode.json"
           done
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.14'
+      - name: Verify official download and local Docker.dmg installation
+        run: python source/macos-v0.2/verify_docker_install.py mac27/docker-install.json
       - uses: actions/upload-artifact@v4
         if: always()
         with:

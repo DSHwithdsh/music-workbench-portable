@@ -148,7 +148,7 @@ class AppleMusicApp(MusicApp):
         tk.Label(title, text="解密服务", font=(FONT, 10, "bold"), bg=CARD, fg=INK).pack(side="left")
         tk.Label(service_box, textvariable=self.service, wraplength=155, justify="left",
                  bg=CARD, fg=SECONDARY, font=(FONT, 9)).pack(anchor="w", pady=(3, 7))
-        self.service_button = ttk.Button(service_box, text="打开解密服务", command=self.open_service)
+        self.service_button = ttk.Button(service_box, text="一键准备下载环境", command=self.open_service)
         self.service_button.pack(fill="x", pady=(0, 4))
         ttk.Button(service_box, text="刷新服务状态", command=self.refresh_service).pack(fill="x")
 

@@ -1,7 +1,7 @@
-Music 工作台 0.2.2 · macOS ARM64
+Music 工作台 0.2.2 修订 2 · macOS ARM64
 
 安装
-打开 MusicWorkbench-0.2.2-arm64.dmg，将应用拖入 Applications，再从应用程序启动。系统要求及首次运行说明见随镜像提供的 Mac安装说明.txt。
+打开 MusicWorkbench-0.2.2-r2-arm64.dmg，将应用拖入 Applications，再从应用程序启动。系统要求及首次运行说明见随镜像提供的 Mac安装说明.txt。
 
 构建
 在 Apple Silicon Mac 安装 Homebrew（https://brew.sh/）。从本分支的 macos-v0.2 目录运行 zsh 在Mac上构建.command。
@@ -14,7 +14,9 @@ Music 工作台 0.2.2 · macOS ARM64
 配置和备份位于 ~/Library/Application Support/MusicWorkbenchMac-v0.2，默认音乐目录为 ~/Music/MusicWorkbench。
 
 首次下载
-在 Mac 上安装并启动 Apple Silicon 版 Docker Desktop。打开工作台里的解密服务，按终端提示登录自己的 Apple Music 账号。首次启动需联网准备镜像，登录会话保存在本机独立的服务目录中。设置页可以控制服务自动打开、等待登录及下载结束后的关闭行为。工作台使用本机 10020 和 20020 端口。
+点击「一键准备下载环境」。工作台会重用已有的 Docker 环境。需要安装时，可让工作台从官网获取 Apple Silicon 安装包，或点击「选择已有 Docker.dmg」指定本地文件。工作台会校验 Docker 的签名和架构。请在系统授权窗口确认安装，并在 Docker Desktop 中完成首次设置。
+要改用终端，请点击「复制安装命令」。命令会保留选中的安装包路径。Docker 就绪后会继续准备下载服务镜像，首次获取基础镜像需要联网。
+按终端提示登录自己的 Apple Music 账号，登录会话保存在本机独立的服务目录中。设置页可以控制服务自动打开、等待登录及下载结束后的关闭行为。工作台使用本机 10020 和 20020 端口。
 
 签名与验证
 开发构建使用 ad hoc 签名。验收工件包含音频与标签测试、六页窗口检查、工具架构、签名与镜像校验。订阅登录和真实曲目下载需要使用者在自己的 Docker 环境完成。

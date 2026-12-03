@@ -9,10 +9,12 @@ from pathlib import Path, PurePosixPath
 import shutil
 import socket
 import subprocess
+import tempfile
 import uuid
 import zipfile
 
 from mac_runtime import ROOT, RESOURCES
+from mac_docker_setup import docker_command, docker_env, find_cli
 
 WRAPPER_SHA = "8de5da67e375038ff5a08761c71ccaf90ac5ec711a6d0924ba7328b5e116e0a6"
 PREFIX = "musicworkbench-mac-"
@@ -21,16 +23,12 @@ IMAGE = "musicworkbench-wrapper-arm64:" + WRAPPER_SHA[:12]
 
 
 def docker_binary():
-    candidates = [Path("/Applications/Docker.app/Contents/Resources/bin/docker"),
-                  Path("/opt/homebrew/bin/docker"), Path("/usr/local/bin/docker")]
-    if found := shutil.which("docker"):
-        candidates.append(Path(found))
-    return next((p for p in candidates if p.is_file()), candidates[0])
+    return find_cli() or Path("/Applications/Docker.app/Contents/Resources/bin/docker")
 
 
 def call(*args, capture=True):
-    command = [str(docker_binary()), *map(str, args)]
-    result = subprocess.run(command, capture_output=capture, text=True, encoding="utf-8", errors="replace")
+    command = docker_command(docker_binary(), *map(str, args))
+    result = subprocess.run(command, env=docker_env(), capture_output=capture, text=True, encoding="utf-8", errors="replace")
     if result.returncode:
         raise RuntimeError("Docker 操作失败，请检查 Docker Desktop 是否启动：" + (result.stderr[-1500:] if capture else str(result.returncode)))
     return result
@@ -109,7 +107,8 @@ def unpack_wrapper(destination):
 
 
 def owned_container(state):
-    result = subprocess.run([str(docker_binary()), "container", "inspect", state["name"]], capture_output=True, text=True)
+    result = subprocess.run(docker_command(docker_binary(), "container", "inspect", state["name"]),
+                            env=docker_env(), capture_output=True, text=True)
     if result.returncode:
         # Confirm daemon availability; an inspect error alone is not proof of absence.
         call("info", "--format", "{{.ServerVersion}}")
@@ -120,32 +119,70 @@ def owned_container(state):
     return data
 
 
-def prepare():
+def prepare(*, progress=None, cancel=None):
+    import fcntl
+    progress = progress or (lambda message: print(message, flush=True))
     if not docker_binary().is_file():
-        raise RuntimeError("请先安装 Apple Silicon 版 Docker Desktop 并启动，然后重试")
+        raise RuntimeError("请在工作台点击「一键准备下载环境」安装并启动 Docker Desktop。")
     call("info", "--format", "{{.ServerVersion}}")
     runtime = ROOT / "service-runtime"
     runtime.mkdir(parents=True, exist_ok=True)
+    with (runtime / "prepare.lock").open("a+b") as lock:
+        if cancel is None:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+        else:
+            while not cancel.is_set():
+                try:
+                    fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    break
+                except BlockingIOError:
+                    cancel.wait(0.25)
+            if cancel.is_set():
+                raise RuntimeError("已取消准备下载环境。")
+        return prepare_container(runtime, progress, cancel)
+
+
+def prepare_container(runtime, progress, cancel):
     state = read_state()
     if state is None:
         identity = uuid.uuid4().hex
         state = {"id": identity, "name": PREFIX + identity[:12]}
-        with (runtime / "service.json").open("x", encoding="utf-8") as stream:
-            json.dump(state, stream)
+        staged = runtime / ("service-" + identity + ".tmp")
+        staged.write_text(json.dumps(state), encoding="utf-8")
+        staged.replace(runtime / "service.json")
     existing = owned_container(state)
     if existing is not None:
         return state
-    image = subprocess.run([str(docker_binary()), "image", "inspect", IMAGE], capture_output=True, text=True)
+    image = subprocess.run(docker_command(docker_binary(), "image", "inspect", IMAGE), env=docker_env(), capture_output=True, text=True)
     if image.returncode == 0:
         labels = json.loads(image.stdout)[0].get("Config", {}).get("Labels", {})
         if labels.get("org.musicworkbench.wrapper-sha256") != WRAPPER_SHA:
             raise ValueError("同名镜像来源不符，未覆盖")
     else:
-        context = runtime / ("build-" + uuid.uuid4().hex[:8])
-        unpack_wrapper(context)
-        print("首次构建独立 ARM64 服务镜像，需要联网获取 Debian 基础镜像。", flush=True)
-        call("build", "--platform", "linux/arm64", "--label", "org.musicworkbench.wrapper-sha256=" + WRAPPER_SHA,
-             "-t", IMAGE, context, capture=False)
+        progress("首次构建 ARM64 下载服务镜像，正在联网获取 Debian 基础镜像…")
+        with tempfile.TemporaryDirectory(prefix="build-", dir=runtime) as folder:
+            unpack_wrapper(Path(folder))
+            args = ("build", "--platform", "linux/arm64", "--label", "org.musicworkbench.wrapper-sha256=" + WRAPPER_SHA,
+                    "-t", IMAGE, folder)
+            if cancel is None:
+                call(*args, capture=False)
+            else:
+                with tempfile.TemporaryFile() as output, subprocess.Popen(docker_command(docker_binary(), *args),
+                        env=docker_env(), stdout=output, stderr=subprocess.STDOUT) as build:
+                    while build.poll() is None:
+                        if cancel.wait(0.25):
+                            build.terminate()
+                            try:
+                                build.wait(timeout=5)
+                            except subprocess.TimeoutExpired:
+                                build.kill()
+                            raise RuntimeError("已取消构建下载服务镜像。")
+                    if build.returncode:
+                        output.seek(max(0, output.tell() - 1500))
+                        raise RuntimeError("构建下载服务镜像失败：" + output.read().decode("utf-8", "replace"))
+    if cancel is not None and cancel.is_set():
+        raise RuntimeError("已取消准备下载环境。")
+    progress("正在创建本机下载服务容器…")
     account = runtime / "account"
     account.mkdir(exist_ok=True)
     account.chmod(0o700)

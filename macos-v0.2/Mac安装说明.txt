@@ -1,4 +1,4 @@
-Music 工作台 0.2.2 · Apple Silicon
+Music 工作台 0.2.2 修订 2 · Apple Silicon
 
 打开 DMG，把 MusicWorkbench 拖入 Applications（应用程序），然后从应用程序中打开。
 升级时先退出旧版，再替换应用。个人设置、任务记录和标签备份保存在
@@ -6,7 +6,12 @@ Music 工作台 0.2.2 · Apple Silicon
 
 本地转码、标签和歌词编辑可直接使用。搜索曲目、匹配标签和在线歌词需要联网。
 AMDL 下载还需要 Apple Silicon 版 Docker Desktop 和有效的 Apple Music 订阅。
-启动 Docker Desktop 后，在工作台中打开解密服务，按终端提示使用自己的账号登录。
+首次下载时点击「一键准备下载环境」。工作台会识别已经安装的 Docker，并在需要时启动它。
+如果需要安装，可选择从 Docker 官网下载，也可以点击「选择已有 Docker.dmg」，使用事先下载的 Apple Silicon 版官方安装包。
+按屏幕提示授权安装，在 Docker Desktop 首次设置窗口中查看并确认条款。工作台会等待 Docker 引擎启动，然后准备下载服务。
+从本地安装包安装可以省去下载 Docker Desktop 本身的流量。首次构建下载服务仍需联网获取基础镜像。
+需要改用终端时，点击「复制安装命令」，打开“终端”，粘贴后按回车。选过本地安装包时，命令会包含它的路径。
+下载服务启动后，按终端提示使用自己的 Apple Music 账号登录。
 账号会话保存在本机的独立服务数据目录中。
 
 本构建使用本地签名（ad hoc）。如果 macOS 提示无法验证开发者，请先核对随包提供的

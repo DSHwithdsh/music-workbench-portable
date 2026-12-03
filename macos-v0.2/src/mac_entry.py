@@ -42,18 +42,33 @@ def doctor(report):
 
 
 def main():
-    parser = argparse.ArgumentParser()
-    parser.add_argument("--doctor", type=Path)
-    parser.add_argument("--self-test", type=Path)
-    parser.add_argument("--gui-smoke", type=Path)
-    parser.add_argument("--service", action="store_true")
+    parser = argparse.ArgumentParser(allow_abbrev=False)
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument("--doctor", type=Path)
+    modes.add_argument("--self-test", type=Path)
+    modes.add_argument("--gui-smoke", type=Path)
+    modes.add_argument("--service", action="store_true")
+    modes.add_argument("--prepare-download-env", action="store_true", help="准备本机 Docker 并启动下载服务")
+    parser.add_argument("--docker-dmg", type=Path, help="使用已有的 Docker Desktop 安装包")
     options, remaining = parser.parse_known_args()
+    if options.docker_dmg is not None and not options.prepare_download_env:
+        parser.error("--docker-dmg 需要与 --prepare-download-env 一起使用")
     if options.service:
         from mac_service import main as service_main
         service_main(remaining)
         return
     if remaining:
         parser.error("unknown arguments: " + " ".join(remaining))
+    if options.prepare_download_env:
+        from mac_docker_setup import prepare_docker
+        from mac_service import ports, start
+        try:
+            if not ports():
+                prepare_docker(installer_dmg=options.docker_dmg, terminal=True)
+            start()
+        except (OSError, RuntimeError, ValueError) as error:
+            raise SystemExit(str(error)) from None
+        return
     initialize_engine()
     if options.doctor:
         doctor(options.doctor)
@@ -63,7 +78,9 @@ def main():
         import test_music_tags
         import test_pipeline
         import test_mac_port
-        suite = unittest.TestSuite(unittest.defaultTestLoader.loadTestsFromModule(m) for m in (test_music_catalog, test_music_tags, test_pipeline, test_mac_port))
+        import test_mac_docker_setup
+        modules = (test_music_catalog, test_music_tags, test_pipeline, test_mac_port, test_mac_docker_setup)
+        suite = unittest.TestSuite(unittest.defaultTestLoader.loadTestsFromModule(m) for m in modules)
         stream = io.StringIO()
         result = unittest.TextTestRunner(stream=stream, verbosity=2).run(suite)
         options.self_test.parent.mkdir(parents=True, exist_ok=True)
@@ -81,10 +98,12 @@ def main():
         for page in app.pages:
             app.show_page(page)
             root.update()
+        app.smoke_download_environment()
         root.update()
         if errors:
             raise RuntimeError("GUI callback errors: " + repr(errors))
-        options.gui_smoke.write_text(json.dumps({"title": root.title(), "pages": list(app.pages), "callback_errors": errors, "host": platform.platform()}), encoding="utf-8")
+        options.gui_smoke.write_text(json.dumps({"title": root.title(), "pages": list(app.pages),
+            "download_environment_dialog": "passed", "callback_errors": errors, "host": platform.platform()}), encoding="utf-8")
         root.destroy()
     else:
         from apple_music_ui import main as ui_main

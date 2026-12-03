@@ -13,6 +13,173 @@ from tkinter import filedialog, messagebox, scrolledtext, ttk
 from music_core import SERVICE_OPTIONS, ROOT, Pipeline, Settings, parse_links, scan_folder, service_status
 
 
+class DownloadEnvironmentDialog:
+    """Prepare Docker off the Tk thread and return permission to start the service."""
+
+    def __init__(self, root, *, require_confirmation=False):
+        self.window = tk.Toplevel(root)
+        self.window.title("一键准备下载环境")
+        self.window.transient(root)
+        self.window.protocol("WM_DELETE_WINDOW", self.cancel)
+        self.window.bind("<Escape>", lambda _: self.cancel())
+        self.require_confirmation = require_confirmation
+        self.events = queue.Queue()
+        self.cancel_event = threading.Event()
+        self.running = False
+        self.ready = False
+        self.installer_dmg = None
+        self.install_approved = False
+        self.poll_id = None
+
+        body = ttk.Frame(self.window, padding=20)
+        body.pack(fill="both", expand=True)
+        self.status = tk.StringVar(self.window, value="正在检查下载环境…")
+        self.detail = tk.StringVar(self.window)
+        ttk.Label(body, textvariable=self.status, font=("PingFang SC", 13, "bold"),
+                  wraplength=460, justify="left").pack(anchor="w")
+        ttk.Label(body, textvariable=self.detail, wraplength=460, justify="left").pack(
+            fill="x", pady=(8, 10))
+        self.online_button = ttk.Button(body, text="改用 Docker 官网下载", command=self.use_online_installer)
+        self.progress = ttk.Progressbar(body, mode="indeterminate", length=460)
+        self.progress.pack(fill="x", pady=(0, 14))
+        actions = ttk.Frame(body)
+        actions.pack(fill="x")
+        self.copy_button = ttk.Button(actions, text="复制安装命令", command=self.copy_install_command)
+        self.copy_button.pack(side="left")
+        self.choose_button = ttk.Button(actions, text="选择已有 Docker.dmg", command=self.choose_installer)
+        self.choose_button.pack(side="left", padx=(6, 0))
+        self.cancel_button = ttk.Button(actions, text="取消", command=self.cancel)
+        self.cancel_button.pack(side="right")
+        self.primary = ttk.Button(actions, style="Accent.TButton", command=self.approve)
+        self.primary.pack(side="right", padx=6)
+        self.copy_note = ttk.Label(body, text="已复制命令。请打开“终端”，粘贴后按回车运行。")
+
+    def run(self):
+        self.window.grab_set()
+        if self.require_confirmation:
+            self._offer_install(download=True)
+        else:
+            self._start()
+        self.poll_id = self.window.after(75, self._poll)
+        self.window.wait_window()
+        return self.ready
+
+    def _offer_install(self, *, download=False):
+        self.status.set("下载服务尚未启动" if download else "需要安装 Docker Desktop")
+        self.detail.set("准备工作将启动 Docker 和下载服务。如需安装 Docker Desktop，工作台会从 Docker 官网获取 Apple Silicon 版。"
+                        "你也可以选择已下载的 Docker.dmg。请按 macOS 和 Docker 窗口中的提示完成授权和首次设置。")
+        self.primary.configure(state="normal", text="准备并继续下载" if download else "安装 Docker 并继续",
+                               command=self.approve)
+        self.choose_button.configure(state="normal")
+
+    def approve(self):
+        self.install_approved = True
+        self._start()
+
+    def choose_installer(self, picker=None):
+        picker = picker or filedialog.askopenfilename
+        path = picker(parent=self.window, title="选择 Apple Silicon 版 Docker Desktop 安装包",
+                      filetypes=[("磁盘映像", "*.dmg")])
+        if path:
+            self.installer_dmg = Path(path)
+            self.status.set("使用已有的 Docker 安装包")
+            self.detail.set(f"{path}\n工作台将校验所选安装包，再安装并启动 Docker Desktop。")
+            self.primary.configure(state="normal", text="安装并继续", command=self.approve)
+            self.online_button.pack(before=self.progress, anchor="w", pady=(0, 8))
+            self.copy_note.pack_forget()
+
+    def use_online_installer(self):
+        self.installer_dmg = None
+        self.online_button.pack_forget()
+        self.copy_note.pack_forget()
+        self._offer_install(download=self.require_confirmation)
+
+    def copy_install_command(self):
+        from mac_docker_setup import copy_command
+        try:
+            command = copy_command(self.installer_dmg)
+            self.window.clipboard_clear()
+            self.window.clipboard_append(command)
+            self.copy_note.pack(anchor="w", pady=(8, 0))
+        except (OSError, ValueError, tk.TclError) as exc:
+            messagebox.showerror("复制安装命令", str(exc), parent=self.window)
+
+    def _start(self):
+        if self.running or self.cancel_event.is_set():
+            return
+        self.running = True
+        self.status.set("正在准备下载环境…")
+        self.detail.set("正在检查 Docker。首次安装时，请留意系统授权和 Docker Desktop 的窗口。")
+        self.primary.configure(text="准备中…", state="disabled")
+        self.choose_button.configure(state="disabled")
+        self.online_button.configure(state="disabled")
+        self.progress.start(12)
+        threading.Thread(target=self._prepare, daemon=True).start()
+
+    def _prepare(self):
+        # Return to the dialog for consent before passing a selected DMG into a new attempt.
+        needs_consent = False
+
+        def confirm_install():
+            nonlocal needs_consent
+            needs_consent = not self.install_approved
+            return self.install_approved and not self.cancel_event.is_set()
+
+        def progress(message):
+            self.events.put(("progress", str(message)))
+
+        try:
+            from mac_docker_setup import prepare_docker
+            prepare_docker(progress, cancel=self.cancel_event, confirm_install=confirm_install,
+                           installer_dmg=self.installer_dmg)
+            if not self.cancel_event.is_set():
+                from mac_service import prepare
+                progress("正在准备 ARM64 下载服务。首次使用需要联网获取基础镜像。")
+                prepare(progress=progress, cancel=self.cancel_event)
+        except Exception as exc:
+            self.events.put(("offer" if needs_consent else "error", str(exc)))
+        else:
+            self.events.put(("ready", ""))
+
+    def _poll(self):
+        self.poll_id = None
+        try:
+            while True:
+                kind, value = self.events.get_nowait()
+                if kind == "progress":
+                    if not self.cancel_event.is_set():
+                        self.detail.set(value)
+                    continue
+                self.running = False
+                self.progress.stop()
+                if self.cancel_event.is_set() or kind == "ready":
+                    self.ready = kind == "ready" and not self.cancel_event.is_set()
+                    self.window.destroy()
+                    return
+                if kind == "offer":
+                    self._offer_install()
+                else:
+                    self.status.set("下载环境准备未完成")
+                    self.detail.set(value)
+                    self.primary.configure(text="重试", state="normal", command=self._start)
+                    self.choose_button.configure(state="normal")
+                self.online_button.configure(state="normal")
+        except queue.Empty:
+            pass
+        self.poll_id = self.window.after(75, self._poll)
+
+    def cancel(self):
+        self.cancel_event.set()
+        if self.running:
+            self.status.set("正在取消…")
+            self.detail.set("等待当前系统操作结束。")
+            self.cancel_button.configure(state="disabled")
+        else:
+            if self.poll_id is not None:
+                self.window.after_cancel(self.poll_id)
+            self.window.destroy()
+
+
 class MusicApp:
     def __init__(self, root, *, interactive=True):
         self.root = root
@@ -30,6 +197,7 @@ class MusicApp:
         self.service_process = None
         self.service_started_by_app = False
         self.service_session = None
+        self.setup_dialog = None
         try:
             self.settings = Settings.load()
         except Exception as exc:
@@ -79,7 +247,7 @@ class MusicApp:
         service_row = ttk.Frame(outer)
         service_row.pack(fill="x", pady=(10, 12))
         ttk.Label(service_row, textvariable=self.service).pack(side="left")
-        self.service_button = ttk.Button(service_row, text="打开解密服务窗口", command=self.open_service)
+        self.service_button = ttk.Button(service_row, text="一键准备下载环境", command=self.open_service)
         self.service_button.pack(side="right")
         ttk.Button(service_row, text="刷新状态", command=self.refresh_service).pack(side="right", padx=7)
 
@@ -224,8 +392,56 @@ class MusicApp:
             self.events.put(("service", service_status()))
         threading.Thread(target=check, daemon=True).start()
 
-    def open_service(self):
+    def smoke_download_environment(self):
+        """Exercise the installed app's real Tk controls without starting a setup job."""
+        import tempfile
+        from mac_docker_setup import copy_command
+
+        dialog = DownloadEnvironmentDialog(self.root, require_confirmation=True)
+        example = Path(tempfile.gettempdir()) / "测试 'Apple Silicon' Docker.dmg"
+        dialog.choose_button.configure(command=lambda: dialog.choose_installer(lambda **_: str(example)))
+        try:
+            old_text = self.root.clipboard_get()
+        except tk.TclError:
+            old_text = None
+        failures = []
+
+        def exercise():
+            try:
+                if self.service_button.cget("text") != "一键准备下载环境" or dialog.primary.instate(["disabled"]):
+                    raise RuntimeError("未显示一键准备入口或准备按钮不可用")
+                dialog.copy_button.invoke()
+                if self.root.clipboard_get() != copy_command():
+                    raise RuntimeError("在线安装命令复制失败")
+                dialog.choose_button.invoke()
+                dialog.copy_button.invoke()
+                if dialog.installer_dmg != example or self.root.clipboard_get() != copy_command(example):
+                    raise RuntimeError("本地 DMG 选择或命令复制失败")
+                dialog.online_button.invoke()
+                dialog.copy_button.invoke()
+                if dialog.installer_dmg is not None or self.root.clipboard_get() != copy_command():
+                    raise RuntimeError("未能切换回在线安装")
+            except Exception as exc:
+                failures.append(exc)
+            finally:
+                dialog.cancel()
+
+        dialog.window.after_idle(exercise)
+        try:
+            if dialog.run() or not dialog.cancel_event.is_set() or dialog.window.winfo_exists():
+                raise RuntimeError("准备窗口取消后未正常关闭")
+            if failures:
+                raise failures[0]
+        finally:
+            self.root.clipboard_clear()
+            if old_text is not None:
+                self.root.clipboard_append(old_text)
+
+    def open_service(self, *, require_confirmation=False):
         self.startup_open_pending = False
+        if self.setup_dialog is not None:
+            self.setup_dialog.window.lift()
+            return False
         try:
             ports = service_status()
             if all(ports.values()):
@@ -233,6 +449,20 @@ class MusicApp:
                 self.refresh_service()
                 return True
             if self.service_started_by_app and self.service_session.exists():
+                return True
+            if any(ports.values()):
+                raise ValueError("只有一个服务端口就绪，请先检查已有服务")
+            self.setup_dialog = DownloadEnvironmentDialog(self.root, require_confirmation=require_confirmation)
+            try:
+                if not self.setup_dialog.run():
+                    return False
+            finally:
+                self.setup_dialog = None
+                if self.closing:
+                    self.root.after_idle(self.close)
+            ports = service_status()
+            if all(ports.values()):
+                self.refresh_service()
                 return True
             if any(ports.values()):
                 raise ValueError("只有一个服务端口就绪，请先检查已有服务")
@@ -248,11 +478,12 @@ class MusicApp:
                 raise
             self.service_session = session
             self.service_started_by_app = True
-            self.append_log("已请求在终端打开独立 Docker 服务；请在其中登录，完成后刷新服务状态")
+            self.append_log("下载环境已准备。请在打开的终端中完成 Apple Music 登录。")
             self.root.after(3000, self.refresh_service)
             return True
         except Exception as exc:
             messagebox.showerror("启动解密服务", str(exc), parent=self.root)
+            return False
 
     def get_presets(self):
         return {"both": ("flac", "aac"), "flac": ("flac",), "aac": ("aac",), "none": ()}[self.mode.get()]
@@ -265,8 +496,8 @@ class MusicApp:
             settings = self.read_settings()
             settings.check(download=True)
             presets = self.get_presets()
-            wait = settings.auto_open_service_before_download and not all(service_status().values())
-            if wait and not self.open_service():
+            wait = not all(service_status().values())
+            if wait and not self.open_service(require_confirmation=not settings.auto_open_service_before_download):
                 return
             def work(pipe):
                 if not wait or pipe.wait_for_service():
@@ -456,6 +687,10 @@ class MusicApp:
             self.open_folder(Path(value))
 
     def close(self):
+        if self.setup_dialog is not None:
+            self.closing = True
+            self.setup_dialog.cancel()
+            return
         if self.busy:
             if messagebox.askyesno("安全退出", "任务还在进行。完成进行中的曲目或下载链接后停止并退出？", parent=self.root):
                 self.closing = True
