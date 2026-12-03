@@ -8,6 +8,8 @@ import uuid
 
 SOURCE = Path(__file__).resolve().parent
 FROZEN = bool(getattr(sys, "frozen", False))
+if FROZEN and sys.platform == "darwin" and Path("/etc/ssl/cert.pem").is_file():
+    os.environ.setdefault("SSL_CERT_FILE", "/etc/ssl/cert.pem")
 RESOURCES = Path(getattr(sys, "_MEIPASS", SOURCE.parent / "resources"))
 ROOT = Path(os.environ.get("MUSIC_WORKBENCH_ROOT", str(Path.home() / "Library/Application Support/MusicWorkbenchMac-v0.2"))).expanduser().resolve()
 ROOT.mkdir(parents=True, exist_ok=True)
@@ -81,7 +83,7 @@ def encoder_command(settings, preset, staged, source, threads):
 def process_env(ffmpeg):
     env = os.environ.copy()
     env["PATH"] = os.pathsep.join((str(Path(ffmpeg).parent), str(tool("MP4Box").parent),
-                                    "/opt/homebrew/bin", "/usr/local/bin", env.get("PATH", "")))
+                                    env.get("PATH", os.defpath)))
     return env
 
 

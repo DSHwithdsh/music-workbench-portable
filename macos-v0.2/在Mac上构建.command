@@ -11,10 +11,12 @@ if [[ ! -x "$BREW" ]]; then
   print '构建需要 Homebrew：https://brew.sh/ 。安装后重新运行本入口。'
   exit 2
 fi
-"$BREW" install python@3.14 python-tk@3.14 ffmpeg@6 gpac
+eval "$("$BREW" shellenv)"
+"$BREW" install python@3.14 python-tk@3.14 ffmpeg gpac
 PYTHON="$("$BREW" --prefix python@3.14)/bin/python3.14"
 "$PYTHON" -m venv "$BASE/.venv"
 "$BASE/.venv/bin/python" -m pip install -r "$BASE/requirements-macos.txt"
+"$BASE/.venv/bin/python" "$BASE/restore_release_inputs.py"
 "$BASE/.venv/bin/python" "$BASE/build_macos.py"
 print "构建完成：$BASE/dist"
 open "$BASE/dist"

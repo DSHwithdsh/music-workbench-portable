@@ -122,7 +122,7 @@ def main():
     run(["codesign", "--verify", "--deep", "--strict", "--verbose=2", stage / app.name])
     if not (stage / "Applications").exists():
         (stage / "Applications").symlink_to("/Applications", target_is_directory=True)
-    shutil.copy2(BASE / "Mac使用说明.txt", stage / "Mac使用说明.txt")
+    shutil.copy2(BASE / "Mac安装说明.txt", stage / "Mac安装说明.txt")
     disk = BASE / "dist/MusicWorkbench-0.2.2-arm64.dmg"
     run(["hdiutil", "create", "-volname", "MusicWorkbench v0.2.2 Mac", "-srcfolder", stage, "-ov", "-format", "UDZO", disk])
     mount = BASE / "build" / ("mounted-" + uuid.uuid4().hex[:10])

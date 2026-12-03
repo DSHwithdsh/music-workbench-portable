@@ -42,3 +42,39 @@ jobs:
             macos-v0.2/BUILD-PROVENANCE.json
           if-no-files-found: warn
           retention-days: 30
+
+  verify-macos-27:
+    needs: apple-silicon
+    runs-on: xcode-27
+    timeout-minutes: 15
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: MusicWorkbench-0.2.2-macOS-arm64
+      - name: Install and exercise the built disk image on macOS 27
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = arm64
+          test "$(sw_vers -productVersion | cut -d. -f1)" = 27
+          cd dist
+          shasum -a 256 -c MusicWorkbench-0.2.2-arm64.dmg.sha256
+          mount="$RUNNER_TEMP/MusicWorkbench-volume"
+          mkdir -p "$mount" "$RUNNER_TEMP/Applications" "$GITHUB_WORKSPACE/mac27"
+          hdiutil attach -nobrowse -readonly -mountpoint "$mount" MusicWorkbench-0.2.2-arm64.dmg
+          app="$RUNNER_TEMP/Applications/MusicWorkbench.app"
+          ditto "$mount/MusicWorkbench.app" "$app"
+          hdiutil detach "$mount"
+          codesign --verify --deep --strict "$app"
+          exe="$app/Contents/MacOS/MusicWorkbench"
+          lipo "$exe" -verify_arch arm64
+          export PATH=/usr/bin:/bin:/usr/sbin:/sbin
+          export MUSIC_WORKBENCH_ROOT="$RUNNER_TEMP/用户 测试"
+          for mode in doctor gui-smoke self-test; do
+            "$exe" "--$mode" "$GITHUB_WORKSPACE/mac27/$mode.json"
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: MusicWorkbench-0.2.2-macOS27-checks
+          path: mac27/*.json
