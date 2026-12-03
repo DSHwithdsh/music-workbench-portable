@@ -91,9 +91,19 @@ def open_folder(path):
     return subprocess.Popen(["/usr/bin/open", str(Path(path).resolve())])
 
 
+def launch_executable():
+    outer = os.environ.get("MUSIC_WORKBENCH_LAUNCHER")
+    if getattr(sys, "frozen", False) and outer:
+        path = Path(outer)
+        if (path.is_absolute() and path.is_file() and path.parent.name == "MacOS"
+                and (path.parent.parent / "Resources/WorkbenchRuntime.dmg").is_file()):
+            return str(path)
+    return sys.executable
+
+
 def launch_service(session=None):
     import shlex
-    args = [sys.executable, "--service"] if FROZEN else [sys.executable, str(SOURCE / "mac_entry.py"), "--service"]
+    args = [launch_executable(), "--service"] if FROZEN else [sys.executable, str(SOURCE / "mac_entry.py"), "--service"]
     command = ROOT / "打开独立解密服务.command"
     if session:
         args.extend(["--session", session])

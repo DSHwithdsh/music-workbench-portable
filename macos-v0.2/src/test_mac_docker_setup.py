@@ -170,10 +170,23 @@ class InstallerSelectionTests(unittest.TestCase):
     def test_generated_command_preserves_local_image_as_one_argument(self):
         image = Path(tempfile.gettempdir()) / "音乐 '特殊' $HOME (ARM).dmg"
         app = "/Applications/音乐's Workbench.app/Contents/MacOS/Music Workbench"
-        with patch.object(setup.sys, "executable", app), patch.object(setup.sys, "frozen", True, create=True):
+        with (patch.object(setup.sys, "executable", app), patch.object(setup.sys, "frozen", True, create=True),
+              patch.dict(os.environ, {"MUSIC_WORKBENCH_LAUNCHER": ""})):
             self.assertEqual(shlex.split(setup.copy_command(image)),
                              [app, "--prepare-download-env", "--docker-dmg", str(image.absolute())])
             self.assertEqual(shlex.split(setup.copy_command()), [app, "--prepare-download-env"])
+
+    def test_terminal_command_reopens_outer_app_on_external_drive(self):
+        with tempfile.TemporaryDirectory() as temp:
+            contents = Path(temp) / "移动硬盘 Workbench.app/Contents"
+            launch = contents / "MacOS/MusicWorkbench"
+            image = contents / "Resources/WorkbenchRuntime.dmg"
+            for path in (launch, image):
+                path.parent.mkdir(parents=True)
+                path.touch()
+            with (patch.dict(os.environ, {"MUSIC_WORKBENCH_LAUNCHER": str(launch)}),
+                  patch.object(setup.sys, "frozen", True, create=True)):
+                self.assertEqual(shlex.split(setup.copy_command()), [str(launch), "--prepare-download-env"])
 
 
 class DockerEngineTests(unittest.TestCase):

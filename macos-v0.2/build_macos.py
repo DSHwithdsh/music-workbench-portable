@@ -5,10 +5,13 @@ import json
 import os
 import platform
 import plistlib
+import re
 import shutil
 import subprocess
 import sys
 import tarfile
+import tempfile
+import time
 import urllib.request
 import uuid
 
@@ -85,6 +88,61 @@ def install_fdk(freac_app):
     shutil.copy2(project / "NOTICE", BASE / "licenses/fdk-aac-NOTICE.txt")
 
 
+def package_portable_app(app):
+    # PyInstaller and the embedded frameworks use POSIX links. Keep their signed
+    # layout on a Mac-format image; only regular files travel on the user's disk.
+    with tempfile.TemporaryDirectory(dir=BASE / "build", prefix="runtime-stage-") as temp:
+        inner = Path(temp) / app.name
+        app.rename(inner)
+        contents = app / "Contents"
+        tools = contents / "MacOS"
+        resources = contents / "Resources"
+        tools.mkdir(parents=True)
+        resources.mkdir()
+        info = plistlib.loads((inner / "Contents/Info.plist").read_bytes())
+        signing = run(["codesign", "--display", "--verbose=4", "--arch", "arm64", inner],
+                      capture_output=True, text=True).stderr
+        match = re.search(r"^CDHash=([0-9a-fA-F]{40})$", signing, re.MULTILINE)
+        if not match:
+            raise RuntimeError("Missing ARM64 CodeDirectory hash for the signed runtime")
+        info["MusicWorkbenchRuntimeCDHash"] = match[1].lower()
+        (contents / "Info.plist").write_bytes(plistlib.dumps(info))
+        icon = Path(info["CFBundleIconFile"])
+        if not icon.suffix:
+            icon = icon.with_suffix(".icns")
+        if icon.name != str(icon):
+            raise ValueError("Unexpected icon location in generated app")
+        shutil.copyfile(inner / "Contents/Resources" / icon, resources / icon)
+        pkg = inner / "Contents/PkgInfo"
+        if pkg.is_file():
+            shutil.copyfile(pkg, contents / "PkgInfo")
+        run(["hdiutil", "create", "-fs", "HFS+", "-volname", "MusicWorkbench Runtime",
+             "-srcfolder", temp, "-format", "UDZO", resources / "WorkbenchRuntime.dmg"])
+        launcher = tools / APP_NAME
+        run(["xcrun", "clang", "-arch", "arm64", "-mmacosx-version-min=13.0", "-fobjc-arc", "-O2",
+             BASE / "launcher.m", "-framework", "Foundation", "-framework", "AppKit", "-framework", "Security",
+             "-o", launcher])
+        run(["lipo", launcher, "-verify_arch", "arm64"])
+        run(["codesign", "--force", "--sign", "-", "--timestamp=none", app])
+        run(["codesign", "--verify", "--deep", "--strict", "--verbose=2", app])
+        for item in app.rglob("*"):
+            if item.is_symlink() or not (item.is_file() or item.is_dir()):
+                raise RuntimeError("Non-portable item in outer app: " + str(item))
+
+
+def detach_test_image(mount):
+    # The last launcher may still be ejecting its inner image.
+    deadline = time.monotonic() + 60
+    while True:
+        result = subprocess.run(["hdiutil", "detach", str(mount)], capture_output=True, text=True,
+                                env={**os.environ, "LC_ALL": "C"})
+        if result.returncode == 0:
+            return
+        if time.monotonic() >= deadline or "busy" not in (result.stdout + result.stderr).lower():
+            raise RuntimeError("Cannot eject test volume: " + result.stdout + result.stderr)
+        time.sleep(1)
+
+
 def main():
     if sys.platform != "darwin" or platform.machine() != "arm64":
         raise SystemExit("This build must run on native Apple Silicon macOS; Windows cannot freeze the Mac Python runtime.")
@@ -114,7 +172,7 @@ def main():
     app = BASE / "dist" / (APP_NAME + ".app")
     plist_path = app / "Contents/Info.plist"
     info = plistlib.loads(plist_path.read_bytes())
-    info.update(CFBundleVersion="223", CFBundleShortVersionString="0.2.2",
+    info.update(CFBundleVersion="223", CFBundleShortVersionString="0.2.2", MusicWorkbenchRuntimeID=str(uuid.uuid4()),
                 NSHighResolutionCapable=True)
     plist_path.write_bytes(plistlib.dumps(info))
     helpers = app / "Contents/Helpers"
@@ -140,6 +198,7 @@ def main():
                              "LC_LAZY_LOAD_DYLIB", "LC_LOAD_UPWARD_DYLIB"}:
                 if line.startswith(("name /opt/homebrew/", "name /usr/local/")):
                     raise RuntimeError("Unbundled dependency: " + str(path) + "\n" + line)
+    package_portable_app(app)
     bundled_env = os.environ.copy()
     for name in ("MUSIC_WORKBENCH_FFMPEG", "MUSIC_WORKBENCH_MP4BOX", "MUSIC_WORKBENCH_FREAC", "PYTHONPATH"):
         bundled_env.pop(name, None)
@@ -169,7 +228,7 @@ def main():
         run([entry, "--gui-smoke", reports / "mounted-gui.json"], env=bundled_env)
         run([entry, "--doctor", reports / "mounted-tools.json"], env=bundled_env)
     finally:
-        run(["hdiutil", "detach", mount])
+        detach_test_image(mount)
     disk.with_suffix(".dmg.sha256").write_text(sha(disk) + "  " + disk.name + "\n", encoding="ascii")
     print("Built and tested on " + platform.platform() + ": " + str(disk))
 

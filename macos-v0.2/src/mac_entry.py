@@ -10,7 +10,7 @@ import subprocess
 import sys
 import traceback
 
-from mac_runtime import ROOT, RESOURCES, initialize_engine
+from mac_runtime import ROOT, RESOURCES, initialize_engine, launch_executable
 
 
 def docker_helper_probe():
@@ -57,6 +57,7 @@ def doctor(report):
             assert "AAC" in output and "bitrate" in output.lower(), "FDK AAC support not reported: " + output[-1500:]
     data = {"platform": sys.platform, "machine": platform.machine(), "macOS": platform.mac_ver()[0],
             "frozen": bool(getattr(sys, "frozen", False)), "probes": probes, "status": "passed",
+            "launch_executable": launch_executable(),
             "docker_credential_helper": docker_helper_probe()}
     report.parent.mkdir(parents=True, exist_ok=True)
     report.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")

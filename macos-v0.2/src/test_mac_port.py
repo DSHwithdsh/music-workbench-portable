@@ -146,6 +146,26 @@ class MacPortTests(unittest.TestCase):
                 for key in core.SERVICE_OPTIONS:
                     self.assertIs(data[key], expected)
 
+    def test_relocate_bundled_encoder_and_preserve_custom_paths(self):
+        import music_core as core
+        folder = Path(self.enterContext(tempfile.TemporaryDirectory(dir=runtime.ROOT)))
+        target = folder / "settings.json"
+        old = folder / "外置盘/MusicWorkbench.app/Contents/Helpers/freac.app/Contents/MacOS/freaccmd"
+        custom = folder / "外置盘/单独安装的转码器"
+        for path in (old, custom):
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.touch()
+        output = str(folder / "我的音乐")
+        with (patch.object(core, "CONFIG", target), patch.object(core.sys, "frozen", True, create=True)):
+            for saved, bundled in ((old, True), (custom, False)):
+                target.write_text(json.dumps({"freac": str(saved), "output": output}))
+                settings = core.Settings.load()
+                self.assertEqual(settings.freac, core.Settings().freac if bundled else str(custom))
+                settings.save()
+                fields = json.loads(target.read_text(encoding="utf-8"))
+                self.assertEqual("freac" in fields, not bundled)
+                self.assertEqual(core.Settings.load().output, output)
+
     def test_wait_for_both_ports_cancel_and_timeout(self):
         import music_core as core
         pipe = Mock()

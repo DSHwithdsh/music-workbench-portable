@@ -76,7 +76,8 @@ def engine_ready(cli):
 
 
 def copy_command(installer_dmg=None):
-    args = [sys.executable]
+    from mac_runtime import launch_executable
+    args = [launch_executable()]
     if not getattr(sys, "frozen", False):
         args.append(str(Path(__file__).resolve().with_name("mac_entry.py")))
     args.append("--prepare-download-env")

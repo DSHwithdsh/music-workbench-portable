@@ -3,6 +3,7 @@ import json
 import os
 from pathlib import Path
 import platform
+import plistlib
 import shutil
 import subprocess
 import sys
@@ -46,8 +47,11 @@ def verify_registry_tools(app, cli, entry, directory):
     # The packaged app must supply the helper path itself.
     doctor_env = {**env, "PATH": FINDER_PATH, "MUSIC_WORKBENCH_ROOT": str(directory / "工作台")}
     doctor_file = directory / "frozen-doctor.json"
-    subprocess.run([entry, "--doctor", doctor_file], env=doctor_env, check=True, timeout=180)
-    probe = json.loads(doctor_file.read_text(encoding="utf-8")).get("docker_credential_helper", {})
+    subprocess.run([entry, "--doctor", doctor_file], env=doctor_env, check=True, timeout=300)
+    diagnostics = json.loads(doctor_file.read_text(encoding="utf-8"))
+    if Path(diagnostics["launch_executable"]).resolve() != entry.resolve():
+        raise RuntimeError("Terminal commands would not reopen the app on the external volume")
+    probe = diagnostics.get("docker_credential_helper", {})
     if probe.get("status") != "passed":
         raise RuntimeError("The installed Workbench app failed its real Docker credential helper probe")
     return {"credential_helper_path": str(Path(helper).resolve()), "credential_helper_version": helper_version,
@@ -79,10 +83,19 @@ def verify():
     cli = app / "Contents/Resources/bin/docker"
     report["cli_version"] = subprocess.check_output([str(cli), "--version"], text=True).strip()
     runner = Path(os.environ["RUNNER_TEMP"])
-    entry = Path(os.environ["WORKBENCH_TEST_APP"]) / "Contents/MacOS/MusicWorkbench"
-    if not entry.resolve().is_relative_to("/Volumes"):
-        raise RuntimeError("Expected the packaged Workbench on the separate test volume")
-    report["workbench_volume_path"] = str(entry)
+    volume = Path(os.environ["WORKBENCH_TEST_VOLUME"])
+    disk = plistlib.loads(subprocess.check_output(["/usr/sbin/diskutil", "info", "-plist", str(volume)]))
+    workbench = Path(os.environ["WORKBENCH_TEST_APP"]).resolve(strict=True)
+    if (disk["FilesystemType"].lower() != "exfat" or disk["MountPoint"] != str(volume)
+            or not workbench.is_relative_to(volume) or workbench.stat().st_dev != volume.stat().st_dev):
+        raise RuntimeError("Expected the installed outer Workbench app directly on the exFAT volume")
+    entry = workbench / "Contents/MacOS/MusicWorkbench"
+    gui = json.loads((Path(os.environ["GITHUB_WORKSPACE"]) / "mac27/gui-smoke.json").read_text(encoding="utf-8"))
+    if gui["callback_errors"] or gui["download_environment_dialog"] != "passed":
+        raise RuntimeError("The exFAT LaunchServices GUI probe failed")
+    report.update(workbench_outer_app=str(workbench), workbench_volume_path=str(entry),
+                  workbench_volume_filesystem=disk["FilesystemType"].lower(), workbench_volume_mount=str(volume),
+                  launchservices_gui_smoke="passed")
     with tempfile.TemporaryDirectory(prefix="凭据助手 验证-") as folder:
         report.update(verify_registry_tools(app, cli, entry, Path(folder)))
     setup._open_desktop(app)

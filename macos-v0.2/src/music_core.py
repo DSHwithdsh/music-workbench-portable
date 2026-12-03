@@ -67,6 +67,12 @@ class Settings:
         if not CONFIG.exists():
             return cls()
         data = json.loads(CONFIG.read_text(encoding="utf-8"))
+        # Older releases saved the bundled encoder as an absolute path inside the app.
+        saved_encoder = Path(data.get("freac") or "")
+        if (getattr(sys, "frozen", False) and
+                saved_encoder.parts[-6:] == ("Contents", "Helpers", "freac.app", "Contents", "MacOS", "freaccmd")
+                and (not saved_encoder.is_file() or saved_encoder.parents[5].name == "MusicWorkbench.app")):
+            data.pop("freac", None)
         for key in ("amdl_root", "freac", "output", "musictag"):
             if data.get(key) and not Path(data[key]).is_absolute():
                 data[key] = str(ROOT / data[key])
@@ -74,8 +80,10 @@ class Settings:
 
     def save(self):
         data = dataclasses.asdict(self)
+        if getattr(sys, "frozen", False) and Path(self.freac) == freac():
+            data.pop("freac")
         for key in ("amdl_root", "freac", "output", "musictag"):
-            if not data[key]:
+            if not data.get(key):
                 continue
             path = Path(data[key]).resolve()
             if path.is_relative_to(ROOT):

@@ -46,7 +46,7 @@ jobs:
   verify-macos-27:
     needs: apple-silicon
     runs-on: xcode-27
-    timeout-minutes: 30
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
         with:
@@ -54,7 +54,7 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: MusicWorkbench-0.2.2-macOS-arm64
-      - name: Run the installed application from a separate APFS volume on macOS 27
+      - name: Run the copied application directly from exFAT on macOS 27
         shell: bash
         run: |
           set -euo pipefail
@@ -64,23 +64,43 @@ jobs:
           shasum -a 256 -c MusicWorkbench-0.2.2-r3-arm64.dmg.sha256
           mount="$RUNNER_TEMP/MusicWorkbench-volume"
           mkdir -p "$mount" "$GITHUB_WORKSPACE/mac27"
-          volume="工作台 External $GITHUB_RUN_ID"
+          volume="/Volumes/MWEXFAT"
           test_disk="$RUNNER_TEMP/Workbench-external.sparseimage"
-          test ! -e "/Volumes/$volume"
-          hdiutil create -size 2g -type SPARSE -fs APFS -volname "$volume" "$test_disk"
-          hdiutil attach -nobrowse "$test_disk"
-          test -d "/Volumes/$volume"
-          app="/Volumes/$volume/MusicWorkbench.app"
+          test ! -e "$volume"
+          hdiutil create -size 2g -type SPARSE -fs ExFAT -volname MWEXFAT "$test_disk"
+          hdiutil attach -nobrowse -plist "$test_disk" > "$RUNNER_TEMP/workbench-exfat-attachment.plist"
+          test -d "$volume"
+          diskutil info -plist "$volume" > "$RUNNER_TEMP/workbench-exfat-volume.plist"
+          python3 - "$volume" "$RUNNER_TEMP" <<'PY'
+          from pathlib import Path
+          import plistlib, sys
+          mount, temp = sys.argv[1], Path(sys.argv[2])
+          attachment = plistlib.loads((temp / "workbench-exfat-attachment.plist").read_bytes())
+          volume = plistlib.loads((temp / "workbench-exfat-volume.plist").read_bytes())
+          assert volume["FilesystemType"].lower() == "exfat" and volume["MountPoint"] == mount, volume
+          assert any(item.get("mount-point") == mount and item.get("dev-entry") == volume["DeviceNode"]
+                     for item in attachment["system-entities"]), "Unexpected attached disk image"
+          PY
+          echo "WORKBENCH_TEST_VOLUME=$volume" >> "$GITHUB_ENV"
+          folder="$volume/应用程序 External"
+          mkdir "$folder"
+          app="$folder/MusicWorkbench.app"
           echo "WORKBENCH_TEST_APP=$app" >> "$GITHUB_ENV"
           hdiutil attach -nobrowse -readonly -mountpoint "$mount" MusicWorkbench-0.2.2-r3-arm64.dmg
+          test -z "$(find "$mount/MusicWorkbench.app" -type l -print)"
           ditto "$mount/MusicWorkbench.app" "$app"
           hdiutil detach "$mount"
+          test ! -e "$mount/MusicWorkbench.app"
+          test -z "$(find "$app" -type l -print)"
           codesign --verify --deep --strict "$app"
           exe="$app/Contents/MacOS/MusicWorkbench"
           lipo "$exe" -verify_arch arm64
           export PATH=/usr/bin:/bin:/usr/sbin:/sbin
           export MUSIC_WORKBENCH_ROOT="$RUNNER_TEMP/用户 测试"
-          for mode in doctor gui-smoke self-test; do
+          open -n -W -a "$app" --env "PATH=$PATH" --env "MUSIC_WORKBENCH_ROOT=$MUSIC_WORKBENCH_ROOT" \
+            --args --gui-smoke "$GITHUB_WORKSPACE/mac27/gui-smoke.json"
+          test -s "$GITHUB_WORKSPACE/mac27/gui-smoke.json"
+          for mode in doctor self-test; do
             "$exe" "--$mode" "$GITHUB_WORKSPACE/mac27/$mode.json"
           done
       - uses: actions/setup-python@v5
@@ -89,8 +109,14 @@ jobs:
       - name: Verify official download and local Docker.dmg installation
         run: python source/macos-v0.2/verify_docker_install.py mac27/docker-install.json
       - name: Eject the test volume
-        if: always() && env.WORKBENCH_TEST_APP != ''
-        run: hdiutil detach "$(dirname "$WORKBENCH_TEST_APP")"
+        if: always() && env.WORKBENCH_TEST_VOLUME != ''
+        shell: bash
+        run: |
+          for attempt in {1..15}; do
+            if hdiutil detach "$WORKBENCH_TEST_VOLUME"; then exit 0; fi
+            sleep 3
+          done
+          exit 1
       - uses: actions/upload-artifact@v4
         if: always()
         with:
