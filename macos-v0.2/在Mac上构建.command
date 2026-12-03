@@ -12,7 +12,7 @@ if [[ ! -x "$BREW" ]]; then
   exit 2
 fi
 eval "$("$BREW" shellenv)"
-"$BREW" install python@3.14 python-tk@3.14 ffmpeg gpac fdk-aac
+"$BREW" install python@3.14 python-tk@3.14 ffmpeg gpac cmake
 PYTHON="$("$BREW" --prefix python@3.14)/bin/python3.14"
 "$PYTHON" -m venv "$BASE/.venv"
 "$BASE/.venv/bin/python" -m pip install -r "$BASE/requirements-macos.txt"

@@ -8,6 +8,7 @@ import plistlib
 import shutil
 import subprocess
 import sys
+import tarfile
 import urllib.request
 import uuid
 
@@ -60,23 +61,35 @@ def executable_paths():
     return paths
 
 
-def main():
-    if sys.platform != "darwin" or platform.machine() != "arm64":
-        raise SystemExit("This build must run on native Apple Silicon macOS; Windows cannot freeze the Mac Python runtime.")
-    freac_app = prepare_freac()
-    fdk = Path(subprocess.check_output(["brew", "--prefix", "fdk-aac"], text=True).strip())
+def install_fdk(freac_app):
+    archive = BASE / "licenses/fdk-aac-2.0.3.tar.gz"
+    if not archive.is_file():
+        urllib.request.urlretrieve("https://codeload.github.com/mstorsjo/fdk-aac/tar.gz/refs/tags/v2.0.3", archive)
+    if sha(archive) != "e25671cd96b10bad896aa42ab91a695a9e573395262baed4e4a2ff178d6a3a78":
+        raise ValueError("FDK AAC source checksum mismatch")
+    source_dir = BASE / "build/fdk-source"
+    with tarfile.open(archive) as tar:
+        tar.extractall(source_dir, filter="data")
+    project = source_dir / "fdk-aac-2.0.3"
+    build_dir = BASE / "build/fdk-build"
+    run(["cmake", "-S", project, "-B", build_dir, "-DCMAKE_OSX_ARCHITECTURES=arm64",
+         "-DCMAKE_BUILD_TYPE=Release", "-DBUILD_SHARED_LIBS=ON", "-DCMAKE_POLICY_VERSION_MINIMUM=3.5"])
+    run(["cmake", "--build", build_dir, "--parallel", "3"])
     codec = freac_app / "Contents/Resources/codecs/fdk-aac.dylib"
-    shutil.copy2(fdk / "lib/libfdk-aac.dylib", codec)
+    shutil.copy2(build_dir / "libfdk-aac.dylib", codec)
     codec.chmod(0o755)
     run(["lipo", codec, "-verify_arch", "arm64"])
     run(["install_name_tool", "-id", "@loader_path/fdk-aac.dylib", codec])
     run(["codesign", "--force", "--sign", "-", codec])
     run(["codesign", "--force", "--deep", "--sign", "-", freac_app])
-    notice = next((p for p in fdk.resolve().rglob("*") if p.is_file() and p.name.upper() in {"NOTICE", "NOTICE.TXT", "COPYING", "LICENSE"}), None)
-    if notice:
-        shutil.copy2(notice, BASE / "licenses/fdk-aac-NOTICE.txt")
-    else:
-        urllib.request.urlretrieve("https://raw.githubusercontent.com/mstorsjo/fdk-aac/v2.0.3/NOTICE", BASE / "licenses/fdk-aac-NOTICE.txt")
+    shutil.copy2(project / "NOTICE", BASE / "licenses/fdk-aac-NOTICE.txt")
+
+
+def main():
+    if sys.platform != "darwin" or platform.machine() != "arm64":
+        raise SystemExit("This build must run on native Apple Silicon macOS; Windows cannot freeze the Mac Python runtime.")
+    freac_app = prepare_freac()
+    install_fdk(freac_app)
     tools = executable_paths()
     run(["lipo", freac_app / "Contents/MacOS/freaccmd", "-verify_arch", "arm64"])
     env = os.environ.copy()

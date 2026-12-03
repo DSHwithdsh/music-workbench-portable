@@ -19,7 +19,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Native build dependencies
-        run: brew install python@3.14 python-tk@3.14 ffmpeg gpac fdk-aac
+        run: brew install python@3.14 python-tk@3.14 ffmpeg gpac
       - name: Build and test on Apple Silicon
         shell: bash
         run: |
