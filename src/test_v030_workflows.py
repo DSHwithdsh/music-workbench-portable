@@ -464,6 +464,26 @@ class LocalWorkflowTests(unittest.TestCase):
         self.assertEqual((lossless["title"],lossless["genre"]), (["匹配歌名"],["Classical"]))
         self.assertEqual([(p.type,p.desc,p.data) for p in lossless.pictures], [(3,"3",image),(4,"4",image)])
 
+    def test_automatic_completion_respects_wav_info_with_no_id3(self):
+        from mutagen.wave import WAVE
+        wav = self.base / "info.wav"
+        code, message = self.pipe.run_process([self.settings.ffmpeg, "-v", "error", "-i", self.src, "-map", "0:a:0",
+                                               "-metadata", "title=原 RIFF 歌名", "-metadata", "artist=原 RIFF 艺人",
+                                               "-c:a", "pcm_s16le", wav])
+        self.assertEqual(code, 0, message)
+        self.assertIsNone(WAVE(wav).tags)
+        self.settings.auto_tag_after_download = True
+        result = core.Result(str(wav),"wav","完成",str(wav))
+        meta = dict(ready=True,title="匹配歌名",artist="匹配艺人",genre="Classical")
+        with patch("music_matching.Matcher.metadata",return_value=[meta]), patch("music_catalog.artwork_png",return_value=None):
+            self.pipe.after_download([result],self.base,[])
+        self.assertEqual(result.status,"完成",result)
+        tags = WAVE(result.output).tags
+        self.assertNotIn("TIT2",tags)
+        self.assertNotIn("TPE1",tags)
+        preserved = music_tags.read_track(result.output)
+        self.assertEqual((preserved["title"],preserved["artist"],preserved["genre"]),("原 RIFF 歌名","原 RIFF 艺人","Classical"))
+
     def test_edit_during_tag_read_is_preserved(self):
         from mutagen.mp4 import MP4
         load = music_tags._open_audio

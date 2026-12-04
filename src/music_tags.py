@@ -21,6 +21,7 @@ from music_matching import Matcher, lyric_text, is_synced
 sys.path.insert(0, str(ROOT / "_vendor"))
 try:
     import mutagen
+    from mutagen._riff import RiffFile
     from mutagen.apev2 import APETextValue
     from mutagen.flac import FLAC, Picture
     from mutagen.id3 import APIC, COMM, TALB, TCOM, TDRC, TEXT, TIT2, TPE1, TPE2, TCON, TRCK, TPOS, USLT
@@ -194,6 +195,22 @@ def read_track(path, fingerprint=True):
     sidecars = sidecar_signature(path)
     audio = _open_audio(path)
     fields = read_audio_fields(audio)
+    if isinstance(audio, WAVE):
+        # WAVs commonly store these fields in RIFF INFO even when ID3 is absent.
+        # Preserve their exact underlying chunks: reading a display value prevents
+        # automatic matching from adding a conflicting ID3 frame.
+        info_keys = {"INAM": "title", "IART": "artist", "IPRD": "album", "ICRD": "year",
+                     "IGNR": "genre", "ITRK": "track", "IPRT": "track", "ICMT": "comment"}
+        with path.open("rb") as stream:
+            for chunk in RiffFile(stream).root.subchunks():
+                if chunk.id != "LIST" or chunk.name != "INFO":
+                    continue
+                for entry in chunk.subchunks():
+                    field = info_keys.get(entry.id)
+                    if field and not fields[field]:
+                        raw = entry.read().rstrip(b"\0")
+                        if raw.strip():
+                            fields[field] = raw.decode("utf-8", errors="replace")
     data = _cover_data(audio)
     try:
         mime, width, height = image_info(data) if data else ("", 0, 0)

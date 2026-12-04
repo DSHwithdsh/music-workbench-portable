@@ -385,7 +385,6 @@ def verify_native_tags(app, report):
     import tkinter as tk
     from unittest.mock import patch
     from mutagen.flac import FLAC, Picture
-    from mac_ui_acceptance import capture
 
     p, r = app.tag_panel, app.root
     app.show_page("tags")
@@ -494,11 +493,25 @@ def verify_native_tags(app, report):
                 press("tabs", "edit", 0)
                 shot = Path(report).with_name(Path(report).stem + "-tags-data.png")
                 r.update()
-                captured = capture(r, bridge, shot)
+                for method in ("appkit", "windowserver"):
+                    if method == "appkit":
+                        if not bridge.capture_png(shot):
+                            continue
+                    else:
+                        subprocess.run(["/usr/sbin/screencapture", "-x", "-o", "-t", "png", "-l",
+                                        str(bridge.snapshot()["window_number"]), str(shot)], check=True, timeout=10)
+                    picture = tk.PhotoImage(master=r, file=str(shot))
+                    width, height = picture.width(), picture.height()
+                    ink = {picture.get(x, y) for x in range(width//3, 9*width//10, max(1, width//150))
+                           for y in range(height//5, 4*height//5, max(1, height//100))}
+                    if len(ink) >= 12:
+                        break
+                else:
+                    raise AssertionError("MusicTag page screenshot is blank")
                 return {"controls":before["classes"], "track_table":before["tables"]["tracks"],
                         "selected_field_saved":True, "lyrics_offset_and_save":True, "cover_thumbnail":True,
                         "native_options_and_lyrics_candidate":True, "rename_preview":True, "context_copy":True,
-                        "screenshot":shot.name, "capture_method":captured["method"],
+                        "screenshot":shot.name, "capture_method":method,
                         "sha256":hashlib.sha256(shot.read_bytes()).hexdigest()}
         finally:
             if native.sheet:
