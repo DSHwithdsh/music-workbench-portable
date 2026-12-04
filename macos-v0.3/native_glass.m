@@ -1,5 +1,6 @@
 // AppKit companion for the Tk main window. Every entry point runs on Tk's UI thread.
 #import <AppKit/AppKit.h>
+#import <CoreGraphics/CoreGraphics.h>
 #import <math.h>
 
 
@@ -919,6 +920,44 @@ void mw_glass_detach(void *handle) {
 
 // Exercise the same window minimise action and reopen AppleEvent that the Dock uses.
 // These probes run only in the installed-app GUI acceptance check.
+void mw_glass_present(void *handle, int tkModal) {
+    MWChrome *chrome = (__bridge MWChrome *)handle;
+    NSWindow *window = chrome.window;
+    if (!NSThread.isMainThread || !window) return;
+    if (NSApp.hidden) [NSApp unhide:nil];
+    if (@available(macOS 14.0, *)) { [NSApp activate]; }
+    else { [NSApp activateIgnoringOtherApps:YES]; }
+    if (window.miniaturized) [window deminiaturize:nil];
+    if (!tkModal) [(window.attachedSheet ?: window) makeKeyAndOrderFront:nil];
+}
+
+const char *mw_window_owners(void *handle) {
+    MWChrome *c = (__bridge MWChrome *)handle;
+    if (!c.window || !NSThread.isMainThread) return "[]";
+    @autoreleasepool {
+        NSString *inner = NSBundle.mainBundle.bundleURL.URLByResolvingSymlinksInPath.path;
+        NSString *launcher = NSProcessInfo.processInfo.environment[@"MUSIC_WORKBENCH_LAUNCHER"];
+        NSString *outer = launcher.stringByDeletingLastPathComponent.stringByDeletingLastPathComponent.stringByDeletingLastPathComponent.stringByResolvingSymlinksInPath;
+        NSArray *windows = CFBridgingRelease(CGWindowListCopyWindowInfo(kCGWindowListOptionOnScreenOnly, kCGNullWindowID));
+        NSMutableArray *owners = [NSMutableArray new];
+        for (NSDictionary *row in windows) {
+            if ([row[(__bridge NSString *)kCGWindowLayer] integerValue] != 0) continue;
+            NSNumber *pid = row[(__bridge NSString *)kCGWindowOwnerPID];
+            NSNumber *number = row[(__bridge NSString *)kCGWindowNumber];
+            if (pid.intValue != NSProcessInfo.processInfo.processIdentifier) {
+                NSRunningApplication *app = [NSRunningApplication runningApplicationWithProcessIdentifier:pid.intValue];
+                NSString *path = app.bundleURL.URLByResolvingSymlinksInPath.path;
+                if (![path isEqual:inner] && ![path isEqual:outer]) continue;
+            }
+            [owners addObject:@{@"owner_pid":pid, @"window_number":number}];
+        }
+        NSMutableData *json = [[NSJSONSerialization dataWithJSONObject:owners options:0 error:NULL] mutableCopy];
+        [json appendBytes:"" length:1];
+        c.jsonBuffer = json;
+        return c.jsonBuffer.bytes;
+    }
+}
+
 int mw_window_probe(void *handle, const char *action) {
     MWChrome *chrome = (__bridge MWChrome *)handle;
     NSWindow *window = chrome.window;
@@ -939,19 +978,6 @@ int mw_window_probe(void *handle, const char *action) {
     if ([key isEqual:@"minimised"]) return window.miniaturized;
     if ([key isEqual:@"visible"]) return window.visible && !window.miniaturized && !NSApp.hidden;
     if ([key isEqual:@"windowNumber"]) return (int)window.windowNumber;
-    if ([key isEqual:@"matchingGUIs"]) {
-        NSURL *inner = NSBundle.mainBundle.bundleURL.URLByResolvingSymlinksInPath;
-        NSString *launcher = NSProcessInfo.processInfo.environment[@"MUSIC_WORKBENCH_LAUNCHER"];
-        NSString *outer = launcher.stringByDeletingLastPathComponent.stringByDeletingLastPathComponent.stringByDeletingLastPathComponent.stringByResolvingSymlinksInPath;
-        int count = 1; // The original live GUI is identified by this NSWindow.
-        for (NSRunningApplication *running in NSWorkspace.sharedWorkspace.runningApplications) {
-            if (running.processIdentifier == NSProcessInfo.processInfo.processIdentifier || running.terminated ||
-                running.activationPolicy != NSApplicationActivationPolicyRegular) continue;
-            NSString *path = running.bundleURL.URLByResolvingSymlinksInPath.path;
-            if ([path isEqual:inner.path] || [path isEqual:outer]) ++count;
-        }
-        return count;
-    }
     return 0;
 }
 

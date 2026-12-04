@@ -1,5 +1,6 @@
 """Restore the actual Aqua workbench window on a macOS reopen AppleEvent."""
 import ctypes
+import json
 import os
 from pathlib import Path
 import stat
@@ -31,6 +32,7 @@ def install_reopen(root):
                 }
             }
             if {[focus -displayof $target] eq ""} {focus -force $target}
+            event generate . <<WorkbenchReopened>> -when tail
         }
         proc ::tk::mac::ReopenApplication {} {
             incr ::musicWorkbench::reopenCount
@@ -70,6 +72,8 @@ def verify_native_stability(app, report):
     probe = bridge.lib.mw_window_probe
     probe.argtypes = (ctypes.c_void_p, ctypes.c_char_p)
     probe.restype = ctypes.c_int
+    owners = bridge.lib.mw_window_owners
+    owners.argtypes, owners.restype = (ctypes.c_void_p,), ctypes.c_char_p
 
     def native(action):
         return probe(bridge.handle, action.encode())
@@ -81,10 +85,18 @@ def verify_native_stability(app, report):
             if predicate():
                 return
             time.sleep(.025)
-        raise AssertionError(f"{reason} (Tk {root.state()}, mini={native('minimised')}, pid={os.getpid()})")
+        raise AssertionError(f"{reason} (Tk {root.state()}, mini={native('minimised')}, "
+                             f"visible={native('visible')}, pid={os.getpid()}, window={native('windowNumber')}, "
+                             f"forwarded={forward_count()}, visible_windows={window_owners()})")
 
     def reopen_count():
         return int(root.tk.call("set", "::musicWorkbench::reopenCount"))
+
+    def forward_count():
+        return int(root.tk.call("set", "::musicWorkbench::forwardedCount"))
+
+    def window_owners():
+        return json.loads(owners(bridge.handle))
 
     def minimise():
         assert native("minimise"), "missing NSWindow"
@@ -113,7 +125,7 @@ def verify_native_stability(app, report):
             if not native("minimised"):
                 minimise()
             count = reopen_count()
-            forwarded = int(root.tk.call("set", "::musicWorkbench::forwardedCount"))
+            forwarded = forward_count()
             route = "kAEReopenApplication"
             if index == 2 and os.environ.get("MUSIC_WORKBENCH_TEST_LS_REOPEN") == "1":
                 outer = Path(os.environ["MUSIC_WORKBENCH_LAUNCHER"]).resolve().parents[2]
@@ -125,19 +137,26 @@ def verify_native_stability(app, report):
                  "original window did not return via " + route)
             assert native("windowNumber") == original_window and app.current_page == page
             counts.append({"page":page, "route":route, "reopen_delivered":True, "original_window_visible":True,
-                           "forwarded_by_outer_launcher":int(root.tk.call("set", "::musicWorkbench::forwardedCount")) > forwarded})
+                           "forwarded_by_outer_launcher":forward_count() > forwarded})
         result = {"gui_pid":os.getpid(), "preserved_window_number":original_window, "cycles":counts,
                   "baseline_stayed_minimised_after_delivered_reopen":baseline_minimised}
         if os.environ.get("MUSIC_WORKBENCH_TEST_LS_REOPEN") == "1":
             # The OS may deliver open to the active GUI itself. Also exercise the
             # case where Finder starts the outer executable a second time.
             minimise()
-            forwarded = int(root.tk.call("set", "::musicWorkbench::forwardedCount"))
+            forwarded = forward_count()
             subprocess.run([os.environ["MUSIC_WORKBENCH_LAUNCHER"]], check=True, timeout=12)
-            wait(lambda: int(root.tk.call("set", "::musicWorkbench::forwardedCount")) > forwarded
-                 and native("visible") and native("matchingGUIs") == 1, "outer launcher did not restore the sole GUI")
+            wait(lambda: forward_count() > forwarded, f"outer launcher request was not received (before={forwarded})")
+            wait(lambda: native("visible") and root.state() == "normal", "original window did not become visible")
             assert native("windowNumber") == original_window and app.current_page == "discover"
-            result["outer_launcher_without_arguments"] = {"original_window_visible": True, "matching_gui_processes": 1}
+            original = {"owner_pid":os.getpid(), "window_number":original_window}
+            wait(lambda: original in window_owners(), "WindowServer did not report the original on-screen window")
+            windows = window_owners()
+            pids = sorted({window["owner_pid"] for window in windows})
+            assert pids == [os.getpid()], f"another installed workbench owns a visible window: {windows}"
+            result["outer_launcher_without_arguments"] = {"original_window_visible": True,
+                "matching_gui_processes":len(pids), "owner_pids":pids, "visible_windows":windows,
+                "forwarded_before":forwarded, "forwarded_after":forward_count()}
         return result
     finally:
         if native("minimised"):

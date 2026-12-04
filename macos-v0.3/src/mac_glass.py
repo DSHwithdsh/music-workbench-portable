@@ -34,6 +34,7 @@ def _load_library():
         "appearance": (integer, (handle, string)),
         "press": (integer, (handle, string)),
         "snapshot": (string, (handle,)),
+        "present": (None, (handle, integer)),
         "capture": (integer, (handle, string)),
         "detach": (None, (handle,)),
     }
@@ -116,6 +117,7 @@ class MacGlass:
             self.forms = NativeForms.attach(self)
             self.pages = {"discover": self.discover, "library": self.library, "tags": self.tags, "forms": self.forms}
             self.event_timer = self.root.after(15, self._drain_events)
+            self.root.bind("<<WorkbenchReopened>>", self._present, add="+")
             self.root.bind("<Command-f>", self._focus_search, add="+")
             for i, page in enumerate(self.app.pages, 1):
                 self.root.bind(f"<Command-Key-{i}>", lambda _, key=page: self._page_shortcut(key), add="+")
@@ -218,6 +220,12 @@ class MacGlass:
             from mac_theme import apply_appearance
             self.appearance = appearance
             apply_appearance(app, *appearance)
+
+    def _present(self, _event):
+        if self.handle and not self.app.closing:
+            grabbed = self.root.grab_current()
+            modal = grabbed is not None and grabbed.winfo_toplevel() is not self.root
+            self.lib.mw_glass_present(self.handle, int(modal))
 
     def _focus_search(self, _):
         if not self.root.grab_current() and self.press("searchFocus"):
