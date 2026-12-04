@@ -8,12 +8,15 @@
 @property (strong) NSColor *ink;
 @property (strong) NSProgressIndicator *progress;
 @property BOOL hasSymbol;
+- (CGFloat)naturalTextWidth;
+- (CGFloat)drawingWidthInBounds:(NSRect)bounds;
 @end
 
 @implementation MWTaskCell
 - (instancetype)initWithFrame:(NSRect)frame {
     if (!(self = [super initWithFrame:frame])) return nil;
     NSTextField *field = MWLabel(@"", 13, NSFontWeightRegular, NSColor.labelColor);
+    field.usesSingleLineMode = YES;
     NSImageView *icon = [NSImageView new];
     [icon setAccessibilityElement:NO];
     [self addSubview:field];
@@ -22,15 +25,36 @@
     self.imageView = icon;
     return self;
 }
+- (CGFloat)naturalTextWidth {
+    // Measure untruncated glyphs, including CJK fallback, with the displayed font.
+    NSAttributedString *text = [[NSAttributedString alloc] initWithString:self.textField.stringValue
+        attributes:@{NSFontAttributeName:self.textField.font}];
+    return ceil(text.size.width);
+}
+- (CGFloat)drawingWidthInBounds:(NSRect)bounds {
+    NSCell *renderer = self.textField.cell;
+    return NSWidth([renderer drawingRectForBounds:bounds]);
+}
 - (void)layout {
     [super layout];
     CGFloat h = NSHeight(self.bounds), w = NSWidth(self.bounds), inset = 5, iconSize = 15, gap = 3;
     CGFloat iconX = inset, left = self.hasSymbol ? inset + iconSize + gap : inset;
     CGFloat textWidth = MAX(0, w - left - inset);
     if (self.hasSymbol && self.textField.alignment == NSTextAlignmentCenter) {
-        textWidth = MIN(textWidth, ceil(self.textField.intrinsicContentSize.width));
+        // A centered, truncating NSTextField can elide the label even at its
+        // intrinsic width. Include the renderer's insets and rounding room.
+        NSRect probe = NSMakeRect(0, 0, 512, h);
+        CGFloat insets = MAX(0, NSWidth(probe) - [self drawingWidthInBounds:probe]);
+        CGFloat natural = [self naturalTextWidth];
+        textWidth = MIN(textWidth, natural + MIN(24, MAX(16, insets + 8)));
+        NSRect fieldBounds = NSMakeRect(0, 0, textWidth, h);
+        NSLineBreakMode mode = [self drawingWidthInBounds:fieldBounds] >= natural + 1 ?
+            NSLineBreakByClipping : NSLineBreakByTruncatingTail;
+        if (self.textField.lineBreakMode != mode) self.textField.lineBreakMode = mode;
         iconX = MAX(inset, floor((w - iconSize - gap - textWidth) / 2));
         left = iconX + iconSize + gap;
+    } else if (self.textField.lineBreakMode != NSLineBreakByTruncatingTail) {
+        self.textField.lineBreakMode = NSLineBreakByTruncatingTail;
     }
     self.imageView.frame = NSMakeRect(iconX, floor((h - iconSize) / 2), iconSize, iconSize);
     CGFloat th = MIN(h, ceil(self.textField.fittingSize.height));
@@ -418,6 +442,7 @@ static NSDictionary *MWTableJSON(const char *json) {
                 MWTaskCell *cell = NSIsEmptyRect(frame) ? nil : (MWTaskCell *)[self.table viewAtColumn:j row:i makeIfNecessary:YES];
                 [cell layoutSubtreeIfNeeded];
                 NSRect textFrame = cell ? [cell.textField convertRect:cell.textField.bounds toView:self.table] : NSZeroRect;
+                CGFloat natural = [cell naturalTextWidth], drawable = [cell drawingWidthInBounds:cell.textField.bounds];
                 NSRect iconFrame = cell.hasSymbol ? [cell.imageView convertRect:cell.imageView.bounds toView:self.table] : NSZeroRect;
                 NSArray *ink = MWRGB(cell.textField.textColor ?: NSColor.labelColor);
                 NSArray *rect = MWRect([self rootRect:frame from:self.table]);
@@ -425,6 +450,8 @@ static NSDictionary *MWTableJSON(const char *json) {
                 [cells addObject:@{@"id":cols[j][@"id"], @"text":cell.textField.stringValue ?: @"",
                                    @"frame":rect, @"text_frame":MWRect([self rootRect:NSIntersectionRect(textFrame, frame) from:self.table]),
                                    @"icon_frame":MWRect([self rootRect:NSIntersectionRect(iconFrame, frame) from:self.table]),
+                                   @"natural_text_width":@(natural), @"text_drawing_width":@(drawable),
+                                   @"text_fits":@(cell && drawable >= natural + 1),
                                    @"foreground":ink, @"visible":@(cell != nil), @"symbol_visible":@(cell.hasSymbol && cell.imageView.image != nil),
                                    @"progress":cell.progress && !cell.progress.hidden ? @(cell.progress.doubleValue) : NSNull.null}];
                 if ([cols[j][@"id"] isEqualToString:@"status"]) foreground = ink;

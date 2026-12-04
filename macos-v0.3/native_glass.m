@@ -766,6 +766,7 @@ static NSArray *MWRGB(NSColor *color) {
 static NSDictionary *MWBadgeInfo(MWServiceBadge *badge) {
     NSView *root = badge.window.contentView;
     NSRect frame = [badge convertRect:badge.bounds toView:root];
+    NSRect contentOnScreen = [badge.window convertRectToScreen:[root convertRect:root.bounds toView:nil]];
     CGFloat y = root.isFlipped ? NSMinY(frame) - NSMinY(root.bounds) : NSMaxY(root.bounds) - NSMaxY(frame);
     return @{@"state":badge.state, @"symbol":badge.symbol, @"text":badge.label.stringValue,
              @"label_width":@(NSWidth(badge.label.bounds)),
@@ -776,6 +777,7 @@ static NSDictionary *MWBadgeInfo(MWServiceBadge *badge) {
              @"accessibility_value":badge.accessibilityValue ?: @"",
              @"content_frame":MWRect(NSMakeRect(NSMinX(frame) - NSMinX(root.bounds), y,
                                                 NSWidth(frame), NSHeight(frame))),
+             @"window_frame_screen":MWRect(badge.window.frame), @"content_frame_screen":MWRect(contentOnScreen),
              @"content_size":@[@(NSWidth(root.bounds)), @(NSHeight(root.bounds))]};
 }
 

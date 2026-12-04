@@ -1,6 +1,7 @@
 """Exercise the installed window, its AppKit actions and its real catalogue renderer."""
 from collections import Counter
 from contextlib import ExitStack
+from dataclasses import dataclass
 import hashlib
 import json
 import os
@@ -53,18 +54,38 @@ def check_controls(controls, keys, container):
         assert x + w <= width + 1 and y + h <= height + 1, (key, control, container)
 
 
-def service_badge_evidence(picture, badge, method):
-    # AppKit reports a top-left rect in content points. A WindowServer capture
-    # also includes the title bar above the content. PNGs can be Retina-scaled.
-    x, y, width, height = badge["content_frame"]
-    cw, ch = badge["content_size"]
+@dataclass(frozen=True)
+class ScreenTransform:
+    left: float
+    top: float
+    sx: float
+    sy: float
+
+    def rect(self, left, top, right, bottom):
+        return [round(self.left + left*self.sx), round(self.top + top*self.sy),
+                round(self.left + right*self.sx), round(self.top + bottom*self.sy)]
+
+
+def screen_transform(picture, badge, method, units):
+    """Map top-left Tk units or AppKit content points onto the actual, shadowless PNG."""
     w, h = picture.width(), picture.height()
-    scale = w / cw
-    offset = h - ch * scale if method == "windowserver" else 0
-    left, right = round((x + 3) * scale), round((x + width - 3) * scale)
-    top, bottom = round((y + 3) * scale + offset), round((y + height - 3) * scale + offset)
+    if method == "windowserver":
+        x, y, width, height = badge["window_frame_screen"]
+        cx, cy, cw, ch = badge["content_frame_screen"]
+        # NSScreen has a bottom-left origin; screencapture -l includes the
+        # frame/title bar. Use independent axes (Brew Tk can scale its root).
+        fx, fy = w / width, h / height
+        return ScreenTransform((cx-x)*fx, (y+height-cy-ch)*fy, cw*fx/units[0], ch*fy/units[1])
+    return ScreenTransform(0, 0, w/units[0], h/units[1])
+
+
+def service_badge_evidence(picture, badge, method):
+    x, y, width, height = badge["content_frame"]
+    w, h = picture.width(), picture.height()
+    position = screen_transform(picture, badge, method, badge["content_size"])
+    left, top, right, bottom = position.rect(x + 3, y + 3, x + width - 3, y + height - 3)
     assert 0 <= left < right <= w and 0 <= top < bottom <= h, (badge, w, h)
-    step = max(1, round(scale))
+    step = max(1, round(position.sx))
     pixels = [picture.get(ix, iy) for iy in range(top, bottom, step) for ix in range(left, right, step)]
     green = [p for p in pixels if p[1] > p[0] + 8 and p[1] > p[2] + 4]
     def matches(target):
@@ -100,14 +121,35 @@ def row_colors(picture, rect):
     return {"foreground": foreground, "background": background, "contrast": round(ratio, 2), "crop_pixels": rect}
 
 
+def status_ink_evidence(picture, cell, colors, point_scale):
+    """Reject an ellipsis or a shortened status even when its dots have strong contrast."""
+    left, top, right, bottom = colors["crop_pixels"]
+    background, foreground = colors["background"], colors["foreground"]
+    threshold = max(16, .30 * max(abs(a-b) for a, b in zip(foreground, background)))
+    ink = [(x, y) for x in range(left, right) for y in range(top, bottom)
+           if max(abs(a-b) for a, b in zip(picture.get(x, y), background)) >= threshold]
+    assert ink, (cell["text"], "empty status")
+    width = (max(x for x,y in ink) - min(x for x,y in ink) + 1) / point_scale
+    height = (max(y for x,y in ink) - min(y for x,y in ink) + 1) / point_scale
+    natural = cell["natural_text_width"]
+    drawing = cell["text_drawing_width"]
+    metrics = {"text": cell["text"], "natural_width_pt": natural, "drawing_width_pt": drawing,
+               "ink_width_pt": round(width, 2), "ink_height_pt": round(height, 2)}
+    assert cell["text_fits"] and drawing >= natural + 1, metrics
+    # The two Chinese fixture strings fill their advance widths except for
+    # side bearings. The literal ellipsis on both 26 and 27 occupied only 10×2 pt.
+    assert width >= natural - max(4, natural * .07) and height >= 7, metrics
+    return metrics
+
+
 def product_row_evidence(root, picture, badge, method, table):
     snapshot, ids = table
     assert snapshot["visible"] and snapshot["view"] == "results", snapshot
     positions = {col["id"]: i for i, col in enumerate(snapshot["columns"])}
     native_rows = {item["id"]: item for item in snapshot["rows"]}
-    content_width, content_height = badge["content_size"]
-    scale = picture.width() / content_width
-    offset = picture.height() - content_height * scale if method == "windowserver" else 0
+    units = [root.winfo_width(), root.winfo_height()]
+    position = screen_transform(picture, badge, method, units)
+    native_position = screen_transform(picture, badge, method, badge["content_size"])
     evidence = []
     for iid in ids:
         row = native_rows[iid]
@@ -118,9 +160,18 @@ def product_row_evidence(root, picture, badge, method, table):
             assert cell["visible"] and w > 8 and h > 8, (row, col)
             # Exclude the status icon, separators and selection outline. We
             # specifically want the NSCell's text contrast against its row.
-            rect = [round((x + 1) * scale), round((y + 1) * scale + offset),
-                    round((x + w - 1) * scale), round((y + h - 1) * scale + offset)]
-            cells[col] = row_colors(picture, rect)
+            rect = position.rect(x + 1, y + 1, x + w - 1, y + h - 1)
+            try:
+                cells[col] = row_colors(picture, rect)
+                if col == "status":
+                    cells[col]["full_status"] = status_ink_evidence(picture, cell, cells[col], native_position.sx)
+            except AssertionError as exc:
+                raise AssertionError({"row": iid, "column": col, "text": cell["text"],
+                    "selected": iid in snapshot["selected"], "cell": cell, "crop_pixels": rect,
+                    "tk_units": units, "appkit_units": badge["content_size"], "transform": vars(position),
+                    "window_frame_screen": badge.get("window_frame_screen"),
+                    "content_frame_screen": badge.get("content_frame_screen"),
+                    "pixels": [picture.width(), picture.height()], "error": str(exc)}) from exc
         evidence.append({"title": row["values"][positions["file"]], "status": row["values"][positions["status"]],
                          "selected": iid in snapshot["selected"], "cells": cells})
     assert [r["selected"] for r in evidence] == [True, False], evidence
@@ -133,13 +184,10 @@ def button_ink_evidence(root, picture, badge, method, button):
     x = button.winfo_rootx() - root.winfo_rootx()
     y = button.winfo_rooty() - root.winfo_rooty()
     w, h = button.winfo_width(), button.winfo_height()
-    cw, ch = badge["content_size"]
-    scale = picture.width() / cw
-    offset = picture.height() - ch * scale if method == "windowserver" else 0
+    position = screen_transform(picture, badge, method, [root.winfo_width(), root.winfo_height()])
     # Use the center of the ordinary Aqua push button, excluding its outline,
     # shadow and the application background outside the actual rounded bezel.
-    rect = [round((x + 8) * scale), round((y + .38 * h) * scale + offset),
-            round((x + w - 8) * scale), round((y + .66 * h) * scale + offset)]
+    rect = position.rect(x+8, y+.38*h, x+w-8, y+.66*h)
     assert not button.instate(["disabled"]), button
     assert not str(button.cget("style")).endswith("Accent.TButton") and str(button.cget("default")) != "active"
     return dict(row_colors(picture, rect), label=str(button.cget("text")))
@@ -150,14 +198,11 @@ def exterior_evidence(root, picture, badge, method, widget):
     rx, ry = root.winfo_rootx(), root.winfo_rooty()
     x, y = widget.winfo_rootx() - rx, widget.winfo_rooty() - ry
     w, h = widget.winfo_width(), widget.winfo_height()
-    cw, ch = badge["content_size"]
-    sx = picture.width() / root.winfo_width()
-    sy = (picture.width() / cw) * ch / root.winfo_height()
-    offset = picture.height() - sy * root.winfo_height() if method == "windowserver" else 0
-    rect = [round(x * sx), round(y * sy + offset), round((x+w) * sx), round((y+h) * sy + offset)]
+    position = screen_transform(picture, badge, method, [root.winfo_width(), root.winfo_height()])
+    rect = position.rect(x, y, x+w, y+h)
 
     def pixel(a, b):
-        return picture.get(int(a * sx), int(b * sy + offset))
+        return picture.get(int(position.left + a*position.sx), int(position.top + b*position.sy))
 
     parents = []
     parent = widget.master
@@ -191,7 +236,7 @@ def exterior_evidence(root, picture, badge, method, widget):
               "rect_pixels": rect, "exterior": checks}
     if enabled and getattr(widget, "_mw_symbol", None):
         from mac_button_alignment import glyph_alignment
-        result["alignment"] = glyph_alignment(picture, rect, scale=sx, label=label,
+        result["alignment"] = glyph_alignment(picture, rect, scale=position.sx, label=label,
                                               symbol=widget._mw_symbol, primary=style.endswith("Accent.TButton"))
     return result
 
@@ -214,6 +259,9 @@ def raster_evidence(root, path, badge, method, table=None, button=None, audit=()
     result = {"file": path.name, "pixels": [w, h], "colors_sampled": colors, "content_luma": round(brightness, 1),
               "sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
               "service_badge": service_badge_evidence(picture, badge, method)}
+    result["capture_geometry"] = {"tk_units": [root.winfo_width(), root.winfo_height()],
+                                  "appkit_units": badge["content_size"], "window_frame_screen": badge["window_frame_screen"],
+                                  "content_frame_screen": badge["content_frame_screen"]}
     if table:
         result["product_rows"] = product_row_evidence(root, picture, badge, method, table)
     if button is not None:
@@ -230,13 +278,18 @@ def capture(root, bridge, path, table=None, button=None, audit=()):
     # Use the WindowServer compositor when that cache cannot draw the hosted Tk view.
     for method in ("appkit", "windowserver"):
         try:
+            root.update_idletasks()
             if method == "appkit":
                 assert bridge.capture_png(path), "AppKit bitmap capture failed"
             else:
                 subprocess.run(["/usr/sbin/screencapture", "-x", "-o", "-t", "png",
                                 "-l", str(state["window_number"]), str(path)], check=True,
                                capture_output=True, timeout=10)
-            return dict(raster_evidence(root, path, state["service_badge"], method, table, button, audit), method=method,
+            # The cache/display pass can finish an Auto Layout cycle. Inspect
+            # the same post-display native frames that the PNG actually drew.
+            state = bridge.snapshot()
+            native_rows = (state["table"], table) if table else None
+            return dict(raster_evidence(root, path, state["service_badge"], method, native_rows, button, audit), method=method,
                         appearance="dark" if state["dark"] else "light",
                         page=state["selected"], window_points=[root.winfo_width(), root.winfo_height()])
         except (AssertionError, OSError, tk.TclError, subprocess.SubprocessError) as exc:
@@ -518,22 +571,22 @@ def capture_task_rows(app, report):
         settled = tk.BooleanVar(root)
         root.after(500, lambda: settled.set(True))
         root.wait_variable(settled)
-        native = bridge.snapshot()["table"]
-        pictures[mode] = capture(root, bridge, report.with_name(f"{report.stem}-queue-{mode}.png"), (native, rows))
+        pictures[mode] = capture(root, bridge, report.with_name(f"{report.stem}-queue-{mode}.png"), rows)
         from mac_button_alignment import glyph_alignment
         picture = tk.PhotoImage(master=root, file=str(report.parent / pictures[mode]["file"]))
         queue = bridge.snapshot()["queue"]
         badge = bridge.snapshot()["service_badge"]
-        scale = picture.width() / badge["content_size"][0]
-        offset = picture.height() - badge["content_size"][1]*scale if pictures[mode]["method"] == "windowserver" else 0
+        method = pictures[mode]["method"]
+        native = screen_transform(picture, badge, method, badge["content_size"])
+        logical = screen_transform(picture, badge, method, [root.winfo_width(), root.winfo_height()])
         checks = []
         for key in ("queueStart", "queueReports"):
             control = queue["buttons"][key]
             gx, gy = queue["groups"]["toolbar"]["frame"][:2]
             bx, by, bw, bh = control["frame"]
-            px = [round((gx + bx) * scale), round((gy + by) * scale + offset),
-                  round((gx + bx + bw) * scale), round((gy + by + bh) * scale + offset)]
-            checks.append(glyph_alignment(picture, px, scale=scale, label=control["title"], symbol=control["symbol"],
+            host = ScreenTransform(logical.left + gx*logical.sx, logical.top + gy*logical.sy, native.sx, native.sy)
+            px = host.rect(bx, by, bx+bw, by+bh)
+            checks.append(glyph_alignment(picture, px, scale=native.sx, label=control["title"], symbol=control["symbol"],
                                           primary=key == "queueStart", button_class="NSButton"))
         pictures[mode]["native_button_alignment"] = checks
     def plain_background(image):
