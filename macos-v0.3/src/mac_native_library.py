@@ -1,0 +1,236 @@
+"""Present the existing local-library controller using AppKit."""
+import ctypes
+import json
+from pathlib import Path
+
+
+class NativeLibrary:
+    @classmethod
+    def attach(cls, bridge):
+        ptr, string = ctypes.c_void_p, ctypes.c_char_p
+        signatures = {
+            "attach": (ptr, (ptr,)), "layout": (None, (ptr,) + (ctypes.c_double,) * 6),
+            "state": (None, (ptr, string)), "image": (None, (ptr, string, string, ctypes.c_size_t)),
+            "snapshot": (string, (ptr,)), "press": (ctypes.c_int, (ptr, string, string)), "detach": (None, (ptr,)),
+        }
+        for name, (result, args) in signatures.items():
+            method = getattr(bridge.lib, "mw_library_" + name, None)
+            if method is None:
+                return None
+            method.restype, method.argtypes = result, args
+        handle = bridge.lib.mw_library_attach(bridge.handle)
+        return cls(bridge, handle) if handle else None
+
+    def __init__(self, bridge, handle):
+        self.app, self.root, self.lib, self.handle = bridge.app, bridge.root, bridge.lib, handle
+        self.browser = b = self.app.library
+        self.frame = self.display = self.revision = None
+        self.by_cover = {}
+        b.native = self
+        b.cover_cache.clear()
+        for child in b.winfo_children():
+            child.pack_forget()
+        b.bind("<Configure>", self.layout, add="+")
+        b.bind("<Map>", self.layout, add="+")
+        b.bind("<Unmap>", self.layout, add="+")
+
+    def layout(self, _event=None):
+        if not self.handle:
+            return
+        b = self.browser
+        visible = self.app.current_page == "library" and b.winfo_ismapped()
+        frame = (b.winfo_rootx() - self.root.winfo_rootx(), b.winfo_rooty() - self.root.winfo_rooty(),
+                 b.winfo_width(), b.winfo_height(), self.root.winfo_width(), self.root.winfo_height()) if visible else (0,) * 6
+        if frame != self.frame:
+            self.frame = frame
+            self.lib.mw_library_layout(self.handle, *frame)
+        if visible:
+            self.sync()
+
+    def sync(self):
+        if not self.handle or self.app.current_page != "library" or not self.browser.winfo_ismapped():
+            return
+        b = self.browser
+        display = (b.note.get(), b.now_text.get(), str(b.play_button.cget("text")),
+                   not b.play_button.instate(["disabled"]), not b.stop_button.instate(["disabled"]))
+        if self.revision == b.revision and self.display == display:
+            return
+        state = dict(zip(("note", "now", "playTitle", "canPause", "canStop"), display))
+        if self.revision != b.revision:
+            self.by_cover = {str(tracks[0]["path"]): key for key, tracks in b.albums}
+            albums = [{"id": str(tracks[0]["path"]), "title": title, "artist": artist or "未知艺人",
+                       "detail": f'{len(tracks)} 首 · {tracks[0]["quality"]}'}
+                      for (artist, title), tracks in b.albums]
+            rows = []
+            if b.view.get() == "曲目列表":
+                for track in b.visible:
+                    seconds = int(track["duration"])
+                    rows.append({**{key: track[key] for key in ("title", "artist", "album", "quality")},
+                                 "id": str(track["path"]), "duration": f"{seconds // 60}:{seconds % 60:02}"})
+            state.update(grid=b.view.get() == "专辑网格", detail=b.album is not None, query=b.query.get(),
+                         generation=b.generation, artists=list(b.filters[0]["values"]), artist=b.artist.get(),
+                         formats=list(b.filters[1]["values"]), fmt=b.fmt.get(), albums=albums, tracks=rows)
+            self.revision = b.revision
+        self.display = display
+        self.lib.mw_library_state(self.handle, json.dumps(state, ensure_ascii=False).encode())
+
+    def set_cover(self, path, data):
+        if self.handle:
+            self.browser.cover_cache.pop(path, None)
+            self.lib.mw_library_image(self.handle, str(path).encode(), data, len(data))
+
+    def receive(self, event):
+        if not self.handle or self.app.closing or self.app.current_page != "library":
+            return
+        b, app = self.browser, self.app
+        action, value = event["action"], event.get("value", "")
+        if action == "cover":
+            if value in self.by_cover:
+                b.request_cover(value, 256)
+            return
+        if action in ("query", "artist", "fmt"):
+            variable = getattr(b, action)
+            if variable.get() != value:
+                variable.set(value)
+            return
+        if action in ("albums", "tracks", "back"):
+            b.view.set("曲目列表" if action == "tracks" else "专辑网格")
+            b.render()
+            return
+        row = event.get("id")
+        if b.view.get() == "专辑网格":
+            if row in self.by_cover:
+                b.selected_album = self.by_cover[row]
+            if action == "openAlbum" and row in self.by_cover:
+                b.album = self.by_cover[row]
+                b.view.set("曲目列表")
+                b.render()
+                return
+        elif "selected" in event:
+            indices = {str(t["path"]): str(i) for i, t in enumerate(b.visible)}
+            selected = [indices[p] for p in event["selected"] if p in indices]
+            b.tree.selection_set(selected)
+            b.tree.focus(indices.get(row, selected[0] if selected else ""))
+        if action in ("selection", "openAlbum"):
+            return
+        commands = {
+            "refresh": b.refresh, "reveal": b.reveal_selected, "preview": b.preview_selected,
+            "pause": b.toggle, "stop": b.stop, "delete": b.delete_selected,
+            "tags": lambda: app.edit_local_files(b.selected_paths()),
+            "convert": lambda: app.convert_local_files(b.selected_paths()),
+            "copyPath": lambda: app.copy_lines(b.selected_paths()),
+            "copyFolder": lambda: app.copy_folders(b.selected_paths()),
+            "copyName": lambda: app.copy_lines(f"{t['title']} - {t['artist']}" for t in b.selected_tracks()),
+        }
+        if action in commands:
+            commands[action]()
+            self.sync()
+
+    def snapshot(self):
+        return json.loads(self.lib.mw_library_snapshot(self.handle)) if self.handle else {}
+
+    def press(self, key, value=""):
+        return bool(self.handle and self.lib.mw_library_press(self.handle, key.encode(), value.encode()))
+
+    def close(self):
+        self.browser.native = None
+        if self.handle:
+            self.lib.mw_library_detach(self.handle)
+            self.handle = None
+
+
+def verify_native_library(app, report):
+    """Scan tagged WAV fixtures, then drive the real AppKit page and its menus."""
+    from contextlib import ExitStack
+    import hashlib
+    import shutil
+    import sys
+    import tempfile
+    import tkinter as tk
+    from unittest.mock import patch
+    import wave
+    from mutagen.id3 import APIC, TALB, TIT2, TPE1
+    from mutagen.wave import WAVE
+    from mac_ui_acceptance import wait_for
+
+    b, root, native = app.library, app.root, app.library.native
+    assert native and app.native_glass.press("library")
+    wait_for(root, lambda: native.snapshot().get("visible"), "Native local library did not open")
+    original = app.vars["output"].get()
+    shots = {}
+    def capture(key):
+        path = Path(report).with_name(f"{Path(report).stem}-library-native-{key}.png")
+        root.update_idletasks()
+        assert app.native_glass.capture_png(path)
+        pic = tk.PhotoImage(master=root, file=str(path))
+        assert pic.width() >= 400 and pic.height() >= 300
+        shots[key] = {"file": path.name, "sha256": hashlib.sha256(path.read_bytes()).hexdigest()}
+    try:
+        with tempfile.TemporaryDirectory() as tmp, ExitStack() as fixtures:
+            directory = Path(tmp)
+            songs = (("潮声", "海边", "林", "#124488"), ("归途", "山间", "周", "#b27529"))
+            image = tk.PhotoImage(master=root, width=56, height=56)
+            for title, album, artist, color in songs:
+                folder = directory / album
+                folder.mkdir()
+                song = folder / (title + ".wav")
+                with wave.open(str(song), "wb") as f:
+                    f.setparams((1, 2, 8000, 0, "NONE", "not compressed"))
+                    f.writeframes(bytes(1600))
+                image.put(color, to=(0, 0, 56, 56))
+                image.put("#eeeeee", to=(7, 20, 48, 36))
+                png = directory / (album + ".png")
+                image.write(str(png), format="png")
+                audio = WAVE(song)
+                audio.add_tags()
+                for frame in (TIT2(text=[title]), TALB(text=[album]), TPE1(text=[artist]),
+                              APIC(mime="image/png", type=3, data=png.read_bytes())):
+                    audio.tags.add(frame)
+                audio.save()
+            if not Path(app.settings.ffmpeg).is_file() and not shutil.which(str(app.settings.ffmpeg)):
+                # The standalone source-only UI preview does not restore codec tools.
+                assert not getattr(sys, "frozen", False)
+                fixtures.enter_context(patch("music_library_ui.resize_image", side_effect=lambda data, *a, **kw: data))
+            app.vars["output"].set(str(directory))
+            assert native.press("refresh")
+            wait_for(root, lambda: set(native.snapshot()["albums"]) == {"海边", "山间"}, "Native album list did not scan both records")
+            wait_for(root, lambda: len(native.snapshot()["covers"]) == 2, "Embedded album art did not reach reusable AppKit items")
+            grid = native.snapshot()
+            assert [grid[k] for k in ("gridClass", "tableClass", "searchClass")] == ["NSCollectionView", "NSTableView", "NSSearchField"]
+            assert "在「标签与歌词」中批量编辑整专" in grid["menu"]
+            capture("albums")
+            assert native.press("query", "潮声")
+            wait_for(root, lambda: native.snapshot()["albums"] == ["海边"], "Native search did not filter albums")
+            assert native.press("query", "")
+            assert native.press("artist", "林")
+            wait_for(root, lambda: native.snapshot()["albums"] == ["海边"] and b.artist.get() == "林", "Artist filter failed")
+            assert native.press("fmt", "WAV")
+            wait_for(root, lambda: b.fmt.get() == "WAV", "Format filter failed")
+            assert native.press("openAlbum", "0")
+            wait_for(root, lambda: not native.snapshot()["grid"] and native.snapshot()["tracks"] == ["潮声"], "Album action did not open its track list")
+            table = native.snapshot()
+            assert "删除本地文件…" in table["menu"]
+            capture("tracks")
+            with patch.object(b, "play_track") as player, patch.object(app, "edit_local_files") as editor:
+                assert native.press("preview", "0")
+                wait_for(root, lambda: player.called, "Preview did not reach the existing playback controller")
+                assert Path(player.call_args.args[0]["path"]).name == "潮声.wav"
+                assert native.press("tags", "0")
+                wait_for(root, lambda: editor.called, "Track menu did not send selected paths to MusicTag")
+                assert [Path(p).name for p in editor.call_args.args[0]] == ["潮声.wav"]
+            assert native.press("back")
+            wait_for(root, lambda: native.snapshot()["grid"], "Back did not restore albums")
+            assert native.press("artist", "全部艺人")
+            assert native.press("tracks")
+            wait_for(root, lambda: set(native.snapshot()["tracks"]) == {"潮声", "归途"}, "All-track control did not restore both rows")
+            return {"classes": [grid["gridClass"], grid["tableClass"], grid["searchClass"]],
+                    "scanned_albums": len(grid["albums"]), "embedded_covers": len(grid["covers"]),
+                    "album_menu": grid["menu"], "track_menu": table["menu"], "screenshots": shots,
+                    "verified": ["scan", "query", "artist", "format", "album", "back", "all_tracks", "preview", "tag_editor"]}
+    finally:
+        app.vars["output"].set(original)
+        b.query.set("")
+        b.artist.set("全部艺人")
+        b.fmt.set("全部格式")
+        b.all_albums()
+        b.refresh()

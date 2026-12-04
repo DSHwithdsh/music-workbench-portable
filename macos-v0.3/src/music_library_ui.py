@@ -16,6 +16,8 @@ class LibraryBrowser(ttk.Frame):
     def __init__(self, parent, app):
         super().__init__(parent)
         self.app = app
+        self.native = None
+        self.revision = 0
         self.label_font = font.Font(root=self, family="PingFang SC", size=9)
         px = app.px
         self.events = queue.Queue()
@@ -147,6 +149,9 @@ class LibraryBrowser(ttk.Frame):
             self.back.pack(side="right")
         else:
             self.back.pack_forget()
+        self.revision += 1
+        if self.native:
+            self.native.sync()
 
     def all_albums(self):
         self.view.set("专辑网格")
@@ -224,7 +229,7 @@ class LibraryBrowser(ttk.Frame):
         return "break"
 
     def draw_grid(self):
-        if self.app.closing or self.view.get() != "专辑网格":
+        if self.native or self.app.closing or self.view.get() != "专辑网格":
             return
         c, px = self.canvas, self.app.px
         colors = self.app.ui_colors
@@ -242,11 +247,7 @@ class LibraryBrowser(ttk.Frame):
             c.create_rectangle(x, y, x + stride - px(5), y + height - px(3), outline="",
                                fill=colors["selection"] if (artist, title) == self.selected_album else colors["surface"], tags=tag)
             key = tracks[0]["path"]
-            if key not in self.cover_cache:
-                self.cover_cache[key] = None
-                self.cover_jobs.put((self.generation, key, edge, self.app.settings.ffmpeg))
-                if self.cover_thread is None or not self.cover_thread.is_alive():
-                    self.cover_thread = self.app.start_ui_worker(self.load_covers)
+            self.request_cover(key, edge)
             c.create_rectangle(x, y, x + edge, y + edge, fill=colors["art"], outline="", tags=tag)
             pic = self.cover_cache[key]
             if pic:
@@ -265,6 +266,13 @@ class LibraryBrowser(ttk.Frame):
                 while len(value) > 1 and font.measure(value) > stride - px(10):
                     value = value[:-2] + "…"
                 c.create_text(x, y + edge + px(3 + 20*n), anchor="nw", text=value, fill=color, font=font, tags=tag)
+
+    def request_cover(self, path, edge):
+        if path not in self.cover_cache and not self.app.closing:
+            self.cover_cache[path] = None
+            self.cover_jobs.put((self.generation, path, edge, self.app.settings.ffmpeg))
+            if self.cover_thread is None or not self.cover_thread.is_alive():
+                self.cover_thread = self.app.start_ui_worker(self.load_covers)
 
     def load_covers(self):
         while True:
@@ -335,8 +343,11 @@ class LibraryBrowser(ttk.Frame):
                 self.note.set(value)
             elif kind == "cover":
                 key, data = value
-                self.cover_cache[key] = tk.PhotoImage(master=self, data=data)
-                dirty = True
+                if self.native:
+                    self.native.set_cover(key, data)
+                else:
+                    self.cover_cache[key] = tk.PhotoImage(master=self, data=data)
+                    dirty = True
         if dirty:
             self.draw_grid()
         if self.now:
@@ -349,6 +360,8 @@ class LibraryBrowser(ttk.Frame):
                                                state="disabled" if mode == "loading" else "normal")
             except (OSError, ValueError) as exc:
                 self.stop(str(exc))
+        if self.native:
+            self.native.sync()
         self.timer = self.after(120, self.poll)
 
     def cancel_work(self):

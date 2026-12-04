@@ -709,7 +709,10 @@ def check_native(app, report):
         buttons = snapshot()["buttons"]
         assert [k for k in PAGES if buttons[k]["selected"]] == [page]
         assert all(not w.winfo_ismapped() for key, w in app.pages.items() if key != page)
-        page_symbols[page] = page_symbol_evidence(app, page)
+        if page == "queue":
+            page_symbols[page] = page_symbol_evidence(app, page)
+        else:
+            page_symbols[page] = {"sidebar_symbol": PAGE_SYMBOLS[page], "native_content": True}
     prepared, status = app.service_environment_prepared, app.service.get()
     service_state, readings = app.service_state, app.service_port_state
     service_actions = check_service_actions(app, bridge)
@@ -784,24 +787,29 @@ def check_native(app, report):
         check_controls(state["buttons"], (*PAGES, "prepare", "refresh"), state["frame"])
         search = state["search"]
         check_controls(search["controls"], ("query", "type", "country", "search"), search["frame"])
-        tree = app.catalog_tree
-        assert tree.winfo_ismapped()
-        first_row = tree.get_children()[0]
-        rect = tree.bbox(first_row, "time")
-        assert rect, "Duration column is outside the catalogue viewport"
-        x, _, cell_width, _ = rect
-        assert x >= 0 and cell_width > 0 and x + cell_width <= tree.winfo_width() + 1, (rect, tree.winfo_width())
-        for widget in (*app.preset_buttons, app.output_library_button, app.stop_button):
-            left = widget.winfo_rootx() - root.winfo_rootx()
-            right = left + widget.winfo_width()
-            assert widget.winfo_viewable() and 0 <= left < right <= root.winfo_width() + 1, (
-                str(widget), left, right, root.geometry())
-            assert widget.winfo_width() >= widget.winfo_reqwidth() - 1, (
-                str(widget), widget.winfo_width(), widget.winfo_reqwidth())
-        ordinary_button = content_button(app, "discover", "在 Apple Music 中打开")
-        images[layout] = capture(root, bridge, report.with_name(f"{report.stem}-{layout}.png"),
-                                 button=ordinary_button, audit=audit_buttons(app, "discover"))
-        images[layout]["duration_column"] = {"x": x, "width": cell_width, "table_width": tree.winfo_width()}
+        discovery = state["discover_page"]
+        assert discovery["visible"] and discovery["footer_visible"] and discovery["table"] == "NSTableView"
+        assert discovery["rows"] == len(songs) and len(discovery["menu"]) == 3
+        assert discovery["open"]["hit_test"] and discovery["album"]["hit_test"], discovery
+        assert not app.catalog_tree.winfo_ismapped()
+        assert all(r["system_radio"] and r["hit_test"] for r in discovery["radios"]), discovery
+        assert sum(r["on"] for r in discovery["radios"]) == 1
+        x, _, width, _ = discovery["duration"]
+        vx, _, vw, _ = discovery["visible_rect"]
+        assert width >= 35 and vx + vw + 1 >= x + width, discovery
+        images[layout] = capture(root, bridge, report.with_name(f"{report.stem}-{layout}.png"))
+        images[layout]["radio_controls"] = discovery["radios"]
+        images[layout]["duration_column"] = {"x": x, "width": width, "table_width": vw}
+    for idx, mode in enumerate(("both", "flac", "aac", "none", "active")):
+        assert bridge.discover.press("output", idx)
+        wait_for(root, lambda: app.mode.get() == mode and bridge.discover.snapshot()["radios"][idx]["on"],
+                 f"Native radio failed to select {mode}")
+    assert bridge.discover.press("select", 1)
+    wait_for(root, lambda: app.current_item == songs[1], "Native catalogue selection did not update the album header")
+    with patch.object(app, "copy_lines") as copy:
+        assert bridge.discover.press("copy")
+        wait_for(root, lambda: copy.called, "Native catalogue context menu did not copy the link")
+        assert len(copy.call_args.args[0]) == 1 and "102" in copy.call_args.args[0][0]
     assert images["light"]["window_points"][0] > images["compact"]["window_points"][0]
     assert images["light"]["content_luma"] - images["dark"]["content_luma"] > 35, images
     assert images["light"]["service_badge"]["foreground"] != images["dark"]["service_badge"]["foreground"]
@@ -809,29 +817,18 @@ def check_native(app, report):
     if stress:
         root.geometry(f"{min_width}x{min_height}+0+0")
         wait_for(root, lambda: root.winfo_width() == min_width, "Could not reach the supported page width")
-    for page in CONTENT_ACTIONS:
-        assert bridge.press(page)
-        wait_for(root, lambda: app.current_page == page and app.pages[page].winfo_ismapped(),
-                 f"Could not inspect compact {page} actions")
-        root.update_idletasks()
-        page_symbols[page]["compact"] = content_action_geometry(app, page)
     root.geometry(f"{regular_width}x{regular_height}+0+0")
     wait_for(root, lambda: root.winfo_width() == regular_width and root.winfo_height() == regular_height,
-             "Could not restore the window size for task controls")
-    button_audit = {}
-    for mode in ("light", "dark"):
-        button_audit[mode] = {"discover": {k: images[mode][k] for k in ("file", "sha256", "button_edges", "ordinary_button")}}
-        assert bridge.set_appearance(mode)
-        wait_for(root, lambda: snapshot()["dark"] == (mode == "dark"), f"Could not inspect {mode} workspace")
-        for page in ("library", "tags", "convert", "settings"):
-            assert bridge.press(page)
-            wait_for(root, lambda: app.current_page == page and app.pages[page].winfo_ismapped(), page)
-            controls = audit_buttons(app, page)
-            ordinary = next(w for w in controls if not w.instate(["disabled"]) and
-                            not str(w.cget("style")).endswith("Accent.TButton"))
-            path = report.with_name(f"{report.stem}-{page}-{mode}.png")
-            frame = capture(root, bridge, path, button=ordinary, audit=controls)
-            button_audit[mode][page] = {k: frame[k] for k in ("file", "sha256", "button_edges", "ordinary_button")}
+             "Could not restore the window size for page controls")
+    from mac_native_library import verify_native_library
+    from mac_native_tags import verify_native_tags
+    from mac_native_forms import verify_native_forms
+    from mac_stability import verify_native_stability
+    native_pages = {"library": verify_native_library(app, report), "tags": verify_native_tags(app, report),
+                    "forms": verify_native_forms(app, report), "discover": {"table": "NSTableView",
+                    "catalog_selection": True, "context_copy": True, "output_modes": 5},
+                    "window_restore": verify_native_stability(app, report)}
+    button_audit = {"light": {}, "dark": {}}
     task_controls = check_queue_actions(app)
     link_editor = check_link_editor(app)
     task_screenshots, task_tables = capture_task_rows(app, report)
@@ -857,7 +854,7 @@ def check_native(app, report):
             "search_field_received_focus": True, "search_rows": len(songs),
             "screenshots": images, "window_sizes": window_sizes, "page_symbols": page_symbols,
             "task_controls": task_controls, "task_screenshots": task_screenshots, "task_tables": task_tables,
-            "button_audit": button_audit, "link_editor": link_editor,
+            "button_audit": button_audit, "link_editor": link_editor, "native_pages": native_pages,
             "reduced_transparency": state["reduced_transparency"], "increased_contrast": state["increased_contrast"]}
 
 

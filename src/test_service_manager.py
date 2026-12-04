@@ -399,13 +399,14 @@ class ServiceTests(unittest.TestCase):
         import tkinter
         import apple_music_ui
         import portable_entry as entry
+        from app_updater import APP_VERSION
         with tempfile.TemporaryDirectory() as folder:
             report = str(Path(folder) / "gui.json")
             with patch.object(sys, "argv", ["app", "--gui-smoke", report]), patch.object(tkinter, "Tk") as tk, \
                  patch.object(apple_music_ui, "AppleMusicApp") as app:
                 tk.return_value.title.return_value = "Music"
                 app.return_value.show_changelog.return_value.cget.return_value = "disabled"
-                app.return_value.show_changelog.return_value.get.return_value = "v0.3.2 验证码 Apple Silicon Mac"
+                app.return_value.show_changelog.return_value.get.return_value = f"v{APP_VERSION}\nWindows 安装版和便携版"
                 tk.return_value.winfo_id.return_value = 0  # Mock Tk has no native window.
                 self.windows.user32.GetWindowDpiAwarenessContext.return_value = -4
                 self.windows.user32.GetDpiForWindow.return_value = 96

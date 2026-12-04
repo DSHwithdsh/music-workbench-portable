@@ -1,4 +1,4 @@
-#define AppVersion "0.3.2"
+#define AppVersion "0.3.3"
 [Code]
 function PortableMode: Boolean;
 begin
@@ -33,7 +33,7 @@ UninstallDisplayIcon={app}\MusicWorkbench.exe
 CloseApplications=yes
 RestartApplications=no
 UninstallDisplayName=Music 工作台 {#AppVersion}
-VersionInfoVersion=0.3.2.0
+VersionInfoVersion={#AppVersion}.0
 VersionInfoDescription=Music 工作台安装程序
 InfoBeforeFile=安装提示.txt
 

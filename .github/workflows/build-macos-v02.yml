@@ -1,4 +1,4 @@
-name: Build MusicWorkbench 0.3.2 for Apple Silicon
+name: Build MusicWorkbench 0.3.3 for Apple Silicon
 on:
   workflow_dispatch:
     inputs:
@@ -92,7 +92,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: MusicWorkbench-0.3.2-service-arm64
+          name: MusicWorkbench-0.3.3-service-arm64
           path: ${{ runner.temp }}/service-startup.json
   filesystem-probe:
     if: ${{ !inputs.service_only && !inputs.glass_only }}
@@ -151,7 +151,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: MusicWorkbench-0.3.2-macOS-arm64
+          name: MusicWorkbench-0.3.3-macOS-arm64
           path: |
             macos-v0.3/dist/*.dmg
             macos-v0.3/dist/*.sha256
@@ -171,7 +171,7 @@ jobs:
           path: source
       - uses: actions/download-artifact@v4
         with:
-          name: MusicWorkbench-0.3.2-macOS-arm64
+          name: MusicWorkbench-0.3.3-macOS-arm64
       - name: Install the DMG on the system disk and exFAT, then test all four library locations
         shell: bash
         run: |
@@ -181,7 +181,7 @@ jobs:
           xcrun clang source/macos-v0.3/evidence/runner_display.c -framework CoreGraphics -framework CoreFoundation -o "$RUNNER_TEMP/workbench-display"
           "$RUNNER_TEMP/workbench-display"
           cd dist
-          shasum -a 256 -c MusicWorkbench-0.3.2-arm64.dmg.sha256
+          shasum -a 256 -c MusicWorkbench-0.3.3-arm64.dmg.sha256
           mount="$RUNNER_TEMP/MusicWorkbench-volume"
           mkdir -p "$mount" "$GITHUB_WORKSPACE/mac27"
           volume="/Volumes/MWEXFAT"
@@ -206,7 +206,7 @@ jobs:
           mkdir "$folder"
           app="$folder/MusicWorkbench.app"
           echo "WORKBENCH_TEST_APP=$app" >> "$GITHUB_ENV"
-          hdiutil attach -nobrowse -readonly -mountpoint "$mount" MusicWorkbench-0.3.2-arm64.dmg
+          hdiutil attach -nobrowse -readonly -mountpoint "$mount" MusicWorkbench-0.3.3-arm64.dmg
           test -z "$(find "$mount/MusicWorkbench.app" -type l -print)"
           ditto "$mount/MusicWorkbench.app" "$app"
           system_app="$HOME/Applications/MusicWorkbench.app"
@@ -215,8 +215,8 @@ jobs:
           ditto "$mount/MusicWorkbench.app" "$system_app"
           for installed in "$app" "$system_app"; do
             plist="$installed/Contents/Info.plist"
-            test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$plist")" = '0.3.2'
-            test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$plist")" = '302.1'
+            test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$plist")" = '0.3.3'
+            test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$plist")" = '303.1'
           done
           echo "WORKBENCH_SYSTEM_APP=$system_app" >> "$GITHUB_ENV"
           hdiutil detach "$mount"
@@ -241,7 +241,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: MusicWorkbench-0.3.2-macOS27-checks
+          name: MusicWorkbench-0.3.3-macOS27-checks
           path: |
             mac27/*.json
             mac27/*.png

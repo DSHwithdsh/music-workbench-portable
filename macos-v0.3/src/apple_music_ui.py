@@ -170,10 +170,14 @@ class AppleMusicApp(MusicApp):
         self.current_url = ""
         self.catalog_mode = "search"
         self.catalog_generation = 0
+        self.catalog_revision = 0
+        self.native_cover = None
         self.art_generation = 0
         self.art_image = None
         self.release_notice = ReleaseNotice(root, ROOT)
         super().__init__(root, interactive=interactive)
+        from mac_stability import install_reopen
+        install_reopen(root)
         if interactive:
             self.root.after_idle(lambda: self.release_notice.show(automatic=True))
         if CONFIG.exists() and getattr(self.settings, "storefront", ""):
@@ -392,6 +396,7 @@ class AppleMusicApp(MusicApp):
             excess -= reduction
 
     def reset_cover(self):
+        self.native_cover = None
         self.cover.configure(image="", text="♫")
         symbols = getattr(self.root, "_mw_symbols", None)
         if symbols:
@@ -724,6 +729,8 @@ class AppleMusicApp(MusicApp):
         view.configure(state="disabled")
 
     def build_convert(self, page):
+        self.convert_fallback = page = ttk.Frame(page)
+        page.pack(fill="both", expand=True)
         px = self.px
         top = self.heading(page, "本地转码")
         self.studio_mode = tk.StringVar(value="batch")
@@ -957,6 +964,8 @@ class AppleMusicApp(MusicApp):
         self.persist_studio(settings)
 
     def build_settings(self, page):
+        self.settings_fallback = page = ttk.Frame(page)
+        page.pack(fill="both", expand=True)
         px = self.px
         self.heading(page, "设置", "管理下载、转码工具与音乐库位置。")
         canvas = tk.Canvas(page, bg="white", highlightthickness=0, yscrollincrement=px(20))
@@ -1172,6 +1181,7 @@ class AppleMusicApp(MusicApp):
         self.start_ui_worker(worker)
 
     def render_catalog(self, result):
+        self.catalog_revision += 1
         self.catalog_mode = result["mode"]
         self.current_url = result["url"]
         self.result_country = result["country"]
@@ -1479,6 +1489,7 @@ class AppleMusicApp(MusicApp):
                 elif kind == "catalog":
                     self.render_catalog(value)
                 elif kind == "catalog_error":
+                    self.catalog_revision += 1
                     detail, query = value
                     self.current_item = None
                     self.art_generation += 1
@@ -1497,6 +1508,7 @@ class AppleMusicApp(MusicApp):
                         self.links.delete("1.0", "end")
                         self.links.insert("1.0", url)
                 elif kind == "art" and generation == self.art_generation and value:
+                    self.native_cover = value
                     self.art_image = tk.PhotoImage(master=self.root, data=value)
                     self.cover.configure(image=self.art_image, text="")
         except queue.Empty:

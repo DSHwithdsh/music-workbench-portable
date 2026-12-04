@@ -3,25 +3,56 @@ from tempfile import TemporaryDirectory
 import tkinter as tk
 from tkinter import ttk
 import unittest
+from unittest.mock import patch
+import sys
 
-from release_notice import ReleaseNotice
+from release_notice import ReleaseNotice, platform_notes
+
+
+def sample(version):
+    return (f"# Music 工作台 v{version}\n## 通用\n所有平台\n"
+            "## Windows 安装版和便携版\n修复登录问题。\n### 详细说明\n窗口修复\n"
+            "## Apple Silicon Mac\n苹果界面修复\n## 未识别的平台\n其他系统内容\n")
 
 
 class ReleaseNoticeTests(unittest.TestCase):
+    def test_only_matching_sections_and_version_are_shown(self):
+        for platform, present, absent in (("darwin", "苹果界面修复", "窗口修复"),
+                                          ("win32", "窗口修复", "苹果界面修复")):
+            excerpt = platform_notes(sample("1.2.3"), "1.2.3", platform)
+            self.assertIn("所有平台", excerpt)
+            self.assertIn(present, excerpt)
+            self.assertNotIn(absent, excerpt)
+            self.assertNotIn("其他系统内容", excerpt)
+        self.assertEqual(platform_notes(sample("1.2.3"), "1.2.4", "darwin"), "")
+
     def test_close_mute_and_reenable_across_versions(self):
         with TemporaryDirectory() as tmp:
-            state = Path(tmp)
-            (state / "更新日志.md").write_text("# 测试更新\n修复登录问题。", encoding="utf-8")
+            state = Path(tmp) / "用户数据"
+            state.mkdir()
+            (state / "更新日志.md").write_text("旧缓存", encoding="utf-8")
+            for version in ("9.0.1", "9.0.2", "9.0.3", "9.0.4"):
+                (Path(tmp) / f"CHANGELOG-v{version}.md").write_text(sample(version), encoding="utf-8")
+            bundle = patch.object(sys, "_MEIPASS", tmp, create=True)
+            bundle.start()
+            self.addCleanup(bundle.stop)
             root = tk.Tk()
             self.addCleanup(root.destroy)
             notice = ReleaseNotice(root, state, "9.0.1")
-            self.assertIn("修复登录", notice.show(automatic=True).get("1.0", "end"))
+            platform = "苹果界面修复" if sys.platform == "darwin" else "窗口修复"
+            other = "窗口修复" if sys.platform == "darwin" else "苹果界面修复"
+            initial = notice.show(automatic=True).get("1.0", "end")
+            self.assertIn(platform, initial)
+            self.assertNotIn(other, initial)
+            self.assertNotIn("旧缓存", initial)
             def click(name):
                 row = next(child for child in notice.text.frame.master.winfo_children() if isinstance(child, ttk.Frame))
                 row.nametowidget(name).invoke()
             click("close")
             self.assertFalse(notice.dialog.winfo_exists())
             self.assertIsNone(ReleaseNotice(root, state, "9.0.1").show(automatic=True))
+            self.assertEqual(notice.show().get("1.0", "end"), initial)
+            click("close")
             notice = ReleaseNotice(root, state, "9.0.2")
             self.assertIsNotNone(notice.show(automatic=True))
             click("mute")

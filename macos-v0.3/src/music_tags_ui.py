@@ -23,6 +23,27 @@ KEEP = "保持各曲目原值"
 TEMPLATES = (DEFAULT_TEMPLATE, "{track:02d} - {title}", "{artist} - {title}", "{track}. {title}")
 
 
+class TagTree(ttk.Treeview):
+    """Let native tables refresh only when their controller changes a row."""
+    revision = 0
+
+    def insert(self, *args, **kwargs):
+        item = super().insert(*args, **kwargs)
+        self.revision += 1
+        return item
+
+    def item(self, item, option=None, **kwargs):
+        result = super().item(item, option, **kwargs)
+        if kwargs:
+            self.revision += 1
+        return result
+
+    def delete(self, *items):
+        super().delete(*items)
+        if items:
+            self.revision += 1
+
+
 class TagPanel(ttk.Frame):
     def __init__(self, parent, app):
         super().__init__(parent)
@@ -64,7 +85,7 @@ class TagPanel(ttk.Frame):
         self.stop_button.pack(side="right", padx=px(6, 0))
         frame = ttk.Frame(self)
         frame.pack(fill="both", expand=True)
-        self.tree = ttk.Treeview(frame, style="Tags.Treeview", columns=("file", "title", "artist", "metadata", "lyrics", "state"), show="headings", selectmode="extended", height=2)
+        self.tree = TagTree(frame, style="Tags.Treeview", columns=("file", "title", "artist", "metadata", "lyrics", "state"), show="headings", selectmode="extended", height=2)
         for key, text, width in (("file", "文件", 205), ("title", "歌名", 170), ("artist", "艺人", 105),
                                  ("metadata", "标签匹配", 100), ("lyrics", "歌词匹配", 105), ("state", "结果", 150)):
             self.tree.heading(key, text=text, anchor="w")
@@ -219,7 +240,7 @@ class TagPanel(ttk.Frame):
         self.button(bar, "浏览…", pick).grid(row=1, column=3, sticky="ew", padx=px(6, 0))
         table = ttk.Frame(tab)
         table.pack(fill="both", expand=True)
-        self.plan_table = ttk.Treeview(table, columns=("source", "target", "result"), show="headings", height=2)
+        self.plan_table = TagTree(table, columns=("source", "target", "result"), show="headings", height=2)
         for key, label, width in (("source", "原路径", 245), ("target", "目标路径 / 提取字段", 330), ("result", "状态", 115)):
             self.plan_table.heading(key, text=label, anchor="w")
             self.plan_table.column(key, width=px(width), minwidth=px(45))
@@ -504,6 +525,8 @@ class TagPanel(ttk.Frame):
             self.edit_rows(lambda track, w: w.restore(track["path"], name))
 
     def match_options(self):
+        if getattr(self, "native", None):
+            return self.native.match_options()
         window = tk.Toplevel(self)
         window.title("匹配选项")
         window.transient(self.app.root)
@@ -552,6 +575,8 @@ class TagPanel(ttk.Frame):
             else:
                 self.status.set("请先自动匹配该曲目。")
             return
+        if getattr(self, "native", None):
+            return self.native.candidates(row, match)
         window = tk.Toplevel(self)
         window.title("确认标签／歌词候选")
         self.app.size_window(window, 900, 550)
@@ -664,6 +689,7 @@ class TagPanel(ttk.Frame):
             return
         self.cover_key = key
         self.cover_image = None
+        self.native_cover_png = None
         self.cover_view.configure(text="暂无封面", image="")
         self.cover_info.set("")
         if not tracks:
@@ -681,6 +707,7 @@ class TagPanel(ttk.Frame):
             return resize_image(data, edge, ffmpeg, thumbnail=True)
         def show(data):
             if self.editor_key == key:
+                self.native_cover_png = data
                 self.cover_image = tk.PhotoImage(master=self, data=data)
                 self.cover_view.configure(text="", image=self.cover_image)
         def failed(error):
@@ -753,6 +780,8 @@ class TagPanel(ttk.Frame):
         if not items:
             self.status.set("没有找到候选。")
             return
+        if getattr(self, "native", None):
+            return self.native.online(items, selection, covers=covers)
         px = self.app.px
         window = tk.Toplevel(self)
         window.title("Apple Music 封面" if covers else "LRCLIB 歌词")

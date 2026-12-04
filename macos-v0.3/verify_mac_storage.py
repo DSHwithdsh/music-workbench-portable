@@ -54,7 +54,8 @@ def verify_normal_quit(app, env, gui):
     image = (app / "Contents/Resources/WorkbenchRuntime.dmg").resolve()
     assert image_attachment(image) is None, f"Unexpected runtime mount before launch: {image}"
     command = ["/usr/bin/open", "-n", "-W", "-a", app, "--env", "PATH=" + env["PATH"],
-               "--env", "MUSIC_WORKBENCH_ROOT=" + env["MUSIC_WORKBENCH_ROOT"], "--args", "--gui-smoke", gui]
+               "--env", "MUSIC_WORKBENCH_ROOT=" + env["MUSIC_WORKBENCH_ROOT"],
+               "--env", "MUSIC_WORKBENCH_TEST_LS_REOPEN=1", "--args", "--gui-smoke", gui]
     deadline = time.monotonic() + 240
     mount = monitor = None
     with subprocess.Popen(command, env=env) as launch:
@@ -84,6 +85,7 @@ def verify_normal_quit(app, env, gui):
     assert mount and monitor, f"No active runtime image and matching launcher monitor observed for {image}"
     monitor_pid, launcher_pid = monitor
     gui_pid = quit_info["gui_pid"]
+    assert gui_pid == launcher_pid, "Bundle executable and actual GUI lost their shared process identity"
     started = time.monotonic()
     while time.monotonic() - started < 45:
         if not any(process_exists(pid) for pid in (gui_pid, launcher_pid, monitor_pid)) and not mount.is_mount():

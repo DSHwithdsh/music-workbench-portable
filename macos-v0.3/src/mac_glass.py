@@ -7,9 +7,10 @@ import tkinter as tk
 import uuid
 from mac_task_tables import NativeTaskTables
 from mac_link_editor import NativeLinkEditor
-
-
-_Action = ctypes.CFUNCTYPE(None, ctypes.c_char_p)
+from mac_native_discover import NativeDiscover
+from mac_native_forms import NativeForms
+from mac_native_library import NativeLibrary
+from mac_native_tags import NativeTags
 
 
 def _load_library():
@@ -19,7 +20,8 @@ def _load_library():
     handle, string = ctypes.c_void_p, ctypes.c_char_p
     number, integer = ctypes.c_double, ctypes.c_int
     signatures = {
-        "attach": (handle, (string, _Action)),
+        "attach": (handle, (string,)),
+        "events": (string, (handle,)),
         "layout": (None, (handle,) + (number,) * 6),
         "search_layout": (None, (handle,) + (number,) * 6),
         "queue_layout": (None, (handle, integer) + (number,) * 6),
@@ -58,7 +60,8 @@ class MacGlass:
         self.root = app.root
         self.lib = lib
         self.handle = None
-        self.callback = _Action(self._action)
+        self.event_timer = None
+        self.pages = {}
         self.attempted = False
         self.layout_idle = None
         self.geometry = None
@@ -93,7 +96,7 @@ class MacGlass:
             self.root.title(marker)
             try:
                 self.root.update_idletasks()
-                self.handle = self.lib.mw_glass_attach(marker.encode(), self.callback)
+                self.handle = self.lib.mw_glass_attach(marker.encode())
             finally:
                 self.root.title(title)
             if not self.handle:
@@ -107,6 +110,12 @@ class MacGlass:
             if hasattr(self.lib, "mw_table_attach"):
                 self.tables = NativeTaskTables(self)
             self.links = NativeLinkEditor.attach(self)
+            self.discover = NativeDiscover.attach(self)
+            self.library = NativeLibrary.attach(self)
+            self.tags = NativeTags.attach(self)
+            self.forms = NativeForms.attach(self)
+            self.pages = {"discover": self.discover, "library": self.library, "tags": self.tags, "forms": self.forms}
+            self.event_timer = self.root.after(15, self._drain_events)
             self.root.bind("<Command-f>", self._focus_search, add="+")
             for i, page in enumerate(self.app.pages, 1):
                 self.root.bind(f"<Command-Key-{i}>", lambda _, key=page: self._page_shortcut(key), add="+")
@@ -137,6 +146,8 @@ class MacGlass:
             self.tables.sync()
         if self.links:
             self.links.layout()
+        for page in self.pages.values():
+            page.layout()
 
     def _sync_queue_controls(self, event=None):
         if not self.handle:
@@ -199,6 +210,9 @@ class MacGlass:
                                             title.encode(), symbol.encode(), enabled, update.encode())
         self._sync_search()
         self._sync_queue_controls()
+        for page in self.pages.values():
+            page.layout()
+            page.sync()
         appearance = bool(self.lib.mw_glass_dark(self.handle)), bool(self.lib.mw_glass_contrast(self.handle))
         if appearance != self.appearance:
             from mac_theme import apply_appearance
@@ -223,10 +237,22 @@ class MacGlass:
                 if value != var.get():
                     var.set(value)
 
-    def _action(self, raw):
-        if not self.handle or not raw:
+    def _drain_events(self):
+        # AppKit target/action can be invoked from a nested NSApplication event
+        # loop. Only dispatch into Python/Tk from a Tcl-owned timer callback.
+        self.event_timer = None
+        try:
+            for action in json.loads(self.lib.mw_glass_events(self.handle)):
+                if not self.handle or self.app.closing:
+                    break
+                self._action(action)
+        finally:
+            if self.handle:
+                self.event_timer = self.root.after(15, self._drain_events)
+
+    def _action(self, action):
+        if not self.handle or not action:
             return
-        action = raw.decode("utf-8")
         if action == "linksChanged":
             # Opening a Tk dialog can make AppKit commit the last marked text as
             # its view loses focus. A modal grab must not discard that edit.
@@ -235,7 +261,10 @@ class MacGlass:
             return
         if self.root.grab_current():
             return
-        if action.startswith("tableEvent:"):
+        key, sep, payload = action.partition("Event:")
+        if sep and key in self.pages:
+            self.pages[key].receive(json.loads(payload))
+        elif action.startswith("tableEvent:"):
             if self.tables:
                 self.tables.receive(json.loads(action.removeprefix("tableEvent:")))
         elif action == "linksEditing" and self.links:
@@ -275,7 +304,17 @@ class MacGlass:
             app.release_button.invoke()
 
     def _destroy(self, event):
-        if event.widget is self.root and self.handle:
+        if event.widget is self.root:
+            self.close()
+
+    def close(self):
+        if self.handle:
+            if self.event_timer is not None:
+                self.root.after_cancel(self.event_timer)
+                self.event_timer = None
+            for page in self.pages.values():
+                page.close()
+            self.pages.clear()
             if self.links:
                 self.links.close()
             if self.tables:
@@ -302,6 +341,8 @@ class MacGlass:
             state["table"] = self.tables.snapshot()
         if self.links:
             state["link_editor"] = self.links.snapshot()
+        for key, page in self.pages.items():
+            state[key + "_page"] = page.snapshot()
         return state
 
     def capture_png(self, path):

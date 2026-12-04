@@ -2,7 +2,6 @@
 #import <AppKit/AppKit.h>
 #import <math.h>
 
-typedef void (*MWAction)(const char *);
 
 static NSString *MWText(const char *s) {
     return s ? ([NSString stringWithUTF8String:s] ?: @"") : @"";
@@ -86,7 +85,8 @@ static BOOL MWDark(NSWindow *window) {
 
 @interface MWChrome : NSObject <NSSearchFieldDelegate>
 @property (weak) NSWindow *window;
-@property MWAction action;
+@property (strong) NSMutableArray<NSString *> *events;
+@property (strong) NSData *eventBuffer;
 @property (strong) NSView *sidebarGlass;
 @property (strong) NSView *searchGlass;
 @property (strong) MWFlipped *sidebar;
@@ -115,7 +115,7 @@ static BOOL MWDark(NSWindow *window) {
 @property (strong) id contentClickMonitor;
 @property NSRect sidebarSlot;
 @property NSRect searchSlot;
-- (instancetype)initWithWindow:(NSWindow *)window action:(MWAction)action;
+- (instancetype)initWithWindow:(NSWindow *)window;
 - (NSPopUpButton *)makePopup:(NSString *)label;
 - (void)emit:(NSString *)key;
 - (void)layoutSidebar;
@@ -255,11 +255,11 @@ static NSView *MWGlass(NSView *content, CGFloat radius) {
 }
 
 @implementation MWChrome
-- (instancetype)initWithWindow:(NSWindow *)window action:(MWAction)action {
+- (instancetype)initWithWindow:(NSWindow *)window {
     self = [super init];
     if (!self) return nil;
     _window = window;
-    _action = action;
+    _events = [NSMutableArray array];
     _sidebar = [MWFlipped new];
     _bar = [MWFlipped new];
     _sidebarGlass = MWGlass(_sidebar, 20);
@@ -371,7 +371,7 @@ static NSView *MWGlass(NSView *content, CGFloat radius) {
     [self.bar addSubview:popup];
     return popup;
 }
-- (void)emit:(NSString *)key { if (self.action) self.action(key.UTF8String); }
+- (void)emit:(NSString *)key { if (key) [self.events addObject:key]; }
 - (void)displayOptionsChanged:(NSNotification *)notice {
     for (MWNavButton *button in self.buttons.allValues) button.needsDisplay = YES;
     [self.serviceBadge refreshColors];
@@ -545,8 +545,8 @@ static NSRect MWParentFrame(NSView *parent, NSRect slot, CGFloat tkWidth, CGFloa
         NSWidth(slot) * sx, NSHeight(slot) * sy);
 }
 
-void *mw_glass_attach(const char *title, MWAction action) {
-    if (!NSThread.isMainThread || !title || !title[0] || !action) return NULL;
+void *mw_glass_attach(const char *title) {
+    if (!NSThread.isMainThread || !title || !title[0]) return NULL;
     @autoreleasepool {
         if (@available(macOS 26.0, *)) {
             NSString *unique = MWText(title);
@@ -558,11 +558,21 @@ void *mw_glass_attach(const char *title, MWAction action) {
                 }
             }
             if (!window.contentView) return NULL;
-            MWChrome *controller = [[MWChrome alloc] initWithWindow:window action:action];
+            MWChrome *controller = [[MWChrome alloc] initWithWindow:window];
             return (__bridge_retained void *)controller;
         }
         return NULL;
     }
+}
+
+const char *mw_glass_events(void *handle) {
+    MWChrome *c = (__bridge MWChrome *)handle;
+    if (!c.events.count) return "[]";
+    NSMutableData *json = [[NSJSONSerialization dataWithJSONObject:c.events options:0 error:NULL] mutableCopy];
+    [json appendBytes:"" length:1];
+    c.eventBuffer = json;
+    [c.events removeAllObjects];
+    return c.eventBuffer.bytes;
 }
 
 static void MWLayout(void *handle, BOOL search, double x, double y, double w, double h,
@@ -893,7 +903,7 @@ int mw_glass_capture(void *handle, const char *path) {
 void mw_glass_detach(void *handle) {
     if (!handle || !NSThread.isMainThread) return;
     MWChrome *c = CFBridgingRelease(handle);
-    c.action = NULL;
+    c.events = nil;
     [NSWorkspace.sharedWorkspace.notificationCenter removeObserver:c];
     if (c.contentClickMonitor) [NSEvent removeMonitor:c.contentClickMonitor];
     if (c.query.currentEditor) [c.window makeFirstResponder:c.window.contentView];
@@ -907,6 +917,35 @@ void mw_glass_detach(void *handle) {
     [c.sidebarGlass removeFromSuperview];
 }
 
+// Exercise the same window minimise action and reopen AppleEvent that the Dock uses.
+// These probes run only in the installed-app GUI acceptance check.
+int mw_window_probe(void *handle, const char *action) {
+    MWChrome *chrome = (__bridge MWChrome *)handle;
+    NSWindow *window = chrome.window;
+    if (!NSThread.isMainThread || !window) return 0;
+    NSString *key = MWText(action);
+    if ([key isEqual:@"minimise"]) {
+        [window performMiniaturize:nil];
+        return 1;
+    }
+    if ([key isEqual:@"reopen"]) {
+        NSAppleEventDescriptor *event = [NSAppleEventDescriptor appleEventWithEventClass:'aevt' eventID:'rapp'
+            targetDescriptor:[NSAppleEventDescriptor descriptorWithProcessIdentifier:NSProcessInfo.processInfo.processIdentifier]
+            returnID:-1 transactionID:0];
+        NSError *error = nil;
+        [event sendEventWithOptions:NSAppleEventSendNoReply timeout:5 error:&error];
+        return event != nil && !error;
+    }
+    if ([key isEqual:@"minimised"]) return window.miniaturized;
+    if ([key isEqual:@"visible"]) return window.visible && !window.miniaturized && !NSApp.hidden;
+    if ([key isEqual:@"windowNumber"]) return (int)window.windowNumber;
+    return 0;
+}
+
 // Built in the same translation unit so the table shares the existing window and action bridge.
 #import "native_tables.m"
 #import "native_links.m"
+#import "native_discover.m"
+#import "native_tags.m"
+#import "native_forms.m"
+#import "native_library.m"

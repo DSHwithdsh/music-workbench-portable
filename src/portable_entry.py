@@ -43,6 +43,7 @@ def main():
     if "--gui-smoke" in sys.argv:
         import tkinter as tk
         from apple_music_ui import AppleMusicApp, enable_windows_dpi_awareness
+        from app_updater import APP_VERSION
         enable_windows_dpi_awareness()
         root = tk.Tk()
         callback_errors = []
@@ -64,7 +65,8 @@ def main():
         changelog = app.show_changelog()
         assert changelog is not None and str(changelog.cget("state")) == "disabled"
         contents = changelog.get("1.0", "end")
-        assert all(label in contents for label in ("v0.3.2", "验证码", "Apple Silicon Mac"))
+        assert f"v{APP_VERSION}" in contents and "Windows 安装版和便携版" in contents
+        assert "Apple Silicon Mac" not in contents
         changelog.winfo_toplevel().destroy()
         if callback_errors:
             raise RuntimeError(f"Tk callback errors: {callback_errors}")
@@ -81,7 +83,8 @@ def main():
         loaded_modules = {name: type(import_module(name).__loader__).__name__ for name in modules}
         atomic_json(Path(sys.argv[sys.argv.index("--gui-smoke") + 1]),
                     {"root": str(ROOT), "title": root.title(), "startup_auto_open_triggered": open_service.called,
-                     "pages": visited, "changelog_visible": True, "loaded_modules": loaded_modules, "per_monitor_v2": pmv2, "dpi": user32.GetDpiForWindow(hwnd),
+                     "pages": visited, "changelog_visible": True, "changelog_text": contents.strip(),
+                     "loaded_modules": loaded_modules, "per_monitor_v2": pmv2, "dpi": user32.GetDpiForWindow(hwnd),
                      "tk_callback_errors": len(callback_errors), "bundled": bool(getattr(sys, "frozen", False))})
         root.destroy()
         return

@@ -183,13 +183,13 @@ def main():
                 "--add-binary", str(RES / "tools/amdl/downloader") + ":tools/amdl",
                 "--add-data", str(RES / "tools/amdl/config.yaml") + ":defaults",
                 "--add-data", str(RES / "service") + ":service",
-                "--add-data", str(BASE.parent / "CHANGELOG-v0.3.2.md") + ":.",
+                "--add-data", str(BASE.parent / "CHANGELOG-v0.3.3.md") + ":.",
                 "--add-data", str(BASE / "licenses") + ":licenses", str(BASE / "src/mac_entry.py")]
     run(command, cwd=BASE)
     app = BASE / "dist" / (APP_NAME + ".app")
     plist_path = app / "Contents/Info.plist"
     info = plistlib.loads(plist_path.read_bytes())
-    info.update(CFBundleVersion="302.1", CFBundleShortVersionString="0.3.2", MusicWorkbenchRuntimeID=str(uuid.uuid4()),
+    info.update(CFBundleVersion="303.1", CFBundleShortVersionString="0.3.3", MusicWorkbenchRuntimeID=str(uuid.uuid4()),
                 NSHighResolutionCapable=True)
     plist_path.write_bytes(plistlib.dumps(info))
     helpers = app / "Contents/Helpers"
@@ -232,10 +232,10 @@ def main():
         (stage / "Applications").symlink_to("/Applications", target_is_directory=True)
     shutil.copy2(BASE / "Mac安装说明.txt", stage / "Mac安装说明.txt")
     shutil.copy2(BASE / "Mac使用说明.txt", stage / "Mac使用说明.txt")
-    changelog = BASE.parent / "CHANGELOG-v0.3.2.md"
+    changelog = BASE.parent / "CHANGELOG-v0.3.3.md"
     shutil.copy2(changelog, stage / "更新日志.md")
-    disk = BASE / "dist/MusicWorkbench-0.3.2-arm64.dmg"
-    run(["hdiutil", "create", "-volname", "MusicWorkbench v0.3.2", "-srcfolder", stage, "-ov", "-format", "UDZO", disk])
+    disk = BASE / "dist/MusicWorkbench-0.3.3-arm64.dmg"
+    run(["hdiutil", "create", "-volname", "MusicWorkbench v0.3.3", "-srcfolder", stage, "-ov", "-format", "UDZO", disk])
     mount = BASE / "build" / ("mounted-" + uuid.uuid4().hex[:10])
     mount.mkdir()
     run(["hdiutil", "attach", "-readonly", "-nobrowse", "-mountpoint", mount, disk])

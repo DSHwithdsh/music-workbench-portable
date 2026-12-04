@@ -233,7 +233,10 @@ class MacWindowTests(unittest.TestCase):
                 self.assertEqual(app.service_dot.cget("text"), "○" if stopped else "✓")
 
     def test_compact_catalog_duration_and_output_presets_remain_visible(self):
-        app = AppleMusicApp(self.root, interactive=False)
+        # The legacy layout remains the fallback on systems without Liquid Glass.
+        # Native table and radio geometry is exercised by the installed GUI test.
+        with patch("apple_music_ui.mac_glass.install"):
+            app = AppleMusicApp(self.root, interactive=False)
         tree = app.catalog_tree
         row = tree.insert("", "end", values=("1", "曲名", "艺人", "专辑", "03:56"))
         self.root.minsize(800, 550)

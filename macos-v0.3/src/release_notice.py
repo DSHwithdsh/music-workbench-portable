@@ -8,6 +8,25 @@ from tkinter import messagebox, scrolledtext, ttk
 from app_updater import APP_VERSION
 
 
+def platform_notes(markdown, version, platform):
+    lines = markdown.splitlines()
+    if not lines or lines[0].strip() != f"# Music 工作台 v{version}":
+        return ""
+    headings = {"通用", {"win32": "Windows 安装版和便携版", "darwin": "Apple Silicon Mac"}.get(platform)}
+    visible = [lines[0]]
+    include = False
+    for line in lines[1:]:
+        if line.startswith("# "):
+            break
+        if line.startswith("## "):
+            include = line[3:].strip() in headings
+        if include:
+            visible.append(line)
+    if len(visible) == 1:
+        return ""
+    return re.sub(r"\[([^\]]+)\]\(https?://[^)]+\)", r"\1", "\n".join(visible).strip())
+
+
 class ReleaseNotice:
     def __init__(self, root, data_root, version=APP_VERSION):
         self.root = root
@@ -22,11 +41,15 @@ class ReleaseNotice:
         name = f"CHANGELOG-v{self.version}.md"
         bundled = getattr(sys, "_MEIPASS", None)
         source = Path(__file__).resolve()
-        candidates = ([Path(bundled) / name] if bundled else [])
-        candidates += [self.data_root / "更新日志.md", source.parents[1] / name, source.parents[2] / name]
+        if bundled:
+            candidates = [Path(bundled) / name, Path(sys.executable).parent / name]
+        else:
+            candidates = [source.parents[1] / name, source.parents[2] / name]
         for path in candidates:
             if path.is_file():
-                return re.sub(r"\[([^\]]+)\]\(https?://[^)]+\)", r"\1", path.read_text(encoding="utf-8"))
+                notes = platform_notes(path.read_text(encoding="utf-8-sig"), self.version, sys.platform)
+                if notes:
+                    return notes
         raise FileNotFoundError(name)
 
     def show(self, *, automatic=False):

@@ -66,7 +66,7 @@ def extract_dependencies(baseline, payload):
         raise ValueError("Required third-party assets or service launchers are missing")
 
 
-def freeze(source, payload, work):
+def freeze(source, payload, work, notes):
     # Both entry points ship the same local modules, including diagnostic suites.
     module_args = [f"--hidden-import={path.stem}" for path in sorted(source.glob("*.py"))]
     module_args.extend(["--collect-submodules", "mutagen", "--copy-metadata", "mutagen"])
@@ -76,7 +76,7 @@ def freeze(source, payload, work):
             "--onedir", "--windowed", "--name", PACKAGE,
             "--distpath", str(work / "dist"), "--workpath", str(work / "build"),
             "--specpath", str(work), "--icon", str(payload / "app.ico"),
-            *module_args,
+            "--add-data", f"{notes}:.", *module_args,
             str(source / "portable_entry.py"),
         ],
         cwd=source,
@@ -105,9 +105,7 @@ def write_package(source, payload, output, version):
     for path in sorted(source.glob("*.py")):
         shutil.copy2(path, packaged_sources)
     shutil.copy2(ROOT / "使用说明.md", payload / "使用说明.md")
-    notes = ROOT / f"CHANGELOG-v{version}.md"
-    if notes.is_file():
-        shutil.copy2(notes, payload / "更新日志.md")
+    shutil.copy2(payload / "_internal" / f"CHANGELOG-v{version}.md", payload / "更新日志.md")
     info = {
         "version": version,
         "platform": "Windows x64",
@@ -140,7 +138,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, required=True, help="New output directory")
     parser.add_argument("--baseline-zip", type=Path, help="Existing copy of the published ZIP")
-    parser.add_argument("--version", default="0.3.2")
+    parser.add_argument("--version", default="0.3.3")
     args = parser.parse_args()
     if len(args.version.split(".")) != 3 or not all(
         part.isascii() and part.isdecimal() for part in args.version.split(".")
@@ -154,6 +152,17 @@ def main():
         parser.error("Build with Windows x64 CPython 3.14.7")
 
     source = ROOT / "src"
+    notes = ROOT / f"CHANGELOG-v{args.version}.md"
+    if not notes.is_file():
+        parser.error(f"Missing release notes: {notes.name}")
+    sys.path.insert(0, str(source))
+    from app_updater import APP_VERSION
+    from release_notice import platform_notes
+    if args.version != APP_VERSION:
+        parser.error(f"Packaged version must match application version {APP_VERSION}")
+    windows_notes = platform_notes(notes.read_text(encoding="utf-8-sig"), args.version, "win32")
+    if not windows_notes:
+        parser.error(f"No Windows or shared notes in {notes.name}")
     if not (source / "portable_entry.py").is_file() or not (ROOT / "使用说明.md").is_file():
         parser.error("Run the script from a complete repository checkout")
     output = args.output.resolve()
@@ -161,6 +170,8 @@ def main():
     payload = output / PACKAGE
     with tempfile.TemporaryDirectory(prefix="mw-build-", dir=output) as temporary:
         work = Path(temporary)
+        packaged_notes = work / notes.name
+        packaged_notes.write_text(windows_notes + "\n", encoding="utf-8", newline="\n")
         baseline = args.baseline_zip
         if baseline is None:
             baseline = work / "baseline.zip"
@@ -168,7 +179,7 @@ def main():
                 with baseline.open("xb") as stream:
                     shutil.copyfileobj(response, stream)
         extract_dependencies(baseline, payload)
-        freeze(source, payload, work)
+        freeze(source, payload, work, packaged_notes)
     write_package(source, payload, output, args.version)
 
 
