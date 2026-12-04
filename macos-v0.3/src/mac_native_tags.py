@@ -435,6 +435,14 @@ def verify_native_tags(app, report):
         original["title"], original["artist"], original["lyrics"] = ["原生标签测试"], ["本地艺人"], ["[00:01.00] 编辑稿"]
         original.add_picture(art)
         original.save()
+        cover_hashes = {}
+
+        def verify_cover_bytes(stage):
+            pictures = FLAC(file).pictures
+            assert len(pictures) == 1 and pictures[0].data == art.data, f"embedded artwork changed at {stage}"
+            cover_hashes[stage] = hashlib.sha256(pictures[0].data).hexdigest()
+
+        verify_cover_bytes("before_edit")
         file.with_suffix(".lrc").write_text("[00:02.00] 本地 LRC", encoding="utf-8")
         try:
             with patch("music_tags.ROOT", base):
@@ -454,6 +462,7 @@ def verify_native_tags(app, report):
                 press("tag.title", "edit", "修改后的本地曲目")
                 press("saveFields")
                 wait(lambda: not p.busy and FLAC(file).get("title") == ["修改后的本地曲目"], "field saved to FLAC")
+                verify_cover_bytes("after_title_save")
                 press("options")
                 wait(lambda: "sheet" in native.snapshot(), "AppKit matching options")
                 press("overwrite", "edit", True, sheet=True)
@@ -470,6 +479,7 @@ def verify_native_tags(app, report):
                 wait(lambda: "[00:01.50] 已编辑" in native.snapshot()["values"]["lyrics"], "lyrics shifted")
                 press("saveLyrics")
                 wait(lambda: not p.busy and "已编辑" in (FLAC(file).get("lyrics") or [""])[0], "lyrics saved to FLAC")
+                verify_cover_bytes("after_lyrics_save")
                 # Exercise the same AppKit sheet as a completed online search, with
                 # synthetic candidates so the regression suite stays local.
                 p.pick_online([{"title":"歌词候选","artist":"本地艺人","provider":"fixture","plainLyrics":"选中的歌词"}],
@@ -510,6 +520,7 @@ def verify_native_tags(app, report):
                     raise AssertionError("MusicTag page screenshot is blank")
                 return {"controls":before["classes"], "track_table":before["tables"]["tracks"],
                         "selected_field_saved":True, "lyrics_offset_and_save":True, "cover_thumbnail":True,
+                        "embedded_cover_sha256":cover_hashes,
                         "native_options_and_lyrics_candidate":True, "rename_preview":True, "context_copy":True,
                         "screenshot":shot.name, "capture_method":method,
                         "sha256":hashlib.sha256(shot.read_bytes()).hexdigest()}

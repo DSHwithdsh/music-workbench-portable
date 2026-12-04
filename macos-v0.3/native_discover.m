@@ -32,6 +32,7 @@
 @property (copy) NSArray *rows;
 @property (strong) NSData *buffer;
 @property BOOL applying;
+@property CGFloat lastTableWidth;
 @end
 
 @implementation MWDiscovery
@@ -179,6 +180,8 @@
     self.hint.frame = NSMakeRect(pad,MAX(y,h-26),available,19);
     // Leave enough room for an always-visible scrollbar and the inset table's margins.
     CGFloat tw=MAX(160,self.scroll.contentSize.width-20-self.table.intercellSpacing.width*5), remain=tw-88;
+    if (tw == self.lastTableWidth) return;
+    self.lastTableWidth = tw;
     NSArray *widths = @[@34,@(floor(remain*.44)),@(floor(remain*.24)),@(floor(remain*.32)),@54];
     for (NSUInteger i=0;i<widths.count;i++) self.table.tableColumns[i].width = [widths[i] doubleValue];
 }
@@ -295,21 +298,52 @@ int mw_discover_radio_png(void *handle, int scale, const char *path) {
     MWDiscovery *d = (__bridge MWDiscovery *)handle;
     if (d.footer.hidden || (scale != 1 && scale != 2) || !path) return 0;
     NSButton *radio = d.radios.firstObject;
-    NSRect bounds = radio.bounds;
-    // Draw the same live system control at both backing resolutions.
-    NSPDFImageRep *vector = [NSPDFImageRep imageRepWithData:[radio dataWithPDFInsideRect:bounds]];
-    if (!vector || NSIsEmptyRect(bounds)) return 0;
-    NSBitmapImageRep *bitmap = [[NSBitmapImageRep alloc] initWithBitmapDataPlanes:NULL
-        pixelsWide:(NSInteger)ceil(NSWidth(bounds))*scale pixelsHigh:(NSInteger)ceil(NSHeight(bounds))*scale
-        bitsPerSample:8 samplesPerPixel:4 hasAlpha:YES isPlanar:NO colorSpaceName:NSDeviceRGBColorSpace
-        bytesPerRow:0 bitsPerPixel:0];
-    bitmap.size = bounds.size;
-    [NSGraphicsContext saveGraphicsState];
-    [NSGraphicsContext setCurrentContext:[NSGraphicsContext graphicsContextWithBitmapImageRep:bitmap]];
-    [vector drawInRect:bounds];
-    [NSGraphicsContext restoreGraphicsState];
-    NSData *png = [bitmap representationUsingType:NSBitmapImageFileTypePNG properties:@{}];
-    return [png writeToFile:MWText(path) atomically:YES];
+    NSView *root = d.chrome.window.contentView;
+    NSView *parent = radio.superview;
+    NSRect bounds = radio.bounds, frame = radio.frame, full = root.bounds;
+    if (!root || !parent || NSIsEmptyRect(bounds) || NSIsEmptyRect(full)) return 0;
+    NSArray<NSView *> *siblings = parent.subviews;
+    NSUInteger index = [siblings indexOfObjectIdenticalTo:radio];
+    NSView *next = index != NSNotFound && index+1 < siblings.count ? siblings[index+1] : nil;
+    NSBitmapImageRep *bitmap = [root bitmapImageRepForCachingDisplayInRect:full];
+    if (!bitmap || bitmap.pixelsWide < 1 || bitmap.pixelsHigh < 1) return 0;
+    CGFloat sx = bitmap.pixelsWide / NSWidth(full), sy = bitmap.pixelsHigh / NSHeight(full);
+    // Aqua radio buttons on macOS 27 can produce an entirely transparent PDF.
+    // Re-render this same button, still attached to its real window, at the requested
+    // pixels-per-point ratio. Crop the composited bitmap without scaling any source pixels.
+    NSInteger width = lround(NSWidth(bounds)) * scale, height = lround(NSHeight(bounds)) * scale;
+    NSRect destination = NSMakeRect(NSMinX(full)+round(32*sx)/sx, NSMinY(full)+round(64*sy)/sy,
+                                    width/sx, height/sy);
+    MWDiscoverySurface *probe = [[MWDiscoverySurface alloc] initWithFrame:destination];
+    [root addSubview:probe positioned:NSWindowAbove relativeTo:nil];
+    CGFloat oldContentsScale = radio.layer.contentsScale;
+    @try {
+        probe.bounds = NSMakeRect(0,0,NSWidth(bounds),NSHeight(bounds));
+        [radio removeFromSuperview];
+        [probe addSubview:radio];
+        radio.frame = probe.bounds;
+        if (radio.layer) radio.layer.contentsScale = scale;
+        radio.needsDisplay = YES;
+        [root layoutSubtreeIfNeeded];
+        [d.chrome.window displayIfNeeded];
+        [root cacheDisplayInRect:full toBitmapImageRep:bitmap];
+        CGFloat top = root.isFlipped ? NSMinY(destination)-NSMinY(full) : NSMaxY(full)-NSMaxY(destination);
+        CGRect rect = CGRectMake(round((NSMinX(destination)-NSMinX(full))*sx), round(top*sy), width, height);
+        CGImageRef cropped = CGImageCreateWithImageInRect(bitmap.CGImage,rect);
+        if (!cropped) return 0;
+        NSBitmapImageRep *image = [[NSBitmapImageRep alloc] initWithCGImage:cropped];
+        CGImageRelease(cropped);
+        NSData *png = [image representationUsingType:NSBitmapImageFileTypePNG properties:@{}];
+        return [png writeToFile:MWText(path) atomically:YES];
+    } @finally {
+        [radio removeFromSuperview];
+        [parent addSubview:radio positioned:next ? NSWindowBelow : NSWindowAbove relativeTo:next];
+        radio.frame = frame;
+        radio.bounds = bounds;
+        if (radio.layer && oldContentsScale > 0) radio.layer.contentsScale = oldContentsScale;
+        [probe removeFromSuperview];
+        [parent setNeedsDisplay:YES];
+    }
 }
 void mw_discover_detach(void *handle) {
     MWDiscovery *d=CFBridgingRelease(handle); d.applying=YES;

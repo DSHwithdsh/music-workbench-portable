@@ -12,7 +12,7 @@ def main():
     failed = False
     # Each process owns its Tk/AppKit event loop and its own diagnostic data.
     # Run in order because the macOS runner has one desktop and one clipboard.
-    for page in ("tags", "library", "forms", "window_restore"):
+    for page in ("queue", "tags", "library", "forms", "window_restore"):
         report = output / f"probe-{page}.json"
         log = output / f"probe-{page}.log"
         report.unlink(missing_ok=True)

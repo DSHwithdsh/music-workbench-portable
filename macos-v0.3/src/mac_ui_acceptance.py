@@ -97,6 +97,38 @@ def service_badge_evidence(picture, badge, method):
             "crop_pixels": [left, top, right, bottom], "green_ink_samples": ink, "green_fill_samples": fill}
 
 
+def radio_ink(picture, rect, size):
+    """Measure the live selected radio indicator and the title separately, in points."""
+    left, top, right, bottom = rect
+    assert 0 <= left < right <= picture.width() and 0 <= top < bottom <= picture.height(), rect
+    sx, sy = (right-left)/size[0], (bottom-top)/size[1]
+    colors = Counter()
+    pixels = []
+    for x in range(left, right):
+        for y in range(top, bottom):
+            if not picture.transparency_get(x, y):
+                rgb = picture.get(x, y)[:3]
+                colors[rgb] += 1
+                pixels.append(((x-left+.5)/sx, (y-top+.5)/sy, rgb))
+    assert len(colors) > 8, ("radio is transparent or empty", rect, colors.most_common(4))
+    background = colors.most_common(1)[0][0]
+    regions = {"indicator": [], "title": []}
+    for px, py, rgb in pixels:
+        if max(abs(a-b) for a, b in zip(rgb, background)) < 54:
+            continue
+        regions["indicator" if px < 19 else "title"].append((px, py))
+    result = {}
+    for key, ink in regions.items():
+        assert ink, (key, rect, background)
+        xx, yy = zip(*ink)
+        bounds = [round(min(xx), 2), round(min(yy), 2), round(max(xx), 2), round(max(yy), 2)]
+        area = len(ink)/(sx*sy)
+        assert area >= (36 if key == "indicator" else 55), (key, bounds, area)
+        assert bounds[2]-bounds[0] >= (8 if key == "indicator" else 38) and bounds[3]-bounds[1] >= 5, (key, bounds)
+        result[key] = {"bounds_pt": bounds, "area_pt2": round(area, 2)}
+    return result
+
+
 def row_colors(picture, rect):
     """Measure the background and repeated, highest-contrast ink in a rendered cell."""
     left, top, right, bottom = rect
@@ -765,6 +797,9 @@ def check_native(app, report):
     window_sizes = {"screen_points": screen, "initial_points": initial, "product_minimum_points": [min_width, min_height],
                     "regular_points": [regular_width, regular_height], "compact_points": [compact_width, min_height],
                     "compact_is_stress_test": stress}
+    assert bridge.discover.press("output", 0)
+    wait_for(root, lambda: app.mode.get() == "both" and bridge.discover.snapshot()["radios"][0]["on"],
+             "Could not select the radio used for Retina rendering checks")
     for layout, appearance in (("light", "light"), ("dark", "dark"), ("compact", "light")):
         if layout == "compact":
             if stress:
@@ -800,19 +835,42 @@ def check_native(app, report):
         images[layout] = capture(root, bridge, report.with_name(f"{report.stem}-{layout}.png"))
         images[layout]["radio_controls"] = discovery["radios"]
         images[layout]["duration_column"] = {"x": x, "width": width, "table_width": vw}
-    for idx, mode in enumerate(("both", "flac", "aac", "none", "active")):
-        assert bridge.discover.press("output", idx)
-        wait_for(root, lambda: app.mode.get() == mode and bridge.discover.snapshot()["radios"][idx]["on"],
-                 f"Native radio failed to select {mode}")
+    # Map AppKit points in the footer onto the full-window PNG that was actually inspected.
+    actual = tk.PhotoImage(master=root, file=str(report.with_name(images["compact"]["file"])))
+    radio = discovery["radios"][0]
+    assert radio["on"] and radio["id"] == "both"
+    x, y, width, height = radio["frame"]
+    fx, fy, _, _, rw, rh = bridge.discover.frames[1]
+    cw, ch = badge["content_size"]
+    x += fx*cw/rw
+    y += fy*ch/rh
+    transform = screen_transform(actual, badge, images["compact"]["method"], (cw, ch))
+    region = transform.rect(x, y, x+width, y+height)
+    reference = radio_ink(actual, region, (width, height))
     radio_samples = {}
     for scale in (1, 2):
         path = report.with_name(f"{report.stem}-native-radio-{scale}x.png")
         assert bridge.discover.radio_png(scale, path)
         sample = tk.PhotoImage(master=root, file=str(path))
-        assert len({sample.get(x, y) for x in range(sample.width()) for y in range(sample.height())}) > 8
+        assert [sample.width(), sample.height()] == [round(width)*scale, round(height)*scale]
+        ink = radio_ink(sample, [0, 0, sample.width(), sample.height()], (width, height))
+        for element, expected in reference.items():
+            bounds, area = ink[element]["bounds_pt"], ink[element]["area_pt2"]
+            assert max(abs(a-b) for a,b in zip(bounds, expected["bounds_pt"])) < 3, (element, reference, ink)
+            assert .62 <= area/expected["area_pt2"] <= 1.55, (element, reference, ink)
         radio_samples[str(scale)] = {"pixels": [sample.width(), sample.height()], "file": path.name,
-                                     "sha256": hashlib.sha256(path.read_bytes()).hexdigest()}
+                                     "sha256": hashlib.sha256(path.read_bytes()).hexdigest(), "ink": ink,
+                                     "window_crop_pixels": region, "window_ink": reference}
+        if scale == 2:
+            split = sum(len({sample.get(x+dx, y+dy) for dx in (0, 1) for dy in (0, 1)}) > 1
+                        for x in range(0, sample.width(), 2) for y in range(0, sample.height(), 2))
+            assert split >= 20, ("2x radio lacks additional edge samples", split)
+            radio_samples["2"]["subpixel_edges"] = split
     assert radio_samples["2"]["pixels"] == [2*n for n in radio_samples["1"]["pixels"]]
+    for idx, mode in enumerate(("both", "flac", "aac", "none", "active")):
+        assert bridge.discover.press("output", idx)
+        wait_for(root, lambda: app.mode.get() == mode and bridge.discover.snapshot()["radios"][idx]["on"],
+                 f"Native radio failed to select {mode}")
     assert bridge.discover.press("select", 1)
     wait_for(root, lambda: app.current_item == songs[1], "Native catalogue selection did not update the album header")
     with patch.object(app, "copy_lines") as copy:
@@ -867,6 +925,48 @@ def check_native(app, report):
             "reduced_transparency": state["reduced_transparency"], "increased_contrast": state["increased_contrast"]}
 
 
+def probe_queue(app, report):
+    """Run the queue’s controls and raster checks on a fresh, offline window."""
+    bridge, root = app.native_glass, app.root
+    app.render_catalog({"mode": "search", "url": "", "country": "gb", "items": [
+        {"kind": "song", "trackId": number, "collectionId": 100, "trackName": title,
+         "artistName": "测试艺人", "collectionName": "验收专辑"}
+        for number, title in ((101, "前奏曲"), (102, "赋格"))]})
+    with patch.object(app, "has_existing_service", return_value=True):
+        app.show_service_ports({10020: True, 20020: True})
+    root.lift()
+    root.focus_force()
+    bridge.sync()
+    wait_for(root, lambda: bridge.snapshot()["search"]["window_key"], "Queue probe window did not become key")
+
+    footer = {}
+    original_mode = app.mode.get()
+    try:
+        for page, i, mode in (("convert", 1, "flac"), ("queue", 2, "aac")):
+            assert bridge.press(page)
+            wait_for(root, lambda: app.current_page == page and
+                     bridge.discover.snapshot()["footer_visible"] and not bridge.discover.snapshot()["visible"],
+                     f"Missing shared output controls on {page}")
+            assert bridge.discover.snapshot()["radios"][i]["hit_test"], page
+            assert bridge.discover.press("output", i), page
+            wait_for(root, lambda: app.mode.get() == mode and bridge.discover.snapshot()["radios"][i]["on"],
+                     f"Output selection did not reach the controller from {page}")
+            footer[page] = mode
+        assert bridge.press("settings")
+        wait_for(root, lambda: app.current_page == "settings" and not bridge.discover.snapshot()["footer_visible"],
+                 "Shared output controls covered settings")
+        assert not bridge.discover.press("output", 0) and app.mode.get() == "aac"
+        footer["hidden_on_settings"] = True
+    finally:
+        app.mode.set(original_mode)
+        bridge.sync()
+
+    controls = check_queue_actions(app)
+    editor = check_link_editor(app)
+    pictures, tables = capture_task_rows(app, report)
+    return {"footer": footer, "controls": controls, "link_editor": editor, "tables": tables, "screenshots": pictures}
+
+
 def run_gui_smoke(report, probe_page=None):
     if probe_page is not None:
         from mac_native_tags import verify_native_tags
@@ -874,7 +974,7 @@ def run_gui_smoke(report, probe_page=None):
         from mac_native_forms import verify_native_forms
         from mac_stability import verify_native_stability
         probes = {"tags": verify_native_tags, "library": verify_native_library,
-                  "forms": verify_native_forms, "window_restore": verify_native_stability}
+                  "forms": verify_native_forms, "window_restore": verify_native_stability, "queue": probe_queue}
         if probe_page not in probes:
             raise ValueError(f"Unknown native page probe: {probe_page}")
     report = Path(report)
