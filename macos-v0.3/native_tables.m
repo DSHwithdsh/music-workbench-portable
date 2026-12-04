@@ -115,16 +115,16 @@ static NSString *MWTableString(id value) {
 }
 
 static NSColor *MWStatusColor(NSString *state) {
-    if ([@[@"success", @"failed", @"active"] containsObject:state]) {
+    if ([@[@"success", @"failed", @"active", @"muted"] containsObject:state]) {
         return [NSColor colorWithName:nil dynamicProvider:^NSColor *(NSAppearance *appearance) {
             BOOL dark = [[appearance bestMatchFromAppearancesWithNames:@[NSAppearanceNameAqua, NSAppearanceNameDarkAqua]]
                          isEqualToString:NSAppearanceNameDarkAqua];
             if ([state isEqualToString:@"success"]) return MWColor(dark ? 0x8de2a5 : 0x126438);
             if ([state isEqualToString:@"failed"]) return MWColor(dark ? 0xffa5a5 : 0xb02b35);
+            if ([state isEqualToString:@"muted"]) return MWColor(dark ? 0xc5c5ce : 0x565660);
             return MWColor(dark ? 0x8bc7ff : 0x195b9c);
         }];
     }
-    if ([state isEqualToString:@"muted"]) return NSColor.secondaryLabelColor;
     return NSColor.labelColor;
 }
 
