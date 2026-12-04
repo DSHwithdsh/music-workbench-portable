@@ -27,8 +27,8 @@ def main():
     tk.Label(root, text="Launcher reopen test").pack(padx=40, pady=30)
     assert "MUSIC_WORKBENCH_REOPEN_FD" in os.environ, "Launcher did not pass the reopen receiver"
     install_reopen(root)
-    def count():
-        return int(root.tk.call("set", "::musicWorkbench::reopenCount"))
+    def count(name):
+        return int(root.tk.call("set", "::musicWorkbench::" + name))
 
     def wait(check, message):
         deadline = time.monotonic() + 18
@@ -39,27 +39,36 @@ def main():
             time.sleep(.04)
         raise RuntimeError(message)
 
+    routes = []
     try:
         wait(root.winfo_ismapped, "Initial GUI did not appear")
         first = int(root.winfo_id())
-        root.iconify()
-        wait(lambda: root.state() == "iconic", "Original window did not minimise")
-        before = count()
         time.sleep(1)  # Make the GUI and its lease observable to the external quit checker.
-        subprocess.run(["/usr/bin/open", "-a", outer], check=True, timeout=12)
-        wait(lambda: count() > before and root.state() == "normal" and root.winfo_ismapped(),
-             "Argument-free open did not restore the original window")
-        assert int(root.winfo_id()) == first
-        count_result = count() - before
-        forwards = int(root.tk.call("set", "::musicWorkbench::forwardedCount"))
+        for route, command, require_fifo in (("LaunchServices", ["/usr/bin/open", "-a", outer], False),
+                                             ("outer executable", [launcher], True)):
+            root.iconify()
+            wait(lambda: root.state() == "iconic", route + ": original window did not minimise")
+            before, forwarded_before = count("reopenCount"), count("forwardedCount")
+            record = {"route": route, "window_id_before": first, "reopen_count_before": before,
+                      "forwarded_count_before": forwarded_before}
+            routes.append(record)
+            try:
+                subprocess.run(command, check=True, timeout=12)
+                wait(lambda: root.state() == "normal" and root.winfo_ismapped()
+                     and (not require_fifo or count("forwardedCount") > forwarded_before),
+                     route + ": original window did not restore or required FIFO notification did not arrive")
+            finally:
+                record.update(window_id_after=int(root.winfo_id()), window_state_after=root.state(),
+                              reopen_count_delta=count("reopenCount") - before,
+                              forwarded_count_delta=count("forwardedCount") - forwarded_before)
+            assert record["window_id_after"] == first, record
         root.protocol("WM_DELETE_WINDOW", root.destroy)
         root.tk.call("eval", root.protocol("WM_DELETE_WINDOW"))
         assert not root.tk.call("info", "commands", ".")
-        result = {"callback_errors": [], "preserved_window_id": first, "reopen_count": count_result,
-                  "forwarded_reopen_count": forwards,
+        result = {"callback_errors": [], "preserved_window_id": first, "routes": routes,
                   "normal_quit": {"route": "WM_DELETE_WINDOW", "window_destroyed": True, "gui_pid": os.getpid()}}
     except Exception as exc:
-        result = {"callback_errors": [str(exc)], "traceback": traceback.format_exc()}
+        result = {"callback_errors": [str(exc)], "traceback": traceback.format_exc(), "routes": routes}
     report.write_text(json.dumps(result, indent=2))
     return int(bool(result["callback_errors"]))
 
