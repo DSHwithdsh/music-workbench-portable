@@ -131,18 +131,30 @@ def check_native(app, report):
     assert tuple(app.catalog_tree.item(row, "values")[1] for row in app.catalog_tree.get_children()) == titles
 
     images = {}
-    compact_width, compact_height = root.minsize()
-    regular_width = max(root.winfo_width(), app.px(1220), compact_width + app.px(160))
-    regular_height = root.winfo_height()
-    # Hosted displays can be only 1024pt wide. The AppKit view cache captures the
-    # entire content view even when the regular window extends beyond that display.
-    wm_width, wm_height = root.maxsize()
-    root.maxsize(max(wm_width, regular_width), wm_height)
+    min_width, min_height = root.minsize()
+    screen = [root.winfo_screenwidth(), root.winfo_screenheight()]
+    initial = [root.winfo_width(), root.winfo_height()]
+    if initial[0] - min_width < app.px(80):
+        # Try the remaining on-screen space. Aqua can grant less than Tk requests.
+        requested = max(initial[0], min(screen[0], app.px(1220), root.maxsize()[0]))
+        root.geometry(f"{requested}x{initial[1]}+0+0")
+        settled = tk.BooleanVar(root)
+        root.after(250, lambda: settled.set(True))
+        root.wait_variable(settled)
+    regular_width, regular_height = root.winfo_width(), root.winfo_height()
+    stress = regular_width - min_width < app.px(80)
+    compact_width = min(app.px(900), regular_width - app.px(80)) if stress else min_width
+    window_sizes = {"screen_points": screen, "initial_points": initial, "product_minimum_points": [min_width, min_height],
+                    "regular_points": [regular_width, regular_height], "compact_points": [compact_width, min_height],
+                    "compact_is_stress_test": stress}
     for layout, appearance in (("light", "light"), ("dark", "dark"), ("compact", "light")):
-        width, height = (compact_width, compact_height) if layout == "compact" else (regular_width, regular_height)
-        root.geometry(f"{width}x{height}+0+0")
-        wait_for(root, lambda: root.winfo_width() == width and root.winfo_height() == height,
-                 f"Could not resize the {layout} window to {width}x{height} (got {root.geometry()})")
+        if layout == "compact":
+            if stress:
+                # Only this disposable acceptance window can go below the product minimum.
+                root.minsize(compact_width, min_height)
+            root.geometry(f"{compact_width}x{min_height}+0+0")
+            wait_for(root, lambda: root.winfo_width() == compact_width and root.winfo_height() == min_height,
+                     f"Could not size the compact window to {compact_width}x{min_height}; {window_sizes}")
         assert bridge.set_appearance(appearance), appearance
         wait_for(root, lambda: snapshot()["dark"] == (appearance == "dark"), "Appearance did not change")
         # Allow AppKit's appearance transition and Tk's palette/layout callback to settle.
@@ -171,11 +183,12 @@ def check_native(app, report):
         images[layout]["duration_column"] = {"x": x, "width": cell_width, "table_width": tree.winfo_width()}
     assert images["light"]["window_points"][0] > images["compact"]["window_points"][0]
     assert images["light"]["content_luma"] - images["dark"]["content_luma"] > 35, images
+    root.minsize(min_width, min_height)
     assert bridge.set_appearance("system")
     return {"status": "passed", "material": state["material"], "search_material": search["material"],
             "navigation": list(PAGES), "service_buttons": ["prepare", "refresh"],
             "search_field_received_focus": True, "search_rows": len(songs),
-            "screenshots": images,
+            "screenshots": images, "window_sizes": window_sizes,
             "reduced_transparency": state["reduced_transparency"], "increased_contrast": state["increased_contrast"]}
 
 

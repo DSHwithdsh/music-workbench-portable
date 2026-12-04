@@ -293,13 +293,14 @@ class AppleMusicApp(MusicApp):
             button.pack(side="left", padx=px(0, 9))
             self.preset_buttons.append(button)
         self.active_output = tk.StringVar()
-        active = ttk.Radiobutton(options, style="Bar.TRadiobutton", textvariable=self.active_output,
-                                 variable=self.mode, value="active")
+        active = ttk.Radiobutton(options, style="OutputPreset.Bar.TRadiobutton", textvariable=self.active_output,
+                                 variable=self.mode, value="active", justify="left")
         active.grid(row=0, column=1, sticky="w")
         self.preset_buttons.append(active)
         self.output_library_button = ttk.Button(options, text="打开音乐库", command=self.open_output)
         self.output_library_button.grid(row=0, column=2, sticky="e", padx=px(10, 0))
-        options.bind("<Configure>", self.layout_output_options)
+        for event in ("<Map>", "<Configure>"):
+            options.bind(event, lambda _: options.after_idle(self.layout_output_options))
         self.phase_label = ttk.Label(bottom, textvariable=self.phase, wraplength=px(750), style="Bar.TLabel")
         self.phase_label.pack(anchor="w", pady=px(3, 0))
         progress_row = ttk.Frame(bottom, style="Bar.TFrame")
@@ -342,6 +343,12 @@ class AppleMusicApp(MusicApp):
     def layout_output_options(self, event=None):
         options, active = self.output_options, self.preset_buttons[-1]
         if not options.winfo_ismapped():
+            return
+        wrap_width = max(1, options.winfo_width() - self.px(40))
+        style = ttk.Style(options)
+        if str(style.lookup("OutputPreset.Bar.TRadiobutton", "wraplength")) != str(wrap_width):
+            style.configure("OutputPreset.Bar.TRadiobutton", wraplength=wrap_width)
+            options.after_idle(self.layout_output_options)
             return
         needed = (self.output_formats.winfo_reqwidth() + active.winfo_reqwidth()
                   + self.output_library_button.winfo_reqwidth() + self.px(10))

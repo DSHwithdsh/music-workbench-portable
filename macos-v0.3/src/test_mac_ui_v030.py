@@ -7,6 +7,7 @@ import unittest
 from unittest.mock import Mock, patch
 
 from apple_music_ui import AppleMusicApp
+from freac_engine import save_custom_preset
 from music_core import AUTOMATION_OPTIONS, Settings
 from music_tags_ui import TagPanel
 
@@ -91,6 +92,40 @@ class MacWindowTests(unittest.TestCase):
                 with self.subTest(column=column):
                     self.assertEqual(str(table.column(column, "anchor")), anchor)
                     self.assertEqual(str(table.heading(column, "anchor")), anchor)
+
+    def test_compact_catalog_duration_and_output_presets_remain_visible(self):
+        app = AppleMusicApp(self.root, interactive=False)
+        tree = app.catalog_tree
+        row = tree.insert("", "end", values=("1", "曲名", "艺人", "专辑", "03:56"))
+        self.root.minsize(800, 550)
+        self.root.deiconify()
+        for width in (1004, 1220, 900, 1004):
+            self.root.geometry(f"{width}x700")
+            self.root.update()
+            x, _, time_width, _ = tree.bbox(row, "time")
+            self.assertGreater(time_width, 0)
+            self.assertLessEqual(x + time_width, tree.winfo_width())
+            self.assertEqual(str(tree.heading("time", "anchor")), "e")
+            for button in (*app.preset_buttons, app.output_library_button):
+                self.assertTrue(button.winfo_ismapped())
+                self.assertGreaterEqual(button.winfo_width(), button.winfo_reqwidth())
+        # A manual trade between two column widths should survive a new layout pass.
+        artist_width = tree.column("artist", "width") + 10
+        tree.column("title", width=tree.column("title", "width") - 10)
+        tree.column("artist", width=artist_width)
+        self.root.update()
+        app.fit_catalog_columns()
+        self.assertEqual(tree.column("artist", "width"), artist_width)
+        name = "车载无损归档" * 8
+        save_custom_preset(app.settings, name, "aac_256")
+        app.refresh_profiles()
+        self.root.update()
+        active = app.preset_buttons[-1]
+        self.assertIn(name, app.active_output.get())
+        self.assertEqual(int(active.grid_info()["row"]), 1)
+        self.assertGreaterEqual(active.winfo_width(), active.winfo_reqwidth())
+        self.assertGreaterEqual(active.winfo_rooty(), app.output_library_button.winfo_rooty()
+                                + app.output_library_button.winfo_height())
 
     def test_queue_context_retry_and_finder_reveal(self):
         app = AppleMusicApp(self.root, interactive=False)
