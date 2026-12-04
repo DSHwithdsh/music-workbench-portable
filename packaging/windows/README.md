@@ -1,11 +1,11 @@
-# 在 Windows 上重建 v0.3.1 便携包
+# 在 Windows 上重建 v0.3.2 便携包
 
 使用 64 位 Windows 上的 CPython 3.14.7，并安装 Python 的 Tcl/Tk 组件。克隆完整仓库后，在仓库根目录打开 PowerShell。
 
 ```powershell
 py -3.14 -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r packaging/windows/requirements.txt
-.\.venv\Scripts\python.exe packaging/windows/build_portable.py --output build/v0.3.1-portable
+.\.venv\Scripts\python.exe packaging/windows/build_portable.py --output build/v0.3.2-portable
 ```
 
 `--output` 指定尚不存在的目录。脚本默认下载已发布的 v0.2.0 便携 ZIP，验证 SHA256 后提取其中的工具、服务资源与许可。已有该 ZIP 时，把 `--baseline-zip <文件路径>` 加在最后一行即可使用本地副本。
@@ -31,6 +31,6 @@ foreach ($test in @('gui-smoke', 'self-test', 'tag-self-test')) {
 
 ## 构建安装器
 
-将 [v0.2 安装器的 installer.iss 和安装提示.txt](../v0.2-local) 复制到新的安装器构建目录，将重建结果中的 `MusicWorkbench` 文件夹复制为该目录内的 `payload/MusicWorkbench`。在此副本中创建内容为 `0.3.1`（末尾一个 LF） 的 `payload/MusicWorkbench/.music-workbench-installer`，并记录新文件的 SHA256 到该副本的 `MANIFEST.sha256`。用 [Inno Setup](https://jrsoftware.org/isinfo.php) 打开 `installer.iss` 并编译，成品放到该构建目录内的 `release`。本版使用 Inno Setup 7.1.1。
+将 [v0.2 安装器的 installer.iss 和安装提示.txt](../v0.2-local) 复制到新的安装器构建目录，将重建结果中的 `MusicWorkbench` 文件夹复制为该目录内的 `payload/MusicWorkbench`。在此副本中创建内容为 `0.3.2`（末尾一个 LF） 的 `payload/MusicWorkbench/.music-workbench-installer`，并记录新文件的 SHA256 到该副本的 `MANIFEST.sha256`。用 [Inno Setup](https://jrsoftware.org/isinfo.php) 打开 `installer.iss` 并编译，成品放到该构建目录内的 `release`。本版使用 Inno Setup 7.1.1。
 
 直接运行生成的 EXE 可测试标准安装。通过 `/PORTABLE=1` 可测试仅解包行为。若改动安装、卸载或升级路径，分别检查快捷方式、卸载登记和用户数据保留。

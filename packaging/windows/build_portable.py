@@ -137,7 +137,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, required=True, help="New output directory")
     parser.add_argument("--baseline-zip", type=Path, help="Existing copy of the published ZIP")
-    parser.add_argument("--version", default="0.3.1")
+    parser.add_argument("--version", default="0.3.2")
     args = parser.parse_args()
     if len(args.version.split(".")) != 3 or not all(
         part.isascii() and part.isdecimal() for part in args.version.split(".")
