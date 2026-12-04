@@ -370,7 +370,7 @@
         NSView *v = self.controls[key];
         if ([v isKindOfClass:NSTextView.class]) values[key] = [(NSTextView *)v string];
         if ([v isKindOfClass:NSTextField.class]) values[key] = [(NSTextField *)v stringValue];
-        if ([v isKindOfClass:NSImageView.class]) values[key] = @([(NSImageView *)v image] != nil);
+        if ([v isKindOfClass:NSImageView.class]) values[key] = [(NSImageView *)v image] ? @YES : @NO;
     }
     return @{@"classes":classes, @"shown":shown, @"tables":tables, @"values":values, @"tab":@(self.tab),
              @"visible":@(!self.outer.hidden && self.outer.window != nil), @"viewport":MWRect(self.outer.frame)};

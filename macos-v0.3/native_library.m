@@ -70,7 +70,7 @@
 @implementation MWLibraryPane
 - (BOOL)isFlipped { return YES; }
 - (void)layout { [super layout]; [self.host layout]; }
-- (void)drawRect:(NSRect)dirty { [NSColor.windowBackgroundColor setFill]; NSRectFill(dirty); }
+- (void)drawRect:(NSRect)dirty { [NSColor.windowBackgroundColor setFill]; NSRectFill(NSIntersectionRect(dirty,self.bounds)); }
 @end
 @implementation MWAlbumGrid
 - (NSMenu *)menuForEvent:(NSEvent *)event {
@@ -112,7 +112,7 @@
     _buttons = [NSMutableDictionary dictionary]; _covers = [NSCache new]; _requested = [NSMutableSet set];
     _covers.countLimit = 160;
     _covers.totalCostLimit = 32 * 1024 * 1024;
-    _pane = [MWLibraryPane new]; _pane.host = self; _pane.hidden = YES;
+    _pane = [MWLibraryPane new]; _pane.host = self; _pane.hidden = YES; _pane.clipsToBounds = YES;
     _icon = [NSImageView imageViewWithImage:[NSImage imageWithSystemSymbolName:@"music.note.list" accessibilityDescription:nil]];
     _icon.contentTintColor = NSColor.controlAccentColor;
     _heading = MWLabel(@"我的音乐库",24,NSFontWeightBold,NSColor.labelColor);

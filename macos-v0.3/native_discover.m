@@ -16,7 +16,7 @@
 @end
 @implementation MWDiscoverySurface
 - (BOOL)isOpaque { return YES; }
-- (void)drawRect:(NSRect)rect { [NSColor.windowBackgroundColor setFill]; NSRectFill(rect); }
+- (void)drawRect:(NSRect)rect { [NSColor.windowBackgroundColor setFill]; NSRectFill(NSIntersectionRect(rect,self.bounds)); }
 @end
 
 @interface MWDiscovery : NSObject <NSTableViewDelegate,NSTableViewDataSource>
@@ -57,6 +57,7 @@
     _chrome = c;
     _page = [MWDiscoverySurface new]; _footer = [MWDiscoverySurface new];
     for (NSView *view in @[_page,_footer]) {
+        view.clipsToBounds = YES;
         view.hidden = YES;
         [c.window.contentView addSubview:view positioned:NSWindowAbove relativeTo:nil];
     }
