@@ -6,6 +6,7 @@ import sys
 import tkinter as tk
 import uuid
 from mac_task_tables import NativeTaskTables
+from mac_link_editor import NativeLinkEditor
 
 
 _Action = ctypes.CFUNCTYPE(None, ctypes.c_char_p)
@@ -65,7 +66,8 @@ class MacGlass:
         self.queue_state = None
         self.queue_geometry = None
         self.tables = None
-        for slot in (app.sidebar_slot, app.search_slot, *app.queue_native_slots):
+        self.links = None
+        for slot in (app.sidebar_slot, app.search_slot, app.queue_links_slot, *app.queue_native_slots):
             slot.bind("<Map>", self._schedule_layout, add="+")
             slot.bind("<Configure>", self._schedule_layout, add="+")
         app.queue_tabs.bind("<<NotebookTabChanged>>", self._sync_queue_controls, add="+")
@@ -104,6 +106,7 @@ class MacGlass:
             self.app.install_native_queue_rows()
             if hasattr(self.lib, "mw_table_attach"):
                 self.tables = NativeTaskTables(self)
+            self.links = NativeLinkEditor.attach(self)
             self.root.bind("<Command-f>", self._focus_search, add="+")
             for i, page in enumerate(self.app.pages, 1):
                 self.root.bind(f"<Command-Key-{i}>", lambda _, key=page: self._page_shortcut(key), add="+")
@@ -132,6 +135,8 @@ class MacGlass:
                 self.queue_geometry = queue_frames
         if self.tables:
             self.tables.sync()
+        if self.links:
+            self.links.layout()
 
     def _sync_queue_controls(self, event=None):
         if not self.handle:
@@ -139,6 +144,8 @@ class MacGlass:
         app = self.app
         if self.tables:
             self.tables.sync()
+        if self.links:
+            self.links.layout()
         if app.current_page != "queue":
             if self.queue_geometry is not None:
                 for group in range(len(app.queue_native_slots)):
@@ -217,12 +224,22 @@ class MacGlass:
                     var.set(value)
 
     def _action(self, raw):
-        if not self.handle or not raw or self.root.grab_current():
+        if not self.handle or not raw:
             return
         action = raw.decode("utf-8")
+        if action == "linksChanged":
+            # Opening a Tk dialog can make AppKit commit the last marked text as
+            # its view loses focus. A modal grab must not discard that edit.
+            if self.links and not self.app.closing:
+                self.links.receive()
+            return
+        if self.root.grab_current():
+            return
         if action.startswith("tableEvent:"):
             if self.tables:
                 self.tables.receive(json.loads(action.removeprefix("tableEvent:")))
+        elif action == "linksEditing" and self.links:
+            self.app.queue_links_slot.focus_set()
         elif action == "searchEditing":
             self.app.search_slot.focus_set()
         elif action == "searchChanged":
@@ -259,6 +276,8 @@ class MacGlass:
 
     def _destroy(self, event):
         if event.widget is self.root and self.handle:
+            if self.links:
+                self.links.close()
             if self.tables:
                 self.tables.close()
             self.lib.mw_glass_detach(self.handle)
@@ -281,6 +300,8 @@ class MacGlass:
         state = json.loads(self.lib.mw_glass_snapshot(self.handle))
         if self.tables:
             state["table"] = self.tables.snapshot()
+        if self.links:
+            state["link_editor"] = self.links.snapshot()
         return state
 
     def capture_png(self, path):

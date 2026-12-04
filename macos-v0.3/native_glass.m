@@ -106,6 +106,7 @@ static BOOL MWDark(NSWindow *window) {
 @property (strong) NSMutableDictionary<NSString *, NSButton *> *queueButtons;
 @property (strong) NSSegmentedControl *queueSegments;
 @property (weak) NSScrollView *taskTableScroll;
+@property (weak) NSScrollView *linksScroll;
 @property BOOL queueLogExpanded;
 @property (copy) NSString *selected;
 @property (copy) NSArray<NSString *> *countryChoices;
@@ -349,11 +350,13 @@ static NSView *MWGlass(NSView *content, CGFloat radius) {
         handler:^NSEvent *(NSEvent *event) {
             MWChrome *c = weakController;
             NSWindow *w = c.window;
-            if (w && event.window == w && !w.attachedSheet && c.query.currentEditor) {
+            if (w && event.window == w && !w.attachedSheet &&
+                (c.query.currentEditor || (c.linksScroll && w.firstResponder == c.linksScroll.documentView))) {
                 NSView *root = w.contentView;
                 NSPoint p = [root convertPoint:event.locationInWindow fromView:nil];
                 if (NSPointInRect(p, root.bounds) && !NSPointInRect(p, c.searchGlass.frame) &&
-                    !NSPointInRect(p, c.sidebarGlass.frame)) [w makeFirstResponder:root];
+                    !NSPointInRect(p, c.sidebarGlass.frame) &&
+                    (!c.linksScroll || c.linksScroll.hidden || !NSPointInRect(p, c.linksScroll.frame))) [w makeFirstResponder:root];
             }
             return event;
         }];
@@ -638,6 +641,10 @@ void mw_glass_sidebar_state(void *handle, const char *selected, const char *serv
     if (!c || !NSThread.isMainThread) return;
     c.selected = MWText(selected);
     if (![c.selected isEqualToString:@"queue"]) c.taskTableScroll.hidden = YES;
+    if (![c.selected isEqualToString:@"queue"] && c.linksScroll) {
+        if (c.window.firstResponder == c.linksScroll.documentView) [c.window makeFirstResponder:c.window.contentView];
+        c.linksScroll.hidden = YES;
+    }
     for (NSView *view in c.queueGroups) view.hidden = ![c.selected isEqualToString:@"queue"] || NSIsEmptyRect(view.frame);
     for (MWNavButton *button in c.buttons.allValues) {
         BOOL chosen = [button.key isEqualToString:c.selected];
@@ -895,9 +902,11 @@ void mw_glass_detach(void *handle) {
     for (NSButton *button in c.queueButtons.allValues) button.target = nil;
     for (NSView *group in c.queueGroups) [group removeFromSuperview];
     [c.taskTableScroll removeFromSuperview];
+    [c.linksScroll removeFromSuperview];
     [c.searchGlass removeFromSuperview];
     [c.sidebarGlass removeFromSuperview];
 }
 
 // Built in the same translation unit so the table shares the existing window and action bridge.
 #import "native_tables.m"
+#import "native_links.m"

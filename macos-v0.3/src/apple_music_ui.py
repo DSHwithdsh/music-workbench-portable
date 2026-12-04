@@ -450,7 +450,9 @@ class AppleMusicApp(MusicApp):
     def build_queue(self, page):
         px = self.px
         self.heading(page, "下载与任务")
-        link_card = card(page, highlightthickness=px(1), padx=px(10), pady=px(8))
+        self.queue_links_slot = ttk.Frame(page, takefocus=False)
+        self.queue_links_slot.pack(fill="x")
+        link_card = self.queue_links_fallback = card(self.queue_links_slot, highlightthickness=px(1), padx=px(10), pady=px(8))
         link_card.pack(fill="x")
         self.links = scrolledtext.ScrolledText(link_card, height=2, font=("PingFang SC", 10), wrap="word", relief="flat", borderwidth=0, padx=px(9), pady=px(8))
         self.links.pack(fill="x")

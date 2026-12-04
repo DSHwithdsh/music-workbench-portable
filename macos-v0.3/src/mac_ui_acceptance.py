@@ -241,7 +241,24 @@ def exterior_evidence(root, picture, badge, method, widget):
     return result
 
 
-def raster_evidence(root, path, badge, method, table=None, button=None, audit=()):
+def link_editor_evidence(root, picture, badge, method, editor):
+    assert editor["class"] == "NSTextView" and editor["visible"] and not editor["placeholder_visible"], editor
+    lines = editor["text"].splitlines()
+    frames = editor["line_frames"]
+    assert len(lines) == 2 and len(frames) >= 2 and all(line.startswith("https://music.apple.com/") for line in lines)
+    position = screen_transform(picture, badge, method, [root.winfo_width(), root.winfo_height()])
+    sampled = []
+    for line, frame in zip(lines, frames):
+        x, y, w, h = frame
+        assert w > 60 and h > 6, (frame, line)
+        rect = position.rect(x+2, y+1, x+w-2, y+h-1)
+        colors = row_colors(picture, rect)
+        sampled.append(dict(colors, text=line, frame=frame))
+    assert sampled[0]["crop_pixels"][3] <= sampled[1]["crop_pixels"][1] + 1, sampled
+    return {"class": editor["class"], "scroll_class": editor["scroll_class"], "frame": editor["frame"], "lines": sampled}
+
+
+def raster_evidence(root, path, badge, method, table=None, button=None, audit=(), editor=None):
     picture = tk.PhotoImage(master=root, file=str(path))
     w, h = picture.width(), picture.height()
     assert w >= root.winfo_width() - 4 and h >= root.winfo_height() - 4, (w, h, root.geometry())
@@ -264,6 +281,8 @@ def raster_evidence(root, path, badge, method, table=None, button=None, audit=()
                                   "content_frame_screen": badge["content_frame_screen"]}
     if table:
         result["product_rows"] = product_row_evidence(root, picture, badge, method, table)
+    if editor is not None:
+        result["link_editor"] = link_editor_evidence(root, picture, badge, method, editor)
     if button is not None:
         result["ordinary_button"] = button_ink_evidence(root, picture, badge, method, button)
     if audit:
@@ -289,7 +308,8 @@ def capture(root, bridge, path, table=None, button=None, audit=()):
             # the same post-display native frames that the PNG actually drew.
             state = bridge.snapshot()
             native_rows = (state["table"], table) if table else None
-            return dict(raster_evidence(root, path, state["service_badge"], method, native_rows, button, audit), method=method,
+            editor = state["link_editor"] if native_rows else None
+            return dict(raster_evidence(root, path, state["service_badge"], method, native_rows, button, audit, editor), method=method,
                         appearance="dark" if state["dark"] else "light",
                         page=state["selected"], window_points=[root.winfo_width(), root.winfo_height()])
         except (AssertionError, OSError, tk.TclError, subprocess.SubprocessError) as exc:
@@ -482,6 +502,84 @@ def check_queue_actions(app):
         assert not widget.winfo_ismapped(), (key, "fallback tree still mapped")
     return {"buttons": state["buttons"], "segments": state["segments"], "groups": state["groups"],
             "routed_actions": calls + ["queueLog", "queueDownloads", "queueResults"], "disabled_retry_blocked": True}
+
+
+def check_link_editor(app):
+    root, bridge = app.root, app.native_glass
+    snapshot = lambda: bridge.snapshot()["link_editor"]
+    press = bridge.links.press
+    model = lambda: app.links.get("1.0", "end-1c")
+    assert bridge.press("queueDownloads")
+    wait_for(root, lambda: snapshot()["visible"] and snapshot()["hit_test"] and
+             bridge.snapshot()["table"]["view"] == "downloads", "The AppKit link editor did not appear")
+    empty = snapshot()
+    assert empty["class"] == "NSTextView" and empty["scroll_class"] == "NSScrollView", empty
+    assert empty["editable"] and empty["wraps"] and empty["allows_undo"] and empty["accessibility_label"], empty
+    assert not empty["rich_text"] and not empty["automatic_link_detection"], empty
+    assert empty["text"] == model() == "" and empty["placeholder"] and empty["placeholder_visible"], empty
+    assert empty["border"] == "none" and not empty["overflow"] and not empty["scroller_visible"], empty
+    toolbar = bridge.snapshot()["queue"]["groups"]["toolbar"]["frame"]
+    assert all(abs(empty["frame"][i] - toolbar[i]) <= 1 for i in (0, 2)), (empty["frame"], toolbar)
+    assert not app.links.winfo_ismapped() and not app.links.frame.winfo_ismapped()
+    assert press("focus")
+    wait_for(root, lambda: snapshot()["focused"], "The native text view did not become first responder")
+    assert press("insert", "試聴")
+    wait_for(root, lambda: snapshot()["text"] == model() == "試聴" and not snapshot()["placeholder_visible"],
+             "Native typing did not update the existing text model")
+
+    urls = ["https://music.apple.com/gb/album/夜の歌/101?i=11", "https://music.apple.com/gb/song/海辺/102"]
+    pasted = urls[0] + "\n\n" + urls[1] + "\n" + urls[0]
+    assert press("selectAll") and press("paste", pasted)  # Isolated AppKit pasteboard, no user's clipboard access.
+    wait_for(root, lambda: snapshot()["text"] == model() == pasted and
+             all(app.queue_rows.get(u, {}).get("status") == "等待中" for u in urls),
+             "Pasting Unicode, blank lines and duplicate URLs did not preserve the text and preview both URLs")
+    table = bridge.snapshot
+    wait_for(root, lambda: [row["id"] for row in table()["table"]["rows"] if row["id"] in urls] == urls,
+             "Link input did not reach the real parser and native download queue in order")
+    assert press("undo")
+    wait_for(root, lambda: snapshot()["text"] == model() == "試聴" and all(u not in app.queue_rows for u in urls),
+             "A native undo did not restore the pre-paste text and queue")
+    assert press("redo")
+    wait_for(root, lambda: snapshot()["text"] == model() == pasted and all(u in app.queue_rows for u in urls),
+             "A native redo did not restore the exact pasted text and its queue")
+    # Invalid text and overflow exercise the editor only; no downloads are run.
+    long_text = "\n".join(f"试听草稿 {number}" for number in range(18))
+    assert press("selectAll") and press("insert", long_text)
+    wait_for(root, lambda: snapshot()["text"] == model() == long_text and snapshot()["overflow"] and
+             snapshot()["scroll_range"] > 1 and (snapshot()["scroller_visible"] or snapshot()["scroll_offset"] > 0)
+             and all(u not in app.queue_rows for u in urls),
+             "A long edit did not scroll or clear invalid queue previews")
+    overflow = snapshot()
+    assert overflow["vertical_scroller"], overflow
+    assert press("selectAll") and press("deleteBackward")
+    wait_for(root, lambda: snapshot()["text"] == model() == "" and snapshot()["placeholder_visible"] and
+             not snapshot()["overflow"] and not snapshot()["scroller_visible"], "Clearing did not restore the empty editor")
+
+    assert bridge.press("discover")
+    wait_for(root, lambda: app.current_page == "discover" and not snapshot()["visible"], "Link editor remained over discovery")
+    assert not press("focus") and not press("insert", "hidden")
+    item_ids = app.catalog_tree.get_children()[:2]
+    assert len(item_ids) == 2
+    app.catalog_tree.selection_set(item_ids)
+    with patch.object(app, "start_download") as start:
+        app.download_tracks()  # Use the normal discovery → queue_links path up to the download boundary.
+        start.assert_called_once_with()
+    expected = "\n".join(f"https://music.apple.com/gb/album/id/100?i={n}" for n in (101, 102))
+    assert model() == expected, model()
+    assert bridge.press("queue")
+    wait_for(root, lambda: snapshot()["visible"] and snapshot()["text"] == expected and
+             all(u in app.queue_rows for u in expected.splitlines()), "Catalogue links did not reappear in the native editor")
+    short = snapshot()
+    assert not short["placeholder_visible"] and not short["overflow"] and not short["scroller_visible"], short
+    return {"class": empty["class"], "scroll_class": empty["scroll_class"], "border": empty["border"],
+            "accessibility_label": empty["accessibility_label"], "placeholder": empty["placeholder"],
+            "plain_text": not empty["rich_text"], "focused_keyboard_input": True, "multiline_paste": True,
+            "native_paste_undo_redo": True,
+            "preserved_blank_line_and_unicode": True, "deduplicated_preview_count": len(urls),
+            "overflow_scroll_range": overflow["scroll_range"], "overflow_scroll_offset": overflow["scroll_offset"],
+            "overflow_scroller_visible": overflow["scroller_visible"], "scroller_hidden_when_short": True,
+            "native_clear_restored_placeholder": True, "catalog_to_editor": True, "hidden_on_discovery": True,
+            "single_visible_editor": True, "screenshot_text": expected}
 
 
 def check_task_table(app, view, ids):
@@ -735,7 +833,10 @@ def check_native(app, report):
             frame = capture(root, bridge, path, button=ordinary, audit=controls)
             button_audit[mode][page] = {k: frame[k] for k in ("file", "sha256", "button_edges", "ordinary_button")}
     task_controls = check_queue_actions(app)
+    link_editor = check_link_editor(app)
     task_screenshots, task_tables = capture_task_rows(app, report)
+    link_editor["screenshots"] = {mode: {"file": frame["file"], "sha256": frame["sha256"], **frame["link_editor"]}
+                                 for mode, frame in task_screenshots.items()}
     for mode, frame in task_screenshots.items():
         button_audit[mode]["queue"] = {k: frame[k] for k in ("file", "sha256", "native_button_alignment")}
     assert bridge.press("discover")
@@ -756,7 +857,7 @@ def check_native(app, report):
             "search_field_received_focus": True, "search_rows": len(songs),
             "screenshots": images, "window_sizes": window_sizes, "page_symbols": page_symbols,
             "task_controls": task_controls, "task_screenshots": task_screenshots, "task_tables": task_tables,
-            "button_audit": button_audit,
+            "button_audit": button_audit, "link_editor": link_editor,
             "reduced_transparency": state["reduced_transparency"], "increased_contrast": state["increased_contrast"]}
 
 
