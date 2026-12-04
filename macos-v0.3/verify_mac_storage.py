@@ -50,10 +50,10 @@ def process_exists(pid):
     return True
 
 
-def verify_normal_quit(app, env, gui):
+def verify_normal_quit(app, env, gui, doctor):
     image = (app / "Contents/Resources/WorkbenchRuntime.dmg").resolve()
     assert image_attachment(image) is None, f"Unexpected runtime mount before launch: {image}"
-    command = ["/usr/bin/open", "-n", "-W", "-a", app, "--env", "PATH=" + env["PATH"],
+    command = ["/usr/bin/open", "-W", "-a", app, "--env", "PATH=" + env["PATH"],
                "--env", "MUSIC_WORKBENCH_ROOT=" + env["MUSIC_WORKBENCH_ROOT"],
                "--env", "MUSIC_WORKBENCH_TEST_LS_REOPEN=1", "--args", "--gui-smoke", gui]
     deadline = time.monotonic() + 240
@@ -73,6 +73,10 @@ def verify_normal_quit(app, env, gui):
                     monitor = monitor_for_volume(mount)
                 if monitor is None:
                     time.sleep(.3)
+            assert monitor and launch.poll() is None
+            exe = app / "Contents/MacOS/MusicWorkbench"
+            subprocess.run([exe, "--doctor", doctor], env=env, check=True, timeout=120)
+            assert Path(json.loads(doctor.read_text())["launch_executable"]).resolve() == exe.resolve()
             launch.wait(timeout=max(.1, deadline - time.monotonic()))
         except BaseException:
             launch.kill()
@@ -97,6 +101,7 @@ def verify_normal_quit(app, env, gui):
                              f"mounted={mount.is_mount()}, attached={image_attachment(image) is not None}, {mount}")
     assert app.is_dir() and (app / "Contents/MacOS/MusicWorkbench").is_file(), f"App volume lost: {app}"
     return {**quit_info, "launcher_pid": launcher_pid, "monitor_pid": monitor_pid, "runtime_mount": str(mount),
+            "explicit_doctor_with_running_gui": True,
             "app_exited": True, "monitor_exited": True, "runtime_unmounted": True, "runtime_image_detached": True,
             "app_volume_available": True, "cleanup_wait_seconds": round(time.monotonic() - started, 2)}
 
@@ -120,11 +125,9 @@ def main():
         env = {**os.environ, "PATH": "/usr/bin:/bin:/usr/sbin:/sbin",
                "MUSIC_WORKBENCH_ROOT": str(Path(os.environ["RUNNER_TEMP"]) / ("用户 测试 " + app_fs))}
         gui = reports / (prefix + "gui-smoke.json")
-        exits[app_fs] = verify_normal_quit(app, env, gui)
-        (reports / "launcher-exit.json").write_text(json.dumps(exits, indent=2, ensure_ascii=False) + "\n")
         doctor = reports / (prefix + "doctor.json")
-        subprocess.run([exe, "--doctor", doctor], env=env, check=True, timeout=240)
-        assert Path(json.loads(doctor.read_text())["launch_executable"]).resolve() == exe.resolve()
+        exits[app_fs] = verify_normal_quit(app, env, gui, doctor)
+        (reports / "launcher-exit.json").write_text(json.dumps(exits, indent=2, ensure_ascii=False) + "\n")
         for library_fs, directory in libraries.items():
             print(f"Checking app on {app_fs} with music library on {library_fs}", flush=True)
             name = prefix + "self-test.json" if app_fs == library_fs else f"{app_fs}-to-{library_fs}.json"

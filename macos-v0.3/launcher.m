@@ -47,6 +47,43 @@ static int lockFile(NSString *state, NSString *name, int mode) {
     return fd;
 }
 
+// Called under the per-install control lock. Only GUI launches share this
+// channel. Its reader dies with the original window, even after an abrupt exit.
+static BOOL prepareGUI(NSString *state, BOOL allowForward) {
+    NSString *fifo = [state stringByAppendingPathComponent:@"gui-reopen"];
+    const char *path = fifo.fileSystemRepresentation;
+    struct stat info;
+    if ((mkfifo(path, 0600) && errno != EEXIST) || lstat(path, &info) ||
+        !S_ISFIFO(info.st_mode) || info.st_uid != getuid() || (info.st_mode & 0077)) {
+        fail(@"无法建立此安装位置的窗口恢复通道。");
+    }
+    int writer = open(path, O_WRONLY | O_NONBLOCK | O_NOFOLLOW | O_CLOEXEC);
+    if (writer >= 0) {
+        if (!allowForward) {
+            close(writer);
+            return NO;
+        }
+        if (fcntl(writer, F_SETNOSIGPIPE, 1) < 0) fail(@"无法保护窗口恢复通道。");
+        ssize_t size;
+        do { size = write(writer, "R", 1); } while (size < 0 && errno == EINTR);
+        int error = errno;
+        close(writer);
+        // Full means previous reopen requests are already waiting on this GUI.
+        if (size == 1 || (size < 0 && error == EAGAIN)) return YES;
+        if (error != EPIPE) fail(@"无法通知现有工作台窗口。");
+    } else if (errno != ENXIO) {
+        fail(@"无法打开窗口恢复通道。");
+    }
+    // Keep a writer as well so the idle Tk reader never sees a permanent EOF.
+    // This is the only descriptor intentionally inherited by the runtime GUI.
+    int reader = open(path, O_RDWR | O_NONBLOCK | O_NOFOLLOW);
+    if (reader < 0) fail(@"无法接收窗口恢复请求。");
+    char value[32];
+    snprintf(value, sizeof(value), "%d", reader);
+    if (setenv("MUSIC_WORKBENCH_REOPEN_FD", value, 1)) fail(@"无法传递窗口恢复通道。");
+    return NO;
+}
+
 static NSString *mountIdentity(NSString *mount) {
     struct statfs fs;
     struct stat mounted, parent, fsRoot;
@@ -220,6 +257,9 @@ int main(int argc, char **argv) {
             int lease = lockFile(state, @"leases", LOCK_SH);
             NSString *identity = mountIdentity(mount);
             BOOL fresh = !identity;
+            unsetenv("MUSIC_WORKBENCH_REOPEN_FD");
+            BOOL openWindow = argc == 1 || (argc == 2 && strncmp(argv[1], "-psn_", 5) == 0);
+            BOOL testWindow = argc > 1 && strcmp(argv[1], "--gui-smoke") == 0;
             @try {
                 if (fresh) {
                     identity = attachImage(image, mount);
@@ -232,6 +272,7 @@ int main(int argc, char **argv) {
                     if (![record isEqual:identity]) fail(@"此位置已挂载其他磁盘，工作台未操作该磁盘。");
                 }
                 verifyRuntime(app, uuid, cdhash);
+                if ((openWindow || testWindow) && prepareGUI(state, openWindow)) return 0;
                 startMonitor(launcher, state, identity, lease);
             } @catch (NSException *exception) {
                 if (fresh) detachOwned(mount, receipt, identity);

@@ -939,6 +939,19 @@ int mw_window_probe(void *handle, const char *action) {
     if ([key isEqual:@"minimised"]) return window.miniaturized;
     if ([key isEqual:@"visible"]) return window.visible && !window.miniaturized && !NSApp.hidden;
     if ([key isEqual:@"windowNumber"]) return (int)window.windowNumber;
+    if ([key isEqual:@"matchingGUIs"]) {
+        NSURL *inner = NSBundle.mainBundle.bundleURL.URLByResolvingSymlinksInPath;
+        NSString *launcher = NSProcessInfo.processInfo.environment[@"MUSIC_WORKBENCH_LAUNCHER"];
+        NSString *outer = launcher.stringByDeletingLastPathComponent.stringByDeletingLastPathComponent.stringByDeletingLastPathComponent.stringByResolvingSymlinksInPath;
+        int count = 1; // The original live GUI is identified by this NSWindow.
+        for (NSRunningApplication *running in NSWorkspace.sharedWorkspace.runningApplications) {
+            if (running.processIdentifier == NSProcessInfo.processInfo.processIdentifier || running.terminated ||
+                running.activationPolicy != NSApplicationActivationPolicyRegular) continue;
+            NSString *path = running.bundleURL.URLByResolvingSymlinksInPath.path;
+            if ([path isEqual:inner.path] || [path isEqual:outer]) ++count;
+        }
+        return count;
+    }
     return 0;
 }
 
