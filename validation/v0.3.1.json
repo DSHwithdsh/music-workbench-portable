@@ -1,0 +1,109 @@
+{
+  "version": "0.3.1",
+  "revision": "025-v031-ui-typography-alignment-polish",
+  "date": "2026-12-04",
+  "host": "Windows-11-10.0.26200-SP0",
+  "python": "3.14.7",
+  "pyinstaller": "6.22.3",
+  "inno_setup": "7.1.1",
+  "status": "passed",
+  "source_unittest": {
+    "run": 147,
+    "passed": 146,
+    "skipped": 1,
+    "seconds": 142.496,
+    "errors": 0,
+    "failures": 0,
+    "skipped_tests": [
+      "test_wsl_exec_argument_and_session_fidelity (test_service_manager.HostTransportTests.test_wsl_exec_argument_and_session_fidelity) 'select an authorized test distro with MW_TEST_WSL_DISTRO'"
+    ]
+  },
+  "installer_pe": {
+    "file_version": "0.3.1.0",
+    "product_version": "0.3.1"
+  },
+  "source_hashes": {
+    "verified": 26,
+    "workspace_portable_installer_match": true,
+    "build_info_sha256": "d17d9941f0d2700e85e7e9df316430695c38377ed57f0cd4fd9180d416f40f14",
+    "changed_files": [
+      "apple_music_ui.py",
+      "music_library_ui.py",
+      "music_tags_ui.py"
+    ]
+  },
+  "windows_executable_sha256": {
+    "MusicWorkbench.exe": "81319a11fec4b7de7fabccbabcdffd1ab0d6e5dba9b8e2a5f3b548f4ea02a13f",
+    "service-tools/ServiceManager.exe": "02ecdfc8be3596a2313dbf366d82c858519d1a02a03e1ac1ac0da31769e1fee7"
+  },
+  "archives": {
+    "MusicWorkbench-0.3.1-Portable-Windows-x64.zip": {
+      "bytes": 248532941,
+      "sha256": "11b470f4bd3e397136d1f5522cb45fd3c4bf3ec7f4ad370f537e13f522f71eca",
+      "sidecar_match": true,
+      "manifest_entries": 636,
+      "full_manifest_match": true
+    },
+    "MusicWorkbench-0.3.1-Setup-x64.exe": {
+      "bytes": 206650305,
+      "sha256": "feb1b0b159ac3f4f7f2b244ca0ace0aa07f1013076d6d5090a592b012d96fc7a",
+      "sidecar_match": true,
+      "manifest_entries": 637,
+      "full_manifest_match": true
+    }
+  },
+  "frozen_gui": {
+    "exit": 0,
+    "pages": [
+      "discover",
+      "library",
+      "tags",
+      "queue",
+      "convert",
+      "settings"
+    ],
+    "tk_callback_errors": 0,
+    "startup_auto_open_triggered": false
+  },
+  "frozen_audio": {
+    "exit": 0,
+    "formats": [
+      "aac",
+      "flac"
+    ]
+  },
+  "installer_matrix": {
+    "seed_install": {
+      "mode": "fresh",
+      "detected_version": "",
+      "exit": 0,
+      "flags": [
+        "/VERYSILENT",
+        "/SUPPRESSMSGBOXES",
+        "/NORESTART",
+        "/PORTABLE=1",
+        "/SP-",
+        "/NOICONS",
+        "/TASKS="
+      ],
+      "manifest_files_verified": 637
+    },
+    "same": {
+      "mode": "update",
+      "detected_version": "0.3.1",
+      "exit": 0,
+      "flags": [
+        "/VERYSILENT",
+        "/SUPPRESSMSGBOXES",
+        "/NORESTART",
+        "/PORTABLE=1",
+        "/SP-",
+        "/NOICONS",
+        "/TASKS="
+      ],
+      "manifest_files_verified": 637
+    }
+  },
+  "update_credential_copies_byte_identical": 2,
+  "installer_recipe_sha256": "65974d895dd24eeadb2989f2d3890599d726dd7d33697a65edf4b51cb1514f7a"
+}

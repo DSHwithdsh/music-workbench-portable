@@ -5,6 +5,8 @@ import subprocess
 from urllib.parse import parse_qs, urlencode, urlsplit, urlunsplit
 from urllib.request import Request, urlopen
 
+from music_core import ffmpeg_subprocess_kwargs
+
 
 STOREFRONTS = ("cn", "hk", "tw", "jp", "us", "gb", "kr")
 
@@ -412,18 +414,27 @@ def item_url(item, country="us", track=False):
     raise ValueError("目录没有返回可用的音乐 ID")
 
 
-def artwork_png(item, ffmpeg, size=180):
-    url = item.get("artworkUrl100", "")
+def fetch_artwork(item, size=1200):
+    url = format_artwork_url(item.get("artwork") or {"url": item.get("artworkUrl100", "")}, size)
     if not url:
         return None
-    url = re.sub(r"\d+x\d+bb", "400x400bb", url).replace("http://", "https://", 1)
+    url = re.sub(r"\d+x\d+bb", f"{max(600, size)}x{max(600, size)}bb", url).replace("http://", "https://", 1)
     host = urlsplit(url).hostname or ""
     if not host.endswith(".mzstatic.com"):
         return None
     with urlopen(Request(url, headers={"User-Agent": "MusicWorkbench/1.0"}), timeout=20) as response:
-        data = response.read(12 * 1024 * 1024)
+        data = response.read(12 * 1024 * 1024 + 1)
+    if len(data) > 12 * 1024 * 1024:
+        raise ValueError("封面文件过大")
+    return data
+
+
+def artwork_png(item, ffmpeg, size=180):
+    data = fetch_artwork(item, size)
+    if not data:
+        return None
     result = subprocess.run([str(ffmpeg), "-nostdin", "-v", "error", "-i", "pipe:0",
-                             "-vf", f"scale={size}:{size}", "-frames:v", "1", "-f", "image2pipe", "-c:v", "png", "pipe:1"],
+                             "-vf", f"scale={size}:{size}:flags=lanczos", "-frames:v", "1", "-f", "image2pipe", "-c:v", "png", "pipe:1"],
                             input=data, capture_output=True, timeout=25,
-                            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+                            **ffmpeg_subprocess_kwargs(ffmpeg))
     return result.stdout if result.returncode == 0 else None

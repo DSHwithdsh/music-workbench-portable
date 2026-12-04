@@ -1,4 +1,4 @@
-"""Build the v0.2 Windows portable package with a verified third-party baseline."""
+"""Freeze the Windows workbench and service manager using a verified tool baseline."""
 
 import argparse
 import hashlib
@@ -67,13 +67,16 @@ def extract_dependencies(baseline, payload):
 
 
 def freeze(source, payload, work):
+    # Both entry points ship the same local modules, including diagnostic suites.
+    module_args = [f"--hidden-import={path.stem}" for path in sorted(source.glob("*.py"))]
+    module_args.extend(["--collect-submodules", "mutagen", "--copy-metadata", "mutagen"])
     subprocess.run(
         [
             sys.executable, "-m", "PyInstaller", "--noconfirm", "--clean",
             "--onedir", "--windowed", "--name", PACKAGE,
             "--distpath", str(work / "dist"), "--workpath", str(work / "build"),
             "--specpath", str(work), "--icon", str(payload / "app.ico"),
-            "--collect-submodules", "mutagen", "--copy-metadata", "mutagen",
+            *module_args,
             str(source / "portable_entry.py"),
         ],
         cwd=source,
@@ -87,6 +90,7 @@ def freeze(source, payload, work):
             "--onedir", "--console", "--name", "ServiceManager",
             "--distpath", str(work / "dist"), "--workpath", str(work / "build"),
             "--specpath", str(work), "--icon", str(payload / "app.ico"),
+            *module_args,
             str(source / "service_manager.py"),
         ],
         cwd=source,
@@ -133,7 +137,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, required=True, help="New output directory")
     parser.add_argument("--baseline-zip", type=Path, help="Existing copy of the published ZIP")
-    parser.add_argument("--version", default="0.2.1")
+    parser.add_argument("--version", default="0.3.1")
     args = parser.parse_args()
     if len(args.version.split(".")) != 3 or not all(
         part.isascii() and part.isdecimal() for part in args.version.split(".")

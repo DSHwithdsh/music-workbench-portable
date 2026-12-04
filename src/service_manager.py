@@ -2,17 +2,22 @@
 from __future__ import annotations
 
 import argparse
+import codecs
 import ctypes
 import getpass
 import gzip
 import hashlib
 import json
 import os
+import re
 import shutil
 import socket
 import subprocess
 import sys
 import tempfile
+import threading
+
+import credentials_store
 import uuid
 from contextlib import suppress
 from pathlib import Path
@@ -65,6 +70,8 @@ def call(args, **kwargs):
     args = [str(a) for a in args]
     if os.name == "nt":
         args[0] = str(Path(os.environ["SystemRoot"]) / "System32" / args[0])
+        if kwargs.get("capture_output") or os.environ.get("MW_EMBEDDED") == "1":
+            kwargs.setdefault("creationflags", subprocess.CREATE_NO_WINDOW)
     return subprocess.run(args, **kwargs)
 
 
@@ -191,7 +198,7 @@ def elevated_feature(gui):
     env = dict(os.environ, MW_FEATURE_EXE=sys.executable, MW_FEATURE_ARGS=subprocess.list2cmdline(args))
     command = ("$ErrorActionPreference='Stop'; "
                "$p=Start-Process -FilePath $env:MW_FEATURE_EXE -ArgumentList $env:MW_FEATURE_ARGS "
-               "-Verb RunAs -Wait -PassThru; exit $p.ExitCode")
+               "-Verb RunAs -Wait -PassThru -WindowStyle Hidden; exit $p.ExitCode")
     return call(["WindowsPowerShell/v1.0/powershell.exe", "-NoProfile", "-NonInteractive",
                  "-Command", command], env=env).returncode
 
@@ -387,16 +394,15 @@ fi
 """
 
 
-def start(gui=False):
-    ports = ports_ready()
-    if len(ports) == 2:
-        print("端口已经就绪，使用现有服务；没有启动或改动其他环境。")
-        return
-    if ports:
-        raise RuntimeError("10020/20020 中只有一个端口被占用，请先检查已有服务；未启动新服务")
-    if not setup(gui):
-        return
-    state = read_state()
+def _remember_credentials_enabled(root=None):
+    try:
+        data = json.loads(((ROOT if root is None else Path(root)) / "settings.json").read_text(encoding="utf-8"))
+        return bool(data.get("remember_service_credentials", True))
+    except (OSError, ValueError, AttributeError):
+        return True
+
+
+def _prompt_credentials(gui):
     if gui:
         import tkinter as tk
         from tkinter import simpledialog
@@ -416,22 +422,247 @@ def start(gui=False):
         password = getpass.getpass("密码（输入不显示）: ")
     if not user or not password:
         raise RuntimeError("账号或密码为空，未启动服务")
-    print("下载期间保持此窗口打开；验证码如有提示请在本窗口输入。Ctrl+C 可结束本便携版服务。")
+    return user, password
+
+
+def _retry_login(gui):
+    if gui:
+        return ctypes.windll.user32.MessageBoxW(
+            None, "使用已保存的登录信息启动失败，是否重新输入账号密码重试？", "Apple Music 登录", 0x24) == 6
+    return bool(sys.stdin and sys.stdin.isatty() and
+                input("是否重新输入 Apple ID 和密码重试？ [Y/N] ").strip().lower() in ("y", "yes"))
+
+
+PROMPT = "__MW_PROMPT__:"
+SERVICE_LOG = "__MW_LOG__:"
+OTP_TYPE = r"(?:2fa|two[- ]?factor(?:\s+authentication)?|verification|security|one[- ]?time|otp)"
+OTP = re.compile(
+    rf"(?:^|[:：>])\s*(?:(?:please\s+)?enter\s+(?:your\s+)?{OTP_TYPE}"
+    rf"(?:\s*(?:code|password)(?:\s+(?:sent|from|to)\b[^:：>]*)?)?|"
+    r"please\s+enter\b[^:：>]*?\b(?:code|otp|2fa)\b[^:：>]*|"
+    r"(?:请输入|输入)[^:：>]*?验证码)\s*[:：>?？]?\s*$|"
+    rf"(?:\b{OTP_TYPE}\s*(?:code|password)|验证码)\s*[:：>]\s*$", re.I)
+OTP_LOG = re.compile(r"https?://|\[(?:MediaPlatform|SVStoreServices|\+|\*)\]|HTTPRequest|URLRequest|正在启动服务", re.I)
+OTP_PAUSE = 0.35
+
+
+def is_otp_prompt(line):
+    line = re.sub(r"\x1b\[[0-?]*[ -/]*[@-~]", "", line)
+    return not OTP_LOG.search(line) and bool(OTP.search(line))
+
+
+def embedded_response():
+    line = sys.stdin.readline()
+    if not line:
+        return None
+    try:
+        data = json.loads(line)
+        if not isinstance(data, dict):
+            raise ValueError()
+        return data
+    except ValueError:
+        raise ValueError("无法读取登录对话框的响应") from None
+
+
+def embedded_credentials():
+    print(PROMPT + '{"kind":"credentials"}', flush=True)
+    response = embedded_response()
+    if response is None or response.get("cancel"):
+        return
+    values = response.get("apple_id"), response.get("password")
+    if not all(isinstance(v, str) and v and not any(c in v for c in "\r\n\0") for v in values):
+        raise ValueError("请填写有效的账号与密码")
+    return values
+
+
+def bridge_service(process, secrets, ready=None):
+    """Keep stdin usable even if the wrapper buffers its prompt or omits a newline."""
+    cancelled = threading.Event()
+    if ready is None:
+        ready = threading.Event()
+
+    def authenticated():
+        return ready.is_set() or len(ports_ready()) == 2
+
+    def forward_input():
+        try:
+            while process.poll() is None:
+                response = embedded_response()
+                if response is None or response.get("cancel"):
+                    if authenticated():
+                        if response is None:
+                            break
+                        continue
+                    cancelled.set()
+                    process.terminate()
+                    break
+                code = response.get("code", "")
+                if isinstance(code, str) and re.fullmatch(r"[0-9]{4,10}", code):
+                    process.stdin.write((code + "\n").encode("ascii"))
+                    process.stdin.flush()
+        except (ValueError, OSError):
+            if process.poll() is None:
+                process.terminate()
+
+    threading.Thread(target=forward_input, daemon=True).start()
+    decoder = codecs.getincrementaldecoder("utf-8")(errors="replace")
+    output_lock = threading.Lock()
+    timer = None
+    last_prompted = -1
+
+    def cancel_timer():
+        nonlocal timer
+        with output_lock:
+            if timer is not None:
+                timer.cancel()
+                timer = None
+
+    def check_after_pause(candidate, line_number):
+        nonlocal timer, last_prompted
+        if not is_otp_prompt(candidate) or line_number == last_prompted or authenticated():
+            return
+
+        def emit():
+            nonlocal last_prompted
+            if authenticated():
+                return
+            with output_lock:
+                # Output or EOF may have invalidated this timer during the port probe.
+                if timer is scheduled and process.poll() is None and not ready.is_set():
+                    last_prompted = line_number
+                    print(PROMPT + '{"kind":"2fa","prompt":"请输入 Apple 验证码"}', flush=True)
+
+        scheduled = threading.Timer(OTP_PAUSE, emit)
+        scheduled.daemon = True
+        timer = scheduled
+        scheduled.start()
+
+    def log(line):
+        from music_core import redact
+        for secret in secrets:
+            if secret:
+                line = line.replace(secret, "***")
+        line = re.sub(r"(?<!\d)\d{4,10}(?!\d)", "***", redact(line))
+        if line.strip():
+            with output_lock:
+                print(SERVICE_LOG + line, flush=True)
+
+    pending, line_number, ended_cr = "", 0, False
+    try:
+        while chunk := process.stdout.read1(4096):
+            output = decoder.decode(chunk)
+            if not output:
+                continue
+            if ended_cr:
+                output = output.removeprefix("\n")
+                ended_cr = False
+            if not output:
+                continue
+            ended_cr = output.endswith("\r")
+            cancel_timer()
+            parts = re.split(r"\r+\n|[\r\n]", pending + output)
+            for line in parts[:-1]:
+                log(line)
+                line_number += 1
+            pending = parts[-1]
+            # Only the last physical line in a burst can be waiting for input.
+            candidate = pending or parts[-2]
+            check_after_pause(candidate, line_number if pending else line_number - 1)
+        cancel_timer()
+        log(pending + decoder.decode(b"", final=True))
+        rc = process.wait()
+        return 0 if cancelled.is_set() else rc
+    finally:
+        cancel_timer()
+        if process.poll() is None:
+            process.terminate()
+            process.wait()
+        process.stdin.close()
+        process.stdout.close()
+
+
+def start(gui=False, relogin=False, *, embedded=False):
+    ports = ports_ready()
+    if len(ports) == 2:
+        print("端口已经就绪，使用现有服务；没有启动或改动其他环境。")
+        return
+    if ports:
+        raise RuntimeError("10020/20020 中只有一个端口被占用，请先检查已有服务；未启动新服务")
+    if not (setup(False, allow_enable=False) if embedded else setup(gui)):
+        return
+    state = read_state()
+    credentials = None
+    if not relogin and _remember_credentials_enabled(ROOT):
+        credentials = credentials_store.load_credentials(ROOT)
+    saved = credentials is not None
+    if not saved:
+        credentials = embedded_credentials() if embedded else _prompt_credentials(gui)
+        if not credentials:
+            return
+    user, password = credentials
+    del credentials
+    hint = credentials_store.mask_apple_id(user)
+    if saved:
+        print(f"已读取本地加密保存的账号（{hint}），正在启动解密服务…")
+    print("正在启动服务。验证码可在工作台中输入。" if embedded else
+          "下载期间保持此窗口打开；验证码如有提示请在本窗口输入。Ctrl+C 可结束本便携版服务。", flush=True)
     wsl = str(Path(os.environ["SystemRoot"]) / "System32" / "wsl.exe")
     # WSL1 lacks the mount namespace used by /root/wrapper.
     script = PREPARE_CHROOT + 'exec chroot /root/rootfs /system/bin/main -H 127.0.0.1 -L "$1"'
+    if embedded:
+        # Some login builds read /dev/tty. util-linux script bridges that terminal
+        # to our pipes; carry the credential as a literal argument, never shell code.
+        script = PREPARE_CHROOT + """if command -v script >/dev/null 2>&1; then
+    export MW_SERVICE_LOGIN="$1"
+    exec script -q -e -f -c 'set -- "$MW_SERVICE_LOGIN"; unset MW_SERVICE_LOGIN; stty -echo; exec chroot /root/rootfs /system/bin/main -H 127.0.0.1 -L "$1"' /dev/null
+fi
+exec chroot /root/rootfs /system/bin/main -H 127.0.0.1 -L "$1"
+"""
     args = [wsl, "-d", state["name"], "-u", "root", "--cd", "/root", "-e",
             "/bin/sh", "-c", script, "workbench", f"{user}:{password}"]
+    finished = threading.Event()
+    ready = threading.Event()
+
+    def watch():
+        nonlocal password
+        try:
+            while not finished.is_set() and process.poll() is None:
+                if len(ports_ready()) == 2 and process.poll() is None:
+                    ready.set()
+                    if password and not saved and _remember_credentials_enabled(ROOT):
+                        credentials_store.save_credentials(ROOT, user, password)
+                        print(f"已本地加密保存账号（{hint}），下次启动及版本更新后可直接使用。")
+                    return
+                finished.wait(0.25)
+        except (OSError, ValueError):
+            print("无法本地加密保存账号。")
+        finally:
+            password = ""
+
     try:
-        process = subprocess.Popen(args, env=session_environment())
-        password = ""
+        pipes = dict(stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                     creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)) if embedded else {}
+        secrets = (user, password) if embedded else ()
+        process = subprocess.Popen(args, env=session_environment(), **pipes)
+    finally:
         args[-1] = "[not retained]"
-        rc = process.wait()
-        if rc != 0 and len(ports_ready()) < 2:
-            raise RuntimeError(f"解密服务已退出（退出码 {rc}），请检查上方的账号密码、两步验证或网络提示后重试。")
+    if saved or not _remember_credentials_enabled(ROOT):
+        password = ""
+    watcher = threading.Thread(target=watch, daemon=True)
+    watcher.start()
+    try:
+        rc = bridge_service(process, secrets, ready) if embedded else process.wait()
     except KeyboardInterrupt:
-        # The foreground WSL client also receives the console interrupt.
         print("本便携版服务已结束，其他 WSL 环境未受影响。")
+        return
+    finally:
+        finished.set()
+        watcher.join()
+        password = ""
+    if rc and not ready.is_set() and len(ports_ready()) < 2:
+        if saved and not embedded and _retry_login(gui):
+            return start(gui=gui, relogin=True)
+        raise RuntimeError(f"解密服务已退出（退出码 {rc}），请检查上方的账号密码、两步验证或网络提示后重试。")
 
 
 def main():
@@ -439,16 +670,27 @@ def main():
     parser.add_argument("--plan", action="store_true")
     parser.add_argument("--setup", action="store_true")
     parser.add_argument("--stop", action="store_true")
+    parser.add_argument("--clear-credentials", action="store_true")
+    parser.add_argument("--relogin", action="store_true")
     parser.add_argument("--start", action="store_true")
+    parser.add_argument("--embedded", action="store_true")
     parser.add_argument("--enable-wsl", action="store_true")
     parser.add_argument("--gui", action="store_true")
     parser.add_argument("--status", action="store_true")
     parser.add_argument("--feature-only", action="store_true", help=argparse.SUPPRESS)
     options = parser.parse_args()
+    if options.embedded:
+        for stream in (sys.stdin, sys.stdout, sys.stderr):
+            if hasattr(stream, "reconfigure"):
+                stream.reconfigure(encoding="utf-8", errors="replace", line_buffering=True)
     if options.plan or options.status:
         print(json.dumps(plan() if options.plan else inspect_environment(), ensure_ascii=True, indent=2))
         return 0
     try:
+        if options.clear_credentials:
+            credentials_store.clear_credentials(ROOT)
+            notify("本地保存的登录信息已清除。", options.gui)
+            return 0
         if options.stop:
             stop()
             return 0
@@ -458,15 +700,17 @@ def main():
             return enable_feature()
         if options.enable_wsl:
             enable_wsl(options.gui)
-        elif options.start:
-            start(options.gui)
+        elif options.embedded:
+            start(relogin=options.relogin, embedded=True)
+        elif options.start or options.relogin:
+            start(options.gui, relogin=options.relogin)
         elif setup(options.gui):
             notify(READY, options.gui)
     except Exception as exc:
         notify(str(exc), options.gui, error=True)
         return 1
     finally:
-        if sys.stdin is not None and (options.start or (
+        if not options.embedded and not options.clear_credentials and sys.stdin is not None and (options.start or (
                 not options.stop and not options.gui and not options.feature_only and sys.stdin.isatty())):
             with suppress(EOFError, OSError, ValueError):
                 input("\n按 Enter 关闭此窗口…")

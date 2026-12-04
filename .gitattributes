@@ -6,3 +6,18 @@ macos-v0.2/resources/service/*.sh text eol=lf
 macos-v0.3/*.command text eol=lf
 macos-v0.3/resources/service/*.sh text eol=lf
 macos-v0.3/launcher.m text eol=lf
+
+# Preserve the original release bytes recorded in the Windows 0.3.1 checksums.
+packaging/v0.2-local/installer.iss -text !eol whitespace=cr-at-eol
+src/apple_music_ui.py -text !eol whitespace=cr-at-eol
+src/credentials_store.py -text !eol whitespace=cr-at-eol
+src/frozen_checks.py -text !eol whitespace=cr-at-eol
+src/music_app.py -text !eol whitespace=cr-at-eol
+src/music_core.py -text !eol whitespace=cr-at-eol
+src/music_organizer.py -text !eol whitespace=cr-at-eol
+src/music_tags.py -text !eol whitespace=cr-at-eol
+src/music_tags_ui.py -text !eol whitespace=cr-at-eol
+src/service_manager.py -text !eol whitespace=cr-at-eol
+src/test_credentials_store.py -text !eol whitespace=cr-at-eol
+src/test_music_organizer.py -text !eol whitespace=cr-at-eol
+src/test_service_manager.py -text !eol whitespace=cr-at-eol

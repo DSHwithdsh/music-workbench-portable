@@ -1,7 +1,8 @@
-"""Local AMDL + fre:ac pipeline. Python standard library only; no credentials stored."""
+"""Local AMDL + fre:ac pipeline. verified native transcoding and downloads."""
 from __future__ import annotations
 
 import concurrent.futures
+from contextlib import suppress
 import dataclasses
 import hashlib
 import json
@@ -14,21 +15,57 @@ import sys
 import threading
 import time
 import uuid
+import unicodedata
 from datetime import datetime
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
+import freac_engine as engine
+
 ROOT = Path(os.environ.get("MUSIC_WORKBENCH_ROOT", str(Path(sys.executable).resolve().parent if getattr(sys, "frozen", False) else Path(__file__).resolve().parent))).resolve()
 CONFIG = ROOT / "settings.json"
-AUDIO_EXTENSIONS = {".m4a", ".flac", ".wav", ".aiff", ".aif", ".alac", ".mp3", ".aac", ".ogg", ".opus", ".wma"}
+AUDIO_EXTENSIONS = {".m4a", ".flac", ".wav", ".aiff", ".aif", ".alac", ".mp3", ".aac", ".ogg", ".opus", ".wma", ".wv", ".ape"}
 LOSSLESS = {"alac", "flac", "wavpack", "ape"}
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
 
-SERVICE_OPTIONS = {
+def ffmpeg_subprocess_kwargs(ffmpeg_path) -> dict:
+    directory = Path(ffmpeg_path).resolve().parent
+    bundle = getattr(sys, "_MEIPASS", None)
+    bundle = Path(bundle).resolve() if bundle else None
+    env = os.environ.copy()
+    search = [str(directory)]
+    for entry in env.get("PATH", "").split(os.pathsep):
+        if not entry:
+            continue
+        path = Path(os.path.abspath(entry.strip('"')))
+        if path == directory or (bundle and path.is_relative_to(bundle)):
+            continue
+        if any(part.casefold() == "_internal" for part in path.parts):
+            continue
+        search.append(entry)
+    env["PATH"] = os.pathsep.join(search)
+    return dict(cwd=str(directory), creationflags=NO_WINDOW, env=env)
+
+
+SERVICE_OPTION_LABELS = {
     "auto_open_service_on_startup": "启动应用时自动打开解密服务",
     "auto_open_service_before_download": "下载前自动打开解密服务（端口就绪后自动开始下载）",
     "auto_close_service_after_download": "下载完成后自动关闭本应用启动的独立解密服务",
+    "remember_service_credentials": "本地加密保存解密服务登录信息（更新时保留）",
+}
+SERVICE_OPTIONS = SERVICE_OPTION_LABELS
+FOLDER_LAYOUT_LABELS = {
+    "artist_album": "简洁：艺人 / 专辑",
+    "flat_album": "单层：艺人 - 专辑",
+    "flat": "扁平：直接放在输出目录",
+    "legacy_task": "旧版任务目录",
+}
+AUTOMATION_OPTIONS = {
+    "skip_existing_downloads": "跳过曲库中已校验的下载",
+    "auto_tag_after_download": "自动补全标签和封面",
+    "auto_embed_lyrics_after_download": "自动嵌入歌词",
+    "auto_organize_after_download": "按模板整理成品",
 }
 
 
@@ -43,9 +80,30 @@ class Settings:
     auto_open_service_on_startup: bool = False
     auto_open_service_before_download: bool = False
     auto_close_service_after_download: bool = False
+    remember_service_credentials: bool = True
+    skip_existing_downloads: bool = True
+    auto_tag_after_download: bool = False
+    auto_embed_lyrics_after_download: bool = False
+    auto_organize_after_download: bool = False
+    organize_template: str = "{album_artist}/{album}/{track:02d} - {title}"
+
+    transcode_presets: list[dict] = dataclasses.field(default_factory=list)
+    active_transcode_preset: str = "aac_256"
+    dsp_sample_rate: str = "original"
+    dsp_bit_depth: str = "original"
+    dsp_loudness: str = "none"
+    folder_layout: str = "artist_album"
+    transcode_output: str = ""
 
     def __post_init__(self):
-        for key in SERVICE_OPTIONS:
+        self.transcode_output = self.transcode_output.strip()
+        if self.transcode_output and not Path(self.transcode_output).is_absolute():
+            self.transcode_output = str((ROOT / self.transcode_output).resolve())
+        if self.folder_layout not in FOLDER_LAYOUT_LABELS:
+            self.folder_layout = "artist_album"
+        self.active_transcode_preset = engine.resolve_profile(self.active_transcode_preset, self.transcode_presets).id
+        engine.DspOptions.from_settings(self)
+        for key in (*SERVICE_OPTIONS, *AUTOMATION_OPTIONS):
             value = str(getattr(self, key)).strip().lower()
             setattr(self, key, value in ("true", "1", "yes", "on"))
 
@@ -54,12 +112,21 @@ class Settings:
         return Path(self.amdl_root) / "GUI-downloader/_internal/src/core/downloader.exe"
 
     @property
+    def freac_ffmpeg(self):
+        return Path(self.freac).parent / "codecs/cmdline/ffmpeg.exe"
+
+    @property
     def ffmpeg(self):
-        return Path(self.amdl_root) / "wsl1/deps-win/ffmpeg.exe"
+        full = Path(self.amdl_root) / "wsl1/deps-win/ffmpeg.exe"
+        return full if full.is_file() else self.freac_ffmpeg
 
     @property
     def service_script(self):
         return Path(self.amdl_root) / "1.Run decryptor.bat"
+
+    @property
+    def effective_transcode_output(self) -> Path:
+        return Path(self.transcode_output) if self.transcode_output.strip() else Path(self.output)
 
     @classmethod
     def load(cls):
@@ -73,7 +140,7 @@ class Settings:
 
     def save(self):
         data = dataclasses.asdict(self)
-        for key in ("amdl_root", "freac", "output", "musictag"):
+        for key in ("amdl_root", "freac", "output", "musictag", "transcode_output"):
             if not data[key]:
                 continue
             path = Path(data[key]).resolve()
@@ -84,7 +151,7 @@ class Settings:
     def check(self, download=False):
         if not 1 <= int(self.workers) <= 10:
             raise ValueError("并行曲目数必须在 1–10 之间")
-        if not re.fullmatch(r"[a-z]{2}", self.storefront):
+        if download and not re.fullmatch(r"[a-z]{2}", self.storefront):
             raise ValueError("商店地区须为两位小写字母，例如 us、cn、jp")
         for name, path in [("fre:ac", Path(self.freac)), ("FFmpeg", self.ffmpeg)]:
             if not path.is_file():
@@ -96,6 +163,10 @@ class Settings:
                 raise ValueError("AMDL 引擎旁缺少 config.yaml")
         if not str(self.output).strip() or not Path(self.output).is_absolute():
             raise ValueError("请选择音乐库的绝对路径")
+        if not download and self.transcode_output:
+            path = self.effective_transcode_output
+            if not path.is_absolute() or (path.exists() and not path.is_dir()):
+                raise ValueError(f"请选择有效的转码输出目录：{path}")
 
 
 def atomic_json(path: Path, data):
@@ -153,6 +224,113 @@ def download_command(settings, url, folder):
     return args + [url]
 
 
+def download_item(value):
+    item = {"url": value} if isinstance(value, str) else dict(value)
+    parts = urlsplit(item["url"])
+    song = parse_qs(parts.query).get("i", [""])[0]
+    if "/song/" in parts.path:
+        song = parts.path.rstrip("/").rsplit("/", 1)[-1]
+    item.setdefault("kind", "song" if song else "playlist" if "/playlist/" in parts.path else "album")
+    item.setdefault("adamId", song)
+    return item
+
+
+def normalized(value):
+    return " ".join(unicodedata.normalize("NFKC", str(value or "")).casefold().split())
+
+
+def find_library_duplicates(items, library_index):
+    """Return candidate paths by URL. Require all numbered tracks for an album."""
+    matches = {}
+    by_id, by_name, by_album = {}, {}, {}
+    for t in library_index:
+        if t.get("adamId"):
+            by_id.setdefault(str(t["adamId"]), []).append(t["path"])
+        artist, title = normalized(t.get("artist")), normalized(t.get("title"))
+        by_name.setdefault((artist, title), []).append(t["path"])
+        album_artist = normalized(t.get("album_artist")) or artist
+        for name in {normalized(t.get("album")), normalized(Path(t["path"]).parent.name)}:
+            by_album.setdefault((album_artist, name), []).append(t)
+    for value in items:
+        item = download_item(value)
+        artist, title = normalized(item.get("artist")), normalized(item.get("title"))
+        if item["kind"] == "song":
+            paths = by_id.get(str(item["adamId"])) or (by_name.get((artist, title)) if artist and title else [])
+            if paths:
+                matches[item["url"]] = list(paths)
+        elif item["kind"] == "album" and artist and item.get("trackCount"):
+            tracks = by_album.get((artist, normalized(item.get("album") or title)), [])
+            numbered = {str(t.get("track")): t["path"] for t in tracks if str(t.get("disc") or "1") == "1"}
+            numbers = [str(i + 1) for i in range(int(item["trackCount"]))]
+            if numbers and all(n in numbered for n in numbers):
+                matches[item["url"]] = [numbered[n] for n in numbers]
+    return matches
+
+
+ERROR_LINE = re.compile(r"Invalid CKC|decryptFragment: EOF|More than one device|\b(?:failed|error)\s*[:=]|"
+                        r"\bFailed to\b|\b(?:failed|error)\s+[1-9]\d*|^\s*(?:error|failed)\s*$", re.I)
+
+
+def parse_download_line(line):
+    info = {}
+    if line.startswith("AMDL_PROGRESS::"):
+        try:
+            data = json.loads(line.partition("::")[2])
+            if not isinstance(data, dict):
+                return {}
+        except ValueError:
+            return {}
+        data = {str(k).lower().replace("_", ""): v for k, v in data.items()}
+        state = str(data.get("status", "")).strip().casefold()
+        event = data.get("type")
+        if event in ("track_complete", "track_skip", "track_error"):
+            state = {"track_complete": "complete", "track_skip": "skip", "track_error": "error"}[event]
+        if state in ("error", "failed", "failure"):
+            info.update(status="失败", detail=str(data.get("message") or data.get("reason") or state))
+        elif state in ("skip", "skipped", "complete", "completed", "success", "done"):
+            info.update(status="已跳过" if state.startswith("skip") else "完成", progress=100)
+        for field, keys in {"title": ("name", "trackname", "title"), "adamId": ("adamid", "trackid", "songid"),
+                            "number": ("tracknum", "tracknumber"), "quality": ("streamgroup", "codec", "quality")}.items():
+            for key in keys:
+                if data.get(key):
+                    info[field] = str(data[key])
+                    break
+        line = " ".join(str(data.get(k, "")) for k in ("status", "message", "error", "streamgroup", "codec", "quality"))
+        if data.get("error"):
+            info.update(status="失败", detail=str(data["error"]))
+        percent = data.get("percent", data.get("progress", data.get("percentage")))
+        if percent is None and isinstance(data.get("downloadedbytes"), (float, int)) and isinstance(data.get("totalbytes"), (float, int)) and data["totalbytes"] > 0:
+            percent = data["downloadedbytes"] * 100 / data["totalbytes"]
+        if percent is not None:
+            line += " " + str(percent).rstrip("%") + "%"
+        if data.get("bitdepth") and data.get("samplerate"):
+            try:
+                rate = float(data["samplerate"])
+                info["quality"] = f'{data.get("codec", "ALAC")} {data["bitdepth"]}-bit/{rate / 1000 if rate > 1000 else rate:g}kHz'
+            except (ValueError, TypeError):
+                pass
+        group = re.search(r"audio-(alac|flac)-[\w-]*?(\d{4,6})-(\d{1,2})\b", str(data.get("streamgroup", "")), re.I)
+        if group:
+            info["quality"] = f"{group[1].upper()} {group[3]}-bit/{int(group[2]) / 1000:g}kHz"
+    percent = re.search(r"(?<![\d.])(\d{1,3}(?:\.\d+)?)\s*%", line)
+    if percent:
+        info["progress"] = min(100, int(float(percent[1])))
+    quality = re.search(r"\b(?:ALAC|FLAC)\s+\d+[- ]?bit\s*[/· ]\s*[\d.]+\s*kHz|\bAAC(?:[- ]LC)?\s*\d+\s*k(?:bps)?|(?:Hi[- ]Res\s+)?Lossless", line, re.I)
+    if quality and not ("quality" in info and "-bit/" in info["quality"]):
+        info["quality"] = quality.group().strip()
+    if ERROR_LINE.search(line):
+        info.update(status="失败", detail=line.strip())
+    elif re.search(r"\b(?:skipped|already (?:exists|downloaded))\b|已跳过", line, re.I):
+        info.update(status="已跳过", progress=100)
+    elif re.search(r"\b(?:completed|download complete|finished downloading)\b|下载完成", line, re.I):
+        info.update(status="完成", progress=100)
+    return info
+
+
+def failed_download_urls(rows):
+    return list(dict.fromkeys(r["url"] for r in rows if r["status"] == "失败" and r.get("url") and not r.get("aggregate")))
+
+
 def file_hash(path):
     digest = hashlib.sha256()
     with Path(path).open("rb") as stream:
@@ -175,6 +353,7 @@ class AudioInfo:
     layout: str
     duration: float
     profile: str = ""
+    bits: int = 0
 
 
 @dataclasses.dataclass
@@ -193,6 +372,9 @@ class Pipeline:
         self.stop = threading.Event()
         self.results = []
         self.downloads = []
+        self.active_download = None
+        self.stream_rows = {}
+        self.stream_key = None
         self.lock = threading.Lock()
         self.id = datetime.now().strftime("%Y%m%d-%H%M%S") + "-" + uuid.uuid4().hex[:6]
         self.log_dir = ROOT / "logs"
@@ -202,11 +384,24 @@ class Pipeline:
 
     def log(self, line):
         line = redact(str(line)).strip()
-        if line.startswith("AMDL_PROGRESS::"):
-            try:
-                self.emit("download_progress", json.loads(line.split("::", 1)[1]))
-            except (ValueError, TypeError):
-                pass
+        if self.active_download and line:
+            update = parse_download_line(line)
+            if update:
+                parent = self.active_download
+                if parent["kind"] != "song" and update.get("adamId", "").isdigit():
+                    country = urlsplit(parent["url"]).path.split("/")[1]
+                    self.stream_key = f'https://music.apple.com/{country}/song/id/{update["adamId"]}'
+                elif parent["kind"] != "song" and update.get("number", "").isdigit():
+                    self.stream_key = parent["url"].split("#")[0] + "#mw-track-" + update["number"]
+                key = self.stream_key or parent["url"]
+                row = self.stream_rows.setdefault(key, {"url": key, "title": parent.get("title") or key,
+                                                         "status": "下载中", "progress": 0})
+                if row["status"] == "失败":
+                    update.pop("status", None)
+                if update.get("quality") in ("ALAC", "FLAC", "AAC") and row.get("quality", "").startswith(update["quality"] + " "):
+                    update.pop("quality")
+                row.update(update)
+                self.emit("queue_item", dict(row))
         if line:
             with self.lock:
                 with self.log_path.open("a", encoding="utf-8") as handle:
@@ -215,11 +410,15 @@ class Pipeline:
 
     def run_process(self, args, cwd=None, stream=False):
         """Never interrupt an active encoder; stop is observed between files."""
-        env = os.environ.copy()
-        env["PATH"] = str(self.settings.ffmpeg.parent) + os.pathsep + env.get("PATH", "")
-        proc = subprocess.Popen([str(x) for x in args], cwd=cwd, env=env,
+        if Path(args[0]).stem.lower() == "ffmpeg":
+            kwargs = ffmpeg_subprocess_kwargs(args[0])
+        else:
+            env = os.environ.copy()
+            env["PATH"] = str(self.settings.ffmpeg.parent) + os.pathsep + env.get("PATH", "")
+            kwargs = dict(cwd=cwd, env=env, creationflags=NO_WINDOW)
+        proc = subprocess.Popen([str(x) for x in args], **kwargs,
                                 stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                                stderr=subprocess.STDOUT, creationflags=NO_WINDOW)
+                                stderr=subprocess.STDOUT)
         chunks = []
         pending = bytearray()
         while True:
@@ -241,7 +440,7 @@ class Pipeline:
         return code, b"".join(chunks).decode("utf-8", errors="replace")
 
     def probe(self, path):
-        _, output = self.run_process([self.settings.ffmpeg, "-hide_banner", "-nostdin", "-i", path])
+        _, output = self.run_process([self.settings.ffmpeg, "-hide_banner", "-nostdin", "-i", Path(path).resolve()])
         # Match only stream descriptions, never titles or other metadata.
         audio = re.search(r"^\s*Stream #\S+.*?: Audio: (\w+)(?: \(([^)]*)\))?.*?, (\d+) Hz, ([^,\r\n]+)", output, re.M)
         duration = re.search(r"Duration: (\d+):(\d+):(\d+(?:\.\d+)?)", output)
@@ -250,11 +449,13 @@ class Pipeline:
         seconds = int(duration[1]) * 3600 + int(duration[2]) * 60 + float(duration[3])
         if seconds <= 0:
             raise ValueError("音频时长为零")
-        return AudioInfo(audio[1], int(audio[3]), audio[4], seconds, audio[2] or "")
+        stream = output[audio.start():].splitlines()[0]
+        depth = re.search(r"\((\d+) bit\)", stream) or re.search(r", (?:s|u|pcm_s)(8|16|24|32|64)", stream)
+        return AudioInfo(audio[1], int(audio[3]), audio[4].strip(), seconds, audio[2] or "", int(depth[1]) if depth else 0)
 
     def validate_audio(self, path):
         code, output = self.run_process([self.settings.ffmpeg, "-hide_banner", "-nostdin", "-v", "error",
-                                         "-xerror", "-err_detect", "explode", "-i", path,
+                                         "-xerror", "-err_detect", "explode", "-i", Path(path).resolve(),
                                          "-map", "0:a:0", "-vn", "-sn", "-dn", "-f", "null", "-"])
         # Cover art is excluded; a real decode error must never be published.
         if code:
@@ -262,7 +463,7 @@ class Pipeline:
 
     def pcm_hash(self, path):
         code, output = self.run_process([self.settings.ffmpeg, "-nostdin", "-v", "error", "-xerror",
-                                         "-i", path, "-map", "0:a:0", "-c:a", "pcm_s32le",
+                                         "-i", Path(path).resolve(), "-map", "0:a:0", "-c:a", "pcm_s32le",
                                          "-f", "hash", "-hash", "sha256", "-"])
         match = re.search(r"SHA256=([a-fA-F0-9]{64})", output)
         if code or not match:
@@ -272,102 +473,149 @@ class Pipeline:
     def record(self, result):
         with self.lock:
             self.results.append(result)
-        self.emit("result", dataclasses.asdict(result))
+        event = dataclasses.asdict(result)
+        if result.output and Path(result.output).is_relative_to(Path(self.settings.output).resolve() / ".staging"):
+            event.update(output="", status="待归档")
+        self.emit("result", event)
         self.log(f"{result.status} | {result.preset.upper()} | {Path(result.source).name} | {result.detail}")
 
-    def encode(self, source, relative, preset, info, identity, source_pcm):
-        ext = ".flac" if preset == "flac" else ".m4a"
-        target = Path(self.settings.output) / ("FLAC" if preset == "flac" else "AAC-LC 256k") / relative.with_suffix(ext)
+    def prepare_source(self, source):
+        info = self.probe(source)
+        lossy = info.codec not in LOSSLESS and not info.codec.startswith("pcm_")
+        if info.codec == "wavpack":
+            # WavPack's HYBRID_FLAG marks a potentially lossy primary stream.
+            with source.open("rb") as handle:
+                header = handle.read(32)
+            if header.startswith(b"wvpk") and int.from_bytes(header[24:28], "little") & 8:
+                lossy = True
+        if lossy:
+            raise ValueError(f"输入为有损 {info.codec}，已跳过，避免有损转无损或再次有损编码")
+        identity = source_identity(source)
+        self.validate_audio(source)
+        return info, identity
+
+    def encode(self, source, target, profile, dsp, prepared, *, segment=None, metadata=None, cue_spec=None,
+               result_id=None, source_pcm=None):
+        """Verify an existing receipt or publish a fully decoded, tagged staging file."""
+        info, identity = prepared
+        preset = result_id or profile.id
         receipt = target.with_name(target.name + ".amdl.json")
-        spec = {"encoder": preset, "profile": "FLAC level 6" if preset == "flac" else "AAC-LC 128kbps/channel", "version": 1}
+        spec = {"version": 2, "encoder": profile.format, "bitrate": profile.bitrate,
+                "compression": profile.compression, "vbr_quality": profile.vbr_quality, "dsp": dataclasses.asdict(dsp)}
+        if segment:
+            spec.update(interval=[segment.start_sec, segment.end_sec], cue=cue_spec)
         if target.exists():
             if not receipt.is_file():
                 raise FileExistsError(f"目标已存在且无本工具记录，未覆盖：{target}")
             old = json.loads(receipt.read_text(encoding="utf-8"))
-            if old.get("source") != identity or old.get("spec") != spec or old.get("sha256") != file_hash(target):
+            compatible = [spec]
+            if (not segment and dsp == engine.DspOptions() and result_id in ("flac", "aac")
+                    and profile == engine.resolve_profile(result_id)):
+                legacy = "FLAC level 6" if preset == "flac" else "AAC-LC 128kbps/channel"
+                compatible.append({"version": 1, "encoder": preset, "profile": legacy})
+            if old.get("source") != identity or old.get("spec") not in compatible or old.get("sha256") != file_hash(target):
                 raise FileExistsError(f"已有成品或源文件发生变化，未覆盖；请换输出目录或移走旧文件：{target}")
             self.validate_audio(target)
-            self.record(Result(str(source), preset, "已验证并跳过", str(target)))
-            return
+            return Result(str(source), preset, "已验证并跳过", str(target), target.name)
         target.parent.mkdir(parents=True, exist_ok=True)
         stage_dir = target.parent / (".amdl-stage-" + uuid.uuid4().hex)
         stage_dir.mkdir()
         staged = stage_dir / target.name
         try:
-            threads = max(1, 10 // int(self.settings.workers))
-            args = [self.settings.freac, "--encoder=" + ("flac" if preset == "flac" else "fdkaac"),
-                    "--superfast", f"--threads={threads}", "-o", str(staged), "--"]
-            args += ["-c", "6"] if preset == "flac" else ["-m", "LC", "-b", "128"]
-            args.append(str(source))
-            code, output = self.run_process(args, cwd=Path(self.settings.freac).parent)
-            if code or not staged.is_file() or staged.stat().st_size == 0:
-                raise RuntimeError("fre:ac 转码失败：" + redact(output[-1800:]))
+            gain = engine.render(self, source, staged, profile, dsp, info, segment,
+                                 cue_tags=cue_spec["tags"] if cue_spec else None)
+            fields, covers = metadata if metadata is not None else engine.read_metadata(source, self)
+            engine.write_metadata(staged, fields, covers, gain=gain,
+                                  reset_gain=segment is not None or dsp.loudness != "none")
             self.validate_audio(staged)
             encoded = self.probe(staged)
-            expected = "flac" if preset == "flac" else "aac"
-            if encoded.codec != expected:
-                raise ValueError(f"编码器输出格式不符：{encoded.codec}，期望 {expected}")
-            if preset == "aac" and encoded.profile != "LC":
-                raise ValueError(f"AAC profile 不符：{encoded.profile}，期望 LC")
-            if abs(info.duration - encoded.duration) > max(0.25, 4096 / info.rate):
+            codec_ok = encoded.codec.startswith("pcm_") if profile.format == "wav" else encoded.codec == profile.format
+            if not codec_ok or (profile.format == "aac" and encoded.profile != "LC"):
+                raise ValueError(f"编码器输出格式不符：{encoded.codec} {encoded.profile}")
+            duration = segment.end_sec - segment.start_sec if segment else info.duration
+            if abs(duration - encoded.duration) > max(0.25, 4096 / info.rate):
                 raise ValueError("转码前后时长不符")
-            if encoded.layout != info.layout:
+            layouts = {"1 channels": "mono", "2 channels": "stereo"}
+            if layouts.get(encoded.layout, encoded.layout) != layouts.get(info.layout, info.layout):
                 raise ValueError(f"转码前后声道不符：{info.layout} → {encoded.layout}")
-            if preset == "flac":
-                if encoded.rate != info.rate or self.pcm_hash(staged) != source_pcm:
-                    raise ValueError("FLAC 解码后的 PCM 与源文件不一致")
-            # Reject a source modified by another application during conversion.
+            if dsp.sample_rate != "original" and encoded.rate != int(dsp.sample_rate):
+                raise ValueError(f"输出采样率不符：{encoded.rate} Hz")
+            if profile.lossless and dsp.bit_depth != "original" and encoded.bits != int(dsp.bit_depth):
+                raise ValueError(f"输出位深不符：{encoded.bits} bit")
+            if source_pcm and (encoded.rate != info.rate or self.pcm_hash(staged) != source_pcm):
+                raise ValueError("无损成品解码后的 PCM 与源文件不一致")
             if source_identity(source) != identity:
                 raise ValueError("转码期间源文件发生变化，结果未提交")
             record = {"source": identity, "spec": spec, "audio": dataclasses.asdict(encoded),
                       "sha256": file_hash(staged), "created": datetime.now().isoformat()}
-            # Hard-link on the same volume gives atomic, no-overwrite publication.
             os.link(staged, target)
-            atomic_json(receipt, record)
-            for suffix in (".lrc", ".txt"):
-                sidecar = source.with_suffix(suffix)
-                destination = target.with_suffix(suffix)
-                if sidecar.is_file() and not destination.exists():
-                    try:
-                        with sidecar.open("rb") as src, destination.open("xb") as dst:
-                            shutil.copyfileobj(src, dst)
-                    except FileExistsError:
-                        pass
-            self.record(Result(str(source), preset, "完成", str(target),
-                               f"{encoded.codec.upper()} {encoded.rate} Hz / {encoded.layout}；音频已校验"))
+            try:
+                atomic_json(receipt, record)
+            except OSError:
+                if staged.samefile(target):
+                    target.unlink()
+                raise
+            if not segment:
+                for suffix in (".lrc", ".txt"):
+                    sidecar = source.with_suffix(suffix)
+                    destination = target.with_suffix(suffix)
+                    if sidecar.is_file() and not destination.exists():
+                        try:
+                            with sidecar.open("rb") as src, destination.open("xb") as dst:
+                                shutil.copyfileobj(src, dst)
+                        except FileExistsError:
+                            pass
+            return Result(str(source), preset, "完成", str(target),
+                          f"{target.name} · {encoded.rate} Hz / {encoded.layout}；音频已校验")
         finally:
-            # Only this uniquely created staging directory can be removed.
             shutil.rmtree(stage_dir)
 
-    def convert_one(self, source, relative, presets):
+    def convert_one(self, source, relative, presets, dsp=None, *, download_stage=None):
+        plans = []
+        for preset in presets:
+            profile = engine.resolve_profile(preset, self.settings.transcode_presets)
+            label = preset if isinstance(preset, str) else profile.id
+            plans.append((profile, label, engine.resolve_dsp(dsp, profile)))
         if self.stop.is_set():
-            for preset in presets:
-                self.record(Result(str(source), preset, "已取消", detail="未开始"))
-            return
+            for _, label, _ in plans:
+                result = Result(str(source), label, "已取消", detail="未开始")
+                self.record(result)
+            return result
         self.log(f"校验源音频：{source}")
         try:
-            info = self.probe(source)
-            if info.codec not in LOSSLESS and not info.codec.startswith("pcm_"):
-                raise ValueError(f"输入为有损 {info.codec}，已跳过，避免有损转无损或再次有损编码")
-            if "aac" in presets and info.layout not in ("mono", "stereo", "1 channels", "2 channels"):
-                raise ValueError("AAC 便携预设仅支持单声道／立体声；多声道请单独选择 FLAC")
-            self.validate_audio(source)
-            identity = source_identity(source)
-            source_pcm = self.pcm_hash(source) if "flac" in presets else None
+            prepared = self.prepare_source(source)
+            if download_stage is not None and prepared[0].codec != "alac":
+                raise ValueError(f"实际编码为 {prepared[0].codec}，未得到 ALAC 无损")
+            metadata = engine.read_metadata(source, self)
         except Exception as exc:
-            for preset in presets:
-                self.record(Result(str(source), preset, "失败", detail=redact(str(exc))))
-            return
-        # Once a track has started, finish its selected presets before stopping.
-        for preset in presets:
+            for _, label, _ in plans:
+                result = Result(str(source), label, "失败", detail=redact(str(exc)))
+                self.record(result)
+            return result
+        pcm = None
+        for profile, label, options in plans:
             try:
-                self.encode(source, relative, preset, info, identity, source_pcm)
+                unchanged = (profile.lossless and options.sample_rate == options.bit_depth == "original"
+                             and options.loudness != "ebu_r128")
+                if unchanged and pcm is None:
+                    pcm = self.pcm_hash(source)
+                target = (download_stage or self.settings.effective_transcode_output) / profile.folder / relative.with_suffix(profile.extension)
+                result = self.encode(source, target, profile, options, prepared, metadata=metadata,
+                                     result_id=label, source_pcm=pcm if unchanged else None)
             except Exception as exc:
-                self.record(Result(str(source), preset, "失败", detail=redact(str(exc))))
+                result = Result(str(source), label, "失败", detail=redact(str(exc)))
+            self.record(result)
+        return result
 
-    def convert(self, files, source_root, presets):
-        if not presets or any(p not in ("flac", "aac") for p in presets):
+    def transcode(self, source, preset, dsp=None):
+        """Convert a single file and return its recorded Result, including failures/skips."""
+        source = Path(source).resolve()
+        return self.convert_one(source, Path(source.name), (preset,), dsp)
+
+    def convert(self, files, source_root, presets, dsp=None, *, download_stage=None):
+        if not presets:
             raise ValueError("请选择至少一种有效的输出格式")
+        profiles = [engine.resolve_profile(p, self.settings.transcode_presets) for p in presets]
         source_root = Path(source_root).resolve()
         files = sorted({Path(p).resolve() for p in files})
         if not files:
@@ -376,16 +624,15 @@ class Pipeline:
         targets = set()
         for source in files:
             relative = source.relative_to(source_root)
-            for preset in presets:
-                key = (preset, str(relative.with_suffix(".flac" if preset == "flac" else ".m4a")).casefold())
+            for profile in profiles:
+                key = (profile.folder.casefold(), str(relative.with_suffix(profile.extension)).casefold())
                 if key in targets:
                     raise ValueError(f"不同输入会产生同名成品，请分开处理：{relative}")
                 targets.add(key)
             planned.append((source, relative))
-        total = len(planned) * len(presets)
-        self.emit("total", total)
+        self.emit("total", len(self.results) + len(planned) * len(presets))
         with concurrent.futures.ThreadPoolExecutor(max_workers=int(self.settings.workers)) as pool:
-            futures = [pool.submit(self.convert_one, s, r, presets) for s, r in planned]
+            futures = [pool.submit(self.convert_one, s, r, presets, dsp, download_stage=download_stage) for s, r in planned]
             for future in concurrent.futures.as_completed(futures):
                 future.result()
 
@@ -405,53 +652,219 @@ class Pipeline:
             self.stop.wait(min(1, remaining))
         return False
 
-    def download(self, links, presets):
+    def prepare_downloads(self, items):
+        from music_library import scan_music_library
+        items = [download_item(value) for value in items]
+        if not self.settings.skip_existing_downloads:
+            return items
+        library = Path(self.settings.output).resolve()
+        candidates = find_library_duplicates(items, scan_music_library(library))
+        pending = []
+        # Exact URL receipts also cover playlists and files with no catalog ID tag.
+        receipts = {}
+        wanted = {item["url"] for item in items}
+        for report in sorted(self.log_dir.glob("*.json"), reverse=True):
+            try:
+                for record in json.loads(report.read_text(encoding="utf-8")).get("downloads", []):
+                    if record.get("url") in wanted and record.get("verified") and record["status"] == "完成":
+                        receipts.setdefault(record["url"], record["verified"])
+            except (ValueError, OSError, AttributeError, TypeError):
+                continue
+        for item in items:
+            url = item["url"]
+            verified = []
+            if not item.get("retry"):
+                try:
+                    receipt = receipts.get(url, [])
+                    if receipt and all(Path(r["path"]).resolve().is_relative_to(library)
+                                       and file_hash(r["path"]) == r["sha256"] for r in receipt):
+                        verified = [r["path"] for r in receipt]
+                except (KeyError, TypeError, OSError):
+                    pass
+                if not verified:
+                    for path in candidates.get(url, []):
+                        try:
+                            self.validate_audio(path)
+                            verified.append(path)
+                            if item["kind"] == "song":
+                                break
+                        except (ValueError, OSError):
+                            if item["kind"] != "song":
+                                verified = []
+                                break
+            if verified:
+                self.downloads.append(dict(url=url, status="已跳过", audio_files=len(verified), folder=str(Path(verified[0]).parent)))
+                output = verified[0] if item["kind"] == "song" else str(Path(verified[0]).parent)
+                self.emit("queue_item", dict(item, status="已跳过", progress=100, detail=verified[0], output=output,
+                                             archived_files=verified))
+                self.log(f"已跳过曲库中校验通过的音频：{verified[0]}")
+            else:
+                pending.append(item)
+        return pending
+
+    def download(self, links, presets, *, prepared=False):
+        items = links if prepared else self.prepare_downloads(links)
+        if not items:
+            return
         self.settings.check(download=True)
-        ports = service_status()
-        if not all(ports.values()):
+        if not all(service_status().values()):
             raise ValueError("解密服务尚未就绪。请打开解密服务，等 10020 和 20020 两个端口均就绪后再开始。")
-        task_root = Path(self.settings.output) / "ALAC" / self.id
-        self.log(f"本次下载目录：{task_root}")
-        for index, url in enumerate(links, 1):
+        output_root = Path(self.settings.output).resolve()
+        task_root = output_root / ".staging" / self.id
+        if task_root.resolve() != task_root:
+            raise ValueError("下载暂存目录包含链接")
+        task_root.mkdir(parents=True)
+        for index, item in enumerate(items, 1):
             if self.stop.is_set():
                 break
-            folder = task_root / f"{index:03d}"
-            folder.mkdir(parents=True)
-            self.emit("phase", f"下载 {index}/{len(links)}：{url}")
-            self.log(f"开始下载 {index}/{len(links)}：{url}")
-            code, output = self.run_process(download_command(self.settings, url, folder),
-                                            cwd=self.settings.downloader.parent, stream=True)
-            alerts = [redact(line) for line in output.splitlines()
-                      if re.search(r"(?i)Invalid CKC|decryptFragment: EOF|More than one device|(?:failed|error)\s*[:=]|\bFailed to\b|\b(?:failed|error)\s+[1-9]\d*", line)]
-            audio = sorted(p for p in folder.rglob("*") if p.suffix.lower() in AUDIO_EXTENSIONS)
-            status = "完成" if code == 0 and not alerts and audio else "需检查"
-            self.downloads.append({"url": url, "exit_code": code, "status": status,
-                                   "audio_files": len(audio), "alerts": alerts, "folder": str(folder)})
-            if status != "完成":
-                self.log(f"下载需检查：退出码 {code}，发现 {len(audio)} 个音频；详见引擎日志")
-        files = sorted(p for p in task_root.rglob("*") if p.suffix.lower() in AUDIO_EXTENSIONS) if task_root.exists() else []
-        if not files:
-            raise ValueError("本次没有产出音频。请检查日志中的账号区域、解密服务或网络错误。")
-        if self.stop.is_set():
-            self.log("已按要求停止添加后续步骤；本次已下载文件保留在 ALAC 目录")
-            return
-        if presets:
-            self.emit("phase", "下载阶段结束，开始校验并转码")
-            self.convert(files, task_root.parent, presets)
-        else:
-            self.emit("total", len(files))
-            for source in files:
-                if self.stop.is_set():
-                    self.record(Result(str(source), "alac", "已取消"))
-                    continue
+            url = item["url"]
+            work_dir = task_root / f"{index:03d}"
+            folder = work_dir / "download"
+            record = dict(url=url, status="失败", folder=str(folder), audio_files=0, alerts=[])
+            self.downloads.append(record)
+            self.emit("queue_item", dict(item, status="下载中", progress=0, output=""))
+            self.emit("phase", f"下载 {index}/{len(items)}：{url}")
+            self.log(f"开始下载 {url}")
+            self.stream_rows, self.stream_key = {}, None
+            first_result = len(self.results)
+            try:
+                folder.mkdir(parents=True)
+                self.active_download = item
                 try:
-                    info = self.probe(source)
-                    if info.codec != "alac":
-                        raise ValueError(f"实际编码为 {info.codec}，未得到 ALAC 无损")
-                    self.validate_audio(source)
-                    self.record(Result(str(source), "alac", "完成", str(source), f"ALAC {info.rate} Hz；音频已校验"))
-                except Exception as exc:
-                    self.record(Result(str(source), "alac", "失败", detail=redact(str(exc))))
+                    code, output = self.run_process(download_command(self.settings, url, folder),
+                                                    cwd=self.settings.downloader.parent, stream=True)
+                finally:
+                    self.active_download = None
+                alerts = [redact(line) for line in output.splitlines() if ERROR_LINE.search(line)]
+                alerts.extend(row["detail"] for row in self.stream_rows.values() if row.get("status") == "失败" and row.get("detail"))
+                files = sorted(p for p in folder.rglob("*") if p.suffix.lower() in AUDIO_EXTENSIONS
+                               and p.is_file() and p.resolve() == p)
+                record.update(exit_code=code, alerts=alerts, audio_files=len(files))
+                if not files:
+                    raise ValueError(alerts[-1] if alerts else f"未产出音频（退出码 {code}）")
+                if self.stop.is_set():
+                    raise ValueError("用户已停止后续处理，已下载的文件保留")
+                if presets:
+                    self.emit("phase", "下载完成，正在校验并转码")
+                    self.convert(files, folder, presets, download_stage=work_dir / "encoded")
+                else:
+                    self.emit("total", len(self.results) + len(files))
+                    for source in files:
+                        try:
+                            info = self.probe(source)
+                            if info.codec != "alac":
+                                raise ValueError(f"实际编码为 {info.codec}，未得到 ALAC 无损")
+                            self.validate_audio(source)
+                            self.record(Result(str(source), "alac", "完成", str(source), f"ALAC {info.rate} Hz"))
+                        except (ValueError, OSError) as exc:
+                            self.record(Result(str(source), "alac", "失败", detail=str(exc)))
+                results = self.results[first_result:]
+                self.after_download(results, folder, presets)
+                failed = [r.detail for r in results if r.status not in ("完成", "已验证并跳过")]
+                if code or alerts or failed or self.stop.is_set():
+                    raise ValueError(next(iter(alerts or failed), f"下载未完成（退出码 {code}）"))
+                record["verified"] = [{"path": r.output, "sha256": file_hash(r.output)} for r in results]
+                record["folder"] = str(Path(results[0].output).parent)
+                record["status"] = "已跳过" if self.stream_rows.get(url, {}).get("status") == "已跳过" else "完成"
+            except Exception as exc:
+                record["alerts"].append(redact(str(exc)))
+                self.log(f"下载任务失败：{url} · {record['alerts'][-1]}")
+            row = dict(self.stream_rows.get(url, item), status=record["status"], detail="；".join(record["alerts"]))
+            if record["status"] in ("完成", "已跳过"):
+                row["progress"] = 100
+                row["archived_files"] = [entry["path"] for entry in record["verified"]]
+                row["output"] = record["verified"][0]["path"] if item["kind"] == "song" else record["folder"]
+            children = [r for key, r in self.stream_rows.items() if key != url]
+            verified_names = {}
+            failed_names = set()
+            if children:
+                from music_tags import mutagen, read_track
+                for result in self.results[first_result:]:
+                    path = Path(result.source)
+                    names = {normalized(path.stem), normalized(re.sub(r"^\d+[. _-]+", "", path.stem))}
+                    try:
+                        names.add(normalized(read_track(path if path.is_file() else result.output, fingerprint=False)["title"]))
+                    except (OSError, ValueError, TypeError, RuntimeError, mutagen.MutagenError):
+                        pass
+                    if result.status in ("完成", "已验证并跳过"):
+                        for name in names:
+                            verified_names.setdefault(name, result.output)
+                    else:
+                        failed_names.update(names)
+            for child in children:
+                name = normalized(child.get("title"))
+                if record["status"] == "失败" and (name in failed_names or
+                        (child["status"] != "已跳过" and name not in verified_names)):
+                    self.emit("queue_item", dict(child, status="失败", detail=row["detail"]))
+                elif child["status"] != "失败":
+                    status = "已跳过" if child["status"] == "已跳过" else "完成"
+                    self.emit("queue_item", dict(child, status=status, progress=100,
+                                                 output=verified_names.get(name) or row.get("output", "")))
+            row["aggregate"] = bool(children)
+            self.emit("queue_item", row)
+            if record["status"] in ("完成", "已跳过"):
+                # This directory was created exclusively for this download.
+                try:
+                    shutil.rmtree(work_dir)
+                except OSError as exc:
+                    self.log(f"成品已归档，暂存目录清理失败：{exc}")
+            else:
+                for current, _, _ in os.walk(work_dir, topdown=False):
+                    with suppress(OSError):
+                        Path(current).rmdir()
+                if work_dir.exists():
+                    self.log(f"未完成的下载保留于：{work_dir}")
+        for directory in (task_root, task_root.parent):
+            with suppress(OSError):
+                directory.rmdir()
+
+    def after_download(self, results, folder, presets):
+        from music_organizer import layout_relative, layout_tags, publish_download
+        from music_tags import TagWriter, proposed_changes, read_track
+        from music_matching import Matcher
+        from music_catalog import artwork_png
+        settings = self.settings
+        tagging = settings.auto_tag_after_download or settings.auto_embed_lyrics_after_download
+        writer = TagWriter(settings) if tagging else None
+        matcher = Matcher(settings.storefront, self.stop) if tagging else None
+        for result in results:
+            if result.status not in ("完成", "已验证并跳过"):
+                continue
+            path = Path(result.output)
+            try:
+                if tagging and not self.stop.is_set():
+                    track = read_track(path)
+                    match = {}
+                    if settings.auto_tag_after_download:
+                        candidates = matcher.metadata(track)
+                        match["metadata"] = next(iter(candidates), None)
+                    if settings.auto_embed_lyrics_after_download and not (track["lyrics"] or track["sidecar_lyrics"]):
+                        match["lyric"] = next(iter(matcher.lyrics(track)), None)
+                    fields, lyrics, kind = proposed_changes(track, match)
+                    if not settings.auto_embed_lyrics_after_download:
+                        lyrics = ""
+                    meta = match.get("metadata")
+                    cover = None
+                    if meta and meta.get("ready") and not track["cover"]:
+                        cover = artwork_png(meta, settings.ffmpeg, size=600)
+                    if fields or cover or lyrics:
+                        writer.write(track, fields, lyrics, kind, cover)
+                    self.log(f"自动标签：{path.name} · 修改 {len(fields)} 个字段 · 封面 {bool(cover)} · 歌词 {bool(lyrics)}")
+                track = layout_tags(path)
+                relative = layout_relative(path, track, settings.folder_layout,
+                    legacy_relative=Path(folder.parent.name) / Path(result.source).relative_to(folder).with_suffix(path.suffix),
+                    template=settings.organize_template if settings.auto_organize_after_download else None)
+                if settings.folder_layout == "legacy_task":
+                    relative = Path(self.id) / relative
+                if len(presets) > 1 or settings.folder_layout == "legacy_task":
+                    profile = path.relative_to(folder.parent / "encoded").parts[0] if presets else "ALAC"
+                    relative = Path(profile) / relative
+                result.output = str(publish_download(path, settings.output, relative))
+                self.log(f"成品已归档：{result.output}")
+            except Exception as exc:
+                result.status, result.detail = "失败", f"下载后处理失败：{exc}"
+                self.log(result.detail)
+            self.emit("result_updated", dataclasses.asdict(result))
 
     def finish(self, fatal=""):
         report = {"id": self.id, "stopped": self.stop.is_set(), "fatal": redact(fatal),
@@ -465,16 +878,15 @@ def scan_folder(folder, output):
     if not folder.is_dir():
         raise ValueError("输入文件夹不存在")
     files = []
+    generated = {p.folder.casefold() for p in engine.BUILTIN_PROFILES.values()}
     for current, directories, names in os.walk(folder, followlinks=False):
+        directory = Path(current)
         directories[:] = [name for name in directories
-                          if not name.startswith(".amdl-stage-") and not (Path(current) / name).is_symlink()
-                          and (Path(current) / name).resolve() != output]
+                          if name != ".staging" and not name.startswith(".amdl-stage-") and not (directory / name).is_symlink()
+                          and (directory / name).resolve() != output
+                          and not (directory == output and (name.casefold() in generated or name.startswith("custom_")))]
         for name in names:
-            path = Path(current) / name
+            path = directory / name
             if path.suffix.lower() in AUDIO_EXTENSIONS and not path.is_symlink():
-                # When scanning the library itself, exclude generated conversion trees.
-                if any(path.is_relative_to(output / sub) and not folder.is_relative_to(output / sub)
-                       for sub in ("FLAC", "AAC-LC 256k")):
-                    continue
                 files.append(path)
     return sorted(files)

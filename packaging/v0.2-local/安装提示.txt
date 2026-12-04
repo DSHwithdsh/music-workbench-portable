@@ -1,10 +1,14 @@
-Music 工作台 v0.2.1
+Music 工作台 v0.3.1
 
-已内置 AMDL、fre:ac 与标签组件。新增自动匹配标签、封面和歌词、候选预览、写入备份及音频一致性校验。
+已内置 AMDL、fre:ac 与标签组件。本地工作室支持自定义编码预设、DSP、CUE 分轨与批量编辑标签。可从音乐库试听，下载队列可按曲目重试。
+
+下载默认按“艺人 / 专辑 / 曲目”保存。设置可切换单层专辑、扁平或旧版任务目录。“整理已有杂乱目录”会先预览，再移动旧曲目和配套歌词。
+
+音乐库、标签工作室及队列中的本地成品可用“打开所在文件夹”定位文件，设置页可直接打开音乐库目录。右键曲库、标签工作室、发现页或队列条目，可试听、匹配、复制链接或单独重试失败曲目。
 
 首次安装请选择可写目录。升级时可直接选择原安装目录或已解压的便携目录（含 MusicWorkbench.exe）。默认安装到当前用户目录，不需要管理员权限。
 
-本地转码和标签读写可直接使用；在线匹配需要联网。外部 MusicTag 可选，安装包不包含它。
+本地转码和标签读写可直接使用；在线匹配需要联网。标签编辑、封面、歌词与整理工具均已内置。
 
 首次下载请点击「打开解密服务」或「下载」，按提示授权启用 WSL1。若提示需要重启，请保存工作并手动重启 Windows，再打开 Music 工作台，点击「打开解密服务」或「下载」导入随附的离线镜像并登录自己的 Apple Music 账号。
 
@@ -13,3 +17,9 @@ Music 工作台 v0.2.1
 升级会先尝试停止工作台的独立解密服务，并保留 settings.json、AMDL 的 config.yaml、音乐、日志、标签备份和 service-runtime；卸载不会删除音乐、标签备份或已注册的独立 WSL 环境。
 
 如不需要安装登记，可选择同版本的 Portable ZIP，完整解压后运行 MusicWorkbench.exe；或给本安装程序添加 /PORTABLE=1 参数，跳过注册表和快捷方式。
+
+Windows 安装识别与登录凭据
+
+安装程序会识别目标目录：新目录为全新安装（fresh）；旧版、同版本或含 MusicWorkbench.exe 的无版本标记便携目录执行更新（update）；检测到更高版本时为降级（downgrade），交互安装会要求确认。
+
+Windows 设置中的「本地加密保存解密服务登录信息」（remember_service_credentials）默认开启。登录信息由当前 Windows 用户的 DPAPI 加密，更新会保留 service-runtime/account-cred.json。若安装目录中的副本丢失，工作台可从同一用户的 %LOCALAPPDATA%\MusicWorkbench\account-cred.json 恢复。需要移除两份凭据时，可运行 service-tools\ServiceManager.exe --clear-credentials。

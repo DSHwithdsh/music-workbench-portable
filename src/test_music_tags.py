@@ -1,5 +1,5 @@
 import dataclasses
-import hashlib
+import tempfile
 import json
 from pathlib import Path
 import shutil
@@ -9,17 +9,31 @@ import uuid
 from unittest.mock import patch
 import io
 
-from music_core import ROOT, Settings, Pipeline, file_hash, source_identity
+from music_core import Settings, Pipeline, file_hash, source_identity
 from music_matching import candidate_score, ranked, lyric_text, PublicClient
-from music_tags import TagWriter, proposed_changes, read_track, set_tags
+from music_tags import (TagWriter, apply_batch_edits, embed_lrc_file, export_cover, export_embedded_lyrics,
+                        extract_cover_bytes, image_info, mutagen, proposed_changes, read_track, replace_cover,
+                        search_lyrics, set_tags, shift_lrc_timestamps)
+
+
+def fixture_settings(output):
+    settings = dataclasses.replace(Settings(), output=str(output))
+    if not settings.ffmpeg.is_file():
+        tools = Path(__file__).resolve().parents[1] / "build/v0.2.2-portable/MusicWorkbench/tools"
+        settings = dataclasses.replace(settings, freac=str(tools / "freac/freaccmd.exe"), amdl_root=str(tools / "amdl"))
+    return settings
 
 
 class TagTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.base = ROOT / "test-artifacts" / ("tag-tests-" + uuid.uuid4().hex[:8])
-        cls.base.mkdir(parents=True)
-        cls.settings = dataclasses.replace(Settings(), output=str(cls.base / "library"))
+        tmp = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(tmp.cleanup)
+        cls.base = Path(tmp.name)
+        core_root = patch("music_core.ROOT", cls.base)
+        core_root.start()
+        cls.addClassCleanup(core_root.stop)
+        cls.settings = fixture_settings(cls.base / "library")
         cls.fixtures = cls.base / "fixtures"
         cls.fixtures.mkdir()
         ff = cls.settings.ffmpeg
@@ -28,11 +42,13 @@ class TagTests(unittest.TestCase):
                                     creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
             if result.returncode:
                 raise RuntimeError(result.stderr.decode("utf-8", "replace"))
-        for extension, encoder in (("m4a", "alac"), ("flac", "flac"), ("mp3", "libmp3lame")):
+        for extension, encoder in (("m4a", "alac"), ("mp4", "aac"), ("flac", "flac"), ("mp3", "libmp3lame"),
+                                   ("opus", "libopus"), ("wv", "wavpack")):
             run("-f", "lavfi", "-i", "sine=frequency=977:sample_rate=44100:duration=1.5", "-ac", "2", "-c:a", encoder,
                 "-metadata", "title=原始歌名", "-metadata", "artist=测试艺人", cls.fixtures / ("track." + extension))
         run("-f", "lavfi", "-i", "color=c=red:s=64x64", "-frames:v", "1", cls.fixtures / "cover.png")
         cls.cover = (cls.fixtures / "cover.png").read_bytes()
+        run("-f", "lavfi", "-i", "color=c=blue:s=1600x1200", "-frames:v", "1", cls.fixtures / "large.jpg")
 
     def source(self, extension="m4a"):
         folder = self.base / uuid.uuid4().hex[:8]
@@ -63,6 +79,124 @@ class TagTests(unittest.TestCase):
                 backups = [Path(x["backup"]) for x in result["originals"].values() if x.get("backup")]
                 self.assertIn(old, [p.read_bytes() for p in backups])
                 self.assertFalse(list(path.parent.glob(".tag-stage-*")))
+
+    def test_all_studio_fields_and_covers_in_native_containers(self):
+        fields = {"title": "曲", "artist": "艺人", "album": "作品", "album_artist": "合集艺人", "track": "2",
+                  "track_total": "12", "disc": "1", "disc_total": "3", "year": "2025", "genre": "Rock",
+                  "lyricist": "词作者", "composer": "曲作者", "comment": "内页", "lyrics": "[01:02.34]歌詞"}
+        for ext in ("flac", "m4a", "mp4", "mp3", "opus", "wv"):
+            with self.subTest(ext=ext):
+                path = self.source(ext)
+                writer = self.writer()
+                pcm = writer.pipeline.pcm_hash(path)
+                result = writer.write(read_track(path), fields, cover=self.cover)
+                saved = read_track(path)
+                self.assertEqual({key: saved[key] for key in fields}, fields)
+                native = mutagen.File(path).tags
+                if ext == "mp3":
+                    embedded = native.getall("USLT")[0].text
+                elif ext in ("m4a", "mp4"):
+                    embedded = native["©lyr"][0]
+                else:
+                    embedded = native["LYRICS"][0]
+                self.assertEqual(embedded, fields["lyrics"])
+                self.assertEqual(saved["tracknumber"], "2/12")
+                self.assertTrue(saved["has_cover"])
+                self.assertEqual((saved["cover_width"], saved["cover_height"], saved["cover_mime"],
+                                  saved["cover_size_bytes"]), (64, 64, "image/png", len(self.cover)))
+                self.assertEqual(extract_cover_bytes(path), (self.cover, "image/png"))
+                self.assertEqual(export_cover(path, path.parent).read_bytes(), self.cover)
+                self.assertEqual(pcm, writer.pipeline.pcm_hash(path))
+                self.assertTrue((Path(result["backup"]) / "manifest.json").is_file())
+                clear = {"title", "track", "disc_total", "comment", "lyrics", "lyricist"}
+                apply_batch_edits([path], {}, clear_fields=clear, writer=writer)
+                updated = read_track(path)
+                self.assertEqual(updated["tag_title"], "")
+                self.assertTrue(all(updated[k] == "" for k in clear - {"title"}))
+                self.assertEqual((updated["track_total"], updated["disc"]), ("12", "1"))
+
+    def test_batch_preserves_individual_blank_values_and_restores(self):
+        paths = [self.source("flac"), self.source("mp3")]
+        for i, path in enumerate(paths, 1):
+            set_tags(path, {"title": str(i), "tracknumber": f"{i}/7"})
+        originals = [p.read_bytes() for p in paths]
+        writer = self.writer()
+        results = apply_batch_edits(paths, {"title": " ", "track": "", "album": "合集"}, writer=writer)
+        for i, (path, result) in enumerate(zip(paths, results), 1):
+            tags = read_track(path)
+            self.assertEqual((tags["album"], tags["tag_title"], tags["tracknumber"]), ("合集", str(i), f"{i}/7"))
+            writer.restore(path, Path(result["backup"]) / "manifest.json")
+            self.assertEqual(path.read_bytes(), originals[i - 1])
+
+    def test_cover_resize_export_and_no_upscale(self):
+        path = self.source("m4a")
+        writer = self.writer()
+        before = writer.pipeline.pcm_hash(path)
+        replace_cover([path], self.fixtures / "large.jpg", max_dim=1000, writer=writer)
+        out = export_cover(path, path.parent)
+        self.assertEqual(out.name, "cover.jpg")
+        self.assertEqual(image_info(out.read_bytes()), ("image/jpeg", 1000, 750))
+        replace_cover(path, self.cover, max_dim=1000, writer=writer)
+        self.assertEqual(extract_cover_bytes(path)[0], self.cover)
+        self.assertEqual(writer.pipeline.pcm_hash(path), before)
+
+    def test_shift_multitag_precision_and_clamp(self):
+        text = "[ar:艺人]\r\n[00:00.10][00:59.750]hi\nplain"
+        self.assertEqual(shift_lrc_timestamps(text, 500), "[ar:艺人]\r\n[00:00.60][01:00.250]hi\nplain")
+        self.assertEqual(shift_lrc_timestamps(text, -500), "[ar:艺人]\r\n[00:00.00][00:59.250]hi\nplain")
+        self.assertEqual(shift_lrc_timestamps("[00:00.01]x", 1), "[00:00.011]x")
+        self.assertEqual(shift_lrc_timestamps("[00:00.001]x", -10), "[00:00.00]x")
+
+    def test_invalid_cover_preserves_audio_and_existing_art(self):
+        path = self.source("opus")
+        writer = self.writer()
+        replace_cover(path, self.cover, writer=writer)
+        before = path.read_bytes()
+        with self.assertRaises(ValueError):
+            replace_cover(path, self.cover[:24], writer=writer)
+        self.assertEqual(path.read_bytes(), before)
+
+    def test_restore_recovers_receipt_and_removes_generated_sidecar(self):
+        path = self.source()
+        writer = self.writer()
+        original = path.read_bytes()
+        receipt = path.with_name(path.name + ".amdl.json")
+        receipt.write_text(json.dumps({"sha256": file_hash(path)}), encoding="utf-8")
+        receipt_before = receipt.read_bytes()
+        result = writer.write(read_track(path), {"title": "修改"}, "[00:01.00]hello", "同步 LRC")
+        self.assertNotEqual(receipt.read_bytes(), receipt_before)
+        self.assertTrue(path.with_suffix(".lrc").exists())
+        undo = writer.restore(path, Path(result["backup"]) / "manifest.json")
+        self.assertEqual(path.read_bytes(), original)
+        self.assertEqual(receipt.read_bytes(), receipt_before)
+        self.assertFalse(path.with_suffix(".lrc").exists())
+        self.assertTrue((Path(undo["backup"]) / "manifest.json").is_file())
+
+    def test_lrc_sync_and_online_lyrics_even_with_existing_tags(self):
+        path = self.source("opus")
+        text = "[ar:艺人]\r\n[00:01.00]行\r\n"
+        lrc = path.with_suffix(".lrc")
+        lrc.write_bytes(text.encode("utf-8-sig"))
+        writer = self.writer()
+        embed_lrc_file(path, writer=writer)
+        self.assertEqual(read_track(path)["lyrics"], text)
+        self.assertEqual(lrc.read_bytes(), text.encode("utf-8-sig"))
+        lrc.unlink()
+        self.assertEqual(export_embedded_lyrics(path).read_bytes(), text.encode("utf-8"))
+        with patch("music_tags.Matcher") as matcher:
+            matcher.return_value.lyrics.return_value = [{"plainLyrics": "candidate"}]
+            self.assertEqual(search_lyrics(read_track(path))[0]["plainLyrics"], "candidate")
+
+    def test_restore_rejects_external_edits_and_legacy_settings_load(self):
+        path = self.source()
+        writer = self.writer()
+        first = writer.write(read_track(path), {"genre": "folk"})
+        set_tags(path, {"album": "外部编辑"})
+        with self.assertRaisesRegex(ValueError, "已修改"):
+            writer.restore(path, Path(first["backup"]) / "manifest.json")
+        with patch("music_core.CONFIG", self.base / "legacy.json") as config:
+            config.write_text('{"musictag":"old/MusicTag.exe","storefront":"gb"}', encoding="utf-8")
+            self.assertEqual(Settings.load().storefront, "gb")
 
     def test_fill_only_and_low_confidence_keep_existing(self):
         path = self.source()

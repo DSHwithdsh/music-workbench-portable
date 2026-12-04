@@ -6,7 +6,7 @@ import sys
 import traceback
 from pathlib import Path
 
-from music_core import ROOT, Settings, Pipeline, atomic_json
+from music_core import ROOT, Settings, Pipeline, atomic_json, ffmpeg_subprocess_kwargs
 
 
 def self_test(report_path):
@@ -18,7 +18,7 @@ def self_test(report_path):
     result = subprocess.run([str(settings.ffmpeg), "-y", "-nostdin", "-v", "error", "-f", "lavfi",
                              "-i", "sine=frequency=997:sample_rate=96000:duration=2",
                              "-ac", "2", "-c:a", "pcm_s24le", str(source)],
-                            capture_output=True, creationflags=subprocess.CREATE_NO_WINDOW)
+                            capture_output=True, **ffmpeg_subprocess_kwargs(settings.ffmpeg))
     if result.returncode:
         raise RuntimeError(result.stderr.decode("utf-8", "replace"))
     pipeline = Pipeline(settings)
@@ -42,8 +42,11 @@ def main():
         return
     if "--gui-smoke" in sys.argv:
         import tkinter as tk
-        from apple_music_ui import AppleMusicApp
+        from apple_music_ui import AppleMusicApp, enable_windows_dpi_awareness
+        enable_windows_dpi_awareness()
         root = tk.Tk()
+        callback_errors = []
+        root.report_callback_exception = lambda *exc: callback_errors.append(traceback.format_exception(*exc))
         app = AppleMusicApp(root, interactive=False)
         # Exercise the initial status callback with a service available to open.
         from unittest.mock import patch
@@ -51,8 +54,30 @@ def main():
             app.service_checked({"status": "wsl_ready"})
             root.update()
             open_service.assert_not_called()
+        visited = []
+        for name in ("discover", "library", "tags", "queue", "convert", "settings"):
+            app.show_page(name)
+            root.update()
+            if not app.pages[name].winfo_ismapped():
+                raise RuntimeError(f"Page did not open: {name}")
+            visited.append(name)
+        if callback_errors:
+            raise RuntimeError(f"Tk callback errors: {callback_errors}")
+        import ctypes
+        from ctypes import wintypes
+        user32 = ctypes.windll.user32
+        user32.GetWindowDpiAwarenessContext.restype = ctypes.c_void_p
+        hwnd = wintypes.HWND(root.winfo_id())
+        context = user32.GetWindowDpiAwarenessContext(hwnd)
+        pmv2 = bool(user32.AreDpiAwarenessContextsEqual(ctypes.c_void_p(context), ctypes.c_void_p(-4)))
+        from importlib import import_module
+        modules = ("freac_engine", "music_organizer", "music_library", "music_library_ui",
+                   "app_updater", "credentials_store")
+        loaded_modules = {name: type(import_module(name).__loader__).__name__ for name in modules}
         atomic_json(Path(sys.argv[sys.argv.index("--gui-smoke") + 1]),
-                    {"root": str(ROOT), "title": root.title(), "startup_auto_open_triggered": open_service.called, "pages": list(app.pages), "bundled": bool(getattr(sys, "frozen", False))})
+                    {"root": str(ROOT), "title": root.title(), "startup_auto_open_triggered": open_service.called,
+                     "pages": visited, "loaded_modules": loaded_modules, "per_monitor_v2": pmv2, "dpi": user32.GetDpiForWindow(hwnd),
+                     "tk_callback_errors": len(callback_errors), "bundled": bool(getattr(sys, "frozen", False))})
         root.destroy()
         return
     if "--doctor" in sys.argv or "--service" in sys.argv:

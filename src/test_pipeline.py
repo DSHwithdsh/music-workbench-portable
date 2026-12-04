@@ -3,21 +3,24 @@ import dataclasses
 import json
 import shutil
 import subprocess
+import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from music_core import ROOT, Pipeline, Settings, download_command, parse_links, scan_folder
+from music_core import FOLDER_LAYOUT_LABELS, Pipeline, Settings, download_command, parse_links, scan_folder
+from music_library import scan_music_library
+from test_music_tags import fixture_settings
 
 
 class IntegrationTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.base = ROOT / "test-artifacts" / "pipeline"
-        cls.base.mkdir(parents=True, exist_ok=True)
+        cls.base = Path(cls.enterClassContext(tempfile.TemporaryDirectory()))
+        cls.enterClassContext(patch("music_core.ROOT", cls.base))
         cls.source = cls.base / "inputs" / "测试艺人" / "测试专辑"
         cls.source.mkdir(parents=True, exist_ok=True)
-        cls.settings = Settings(output=str(cls.base / "output"), workers=2)
+        cls.settings = dataclasses.replace(fixture_settings(cls.base / "output"), workers=2)
         cls.settings.check(True)
 
         def ff(*args):
@@ -147,6 +150,67 @@ class IntegrationTests(unittest.TestCase):
         (output / "FLAC").mkdir(parents=True)
         (output / "FLAC" / "generated.flac").write_bytes(b"x")
         self.assertFalse(scan_folder(output, output))
+
+    def staged_download(self, pipe, presets, source=None, observe=None):
+        run = pipe.run_process
+        def downloader(args, **kwargs):
+            if str(args[0]) != str(pipe.settings.downloader):
+                return run(args, **kwargs)
+            folder = Path(args[args.index("-alac-save-folder") + 1])
+            self.assertTrue(folder.is_relative_to(Path(pipe.settings.output) / ".staging" / pipe.id))
+            dest = folder / "Disc 1" / self.track.name
+            dest.parent.mkdir()
+            shutil.copyfile(source or self.track, dest)
+            shutil.copyfile(self.track.with_suffix(".lrc"), dest.with_suffix(".lrc"))
+            if observe:
+                observe()
+            return 0, ""
+        with patch.object(pipe, "run_process", side_effect=downloader), patch("music_core.service_status", return_value={10020: True, 20020: True}):
+            pipe.download([{"url": "https://music.apple.com/us/song/id/41", "kind": "song"}], presets, prepared=True)
+
+    def test_download_layout_matrix_and_verified_publication(self):
+        for layout in FOLDER_LAYOUT_LABELS:
+            for presets in ((), ("flac",), ("flac", "aac")):
+                with self.subTest(layout=layout, presets=presets):
+                    pipe = self.pipeline(layout)
+                    pipe.settings.folder_layout = layout
+                    root = Path(pipe.settings.output)
+                    self.staged_download(pipe, presets, observe=lambda: self.assertEqual(scan_music_library(root), []))
+                    self.assertEqual(pipe.downloads[0]["status"], "完成", pipe.downloads)
+                    self.assertFalse((root / ".staging").exists())
+                    self.assertEqual(len(pipe.results), max(1, len(presets)))
+                    for result in pipe.results:
+                        profile = {"alac": "ALAC", "flac": "FLAC", "aac": "AAC-LC 256k"}[result.preset]
+                        base = root / profile if layout == "legacy_task" or len(presets) > 1 else root
+                        album = {"artist_album": Path("测试艺人/测试专辑"), "flat_album": Path("测试艺人 - 测试专辑"),
+                                 "flat": Path(), "legacy_task": Path(pipe.id, "001", "Disc 1")}[layout]
+                        name = self.track.with_suffix(".flac" if result.preset == "flac" else ".m4a").name
+                        target = base / album / name
+                        self.assertEqual(Path(result.output), target)
+                        self.assertTrue(target.is_file())
+                        self.assertEqual(target.with_suffix(".lrc").read_bytes(), self.track.with_suffix(".lrc").read_bytes())
+                    self.assertEqual(len(scan_music_library(root)), len(pipe.results))
+
+    def test_download_preserves_collision_and_rejects_invalid_alac(self):
+        pipe = self.pipeline("flat-conflict")
+        pipe.settings.folder_layout = "flat"
+        root = Path(pipe.settings.output)
+        root.mkdir()
+        existing = root / self.track.name
+        existing.write_bytes(b"original")
+        existing.with_suffix(".lrc").write_bytes(b"keep")
+        self.staged_download(pipe, ())
+        self.assertEqual(pipe.downloads[0]["status"], "完成")
+        self.assertNotEqual(Path(pipe.results[0].output), existing)
+        self.assertEqual(existing.read_bytes(), b"original")
+        self.assertEqual(existing.with_suffix(".lrc").read_bytes(), b"keep")
+        corrupt = self.base / "incomplete.m4a"
+        corrupt.write_bytes(b"partial")
+        for presets in ((), ("flac",)):
+            failed = self.pipeline("invalid-download")
+            self.staged_download(failed, presets, source=corrupt)
+            self.assertEqual(failed.downloads[0]["status"], "失败")
+            self.assertEqual(scan_music_library(failed.settings.output), [])
 
 
 if __name__ == "__main__":

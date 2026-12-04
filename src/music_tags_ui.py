@@ -1,5 +1,4 @@
 """Local tag/lyrics matching workspace; networking and writes run off the UI thread."""
-import dataclasses
 import os
 from pathlib import Path
 import queue
@@ -8,9 +7,20 @@ import tkinter as tk
 from tkinter import filedialog, messagebox, scrolledtext, ttk
 
 from music_core import ROOT
-from music_catalog import artwork_png
+from music_app import bind_context_menu, focused_selection
+from music_catalog import artwork_png, fetch_artwork, lookup
 from music_matching import Matcher, MatchCancelled, lyric_text
-from music_tags import SUPPORTED, FIELDS, TagWriter, launch_musictag, proposed_changes, read_track
+from music_tags import (SUPPORTED, TagWriter, apply_batch_edits, export_cover, export_embedded_lyrics,
+                        extract_cover_bytes, proposed_changes, read_track,
+                        resize_image, search_lyrics, shift_lrc_timestamps)
+from music_organizer import DEFAULT_TEMPLATE, apply_extracted_tags, execute_rename, plan_rename, preview_extract_tags
+
+
+LABELS = {"title": "歌名", "artist": "艺人", "album": "专辑", "album_artist": "专辑艺人", "track": "曲目",
+          "track_total": "曲目总数", "disc": "碟号", "disc_total": "碟片总数", "year": "年份", "genre": "流派",
+          "lyricist": "作词", "composer": "作曲", "comment": "注释"}
+KEEP = "保持各曲目原值"
+TEMPLATES = (DEFAULT_TEMPLATE, "{track:02d} - {title}", "{artist} - {title}", "{track}. {title}")
 
 
 class TagPanel(ttk.Frame):
@@ -35,75 +45,205 @@ class TagPanel(ttk.Frame):
         self.after(100, self.poll)
 
     def _build(self):
-        self.app.heading(self, "标签与歌词", "自动匹配标签、封面与同步歌词；写入前备份并校验音频不变。")
+        px = self.app.px
+        self.buttons = []
+        self.editor_key = None
+        self.cover_key = None
+        self.preview_timer = None
+        self.plan_version = 0
+        self.plan_running = False
+        self.plan_data = None
+        header = self.app.heading(self, "MusicTag Studio")
+        self.button(header, "选择文件", self.pick_files).pack(side="right")
+        self.button(header, "选择文件夹", self.pick_folder).pack(side="right", padx=px(6))
+        ttk.Button(header, text="打开所在文件夹", command=self.reveal_selected).pack(side="right")
         row = ttk.Frame(self)
-        row.pack(fill="x")
-        ttk.Entry(row, textvariable=self.folder).pack(side="left", fill="x", expand=True, padx=(0, 8))
-        self.folder_button = ttk.Button(row, text="选择文件夹", command=self.pick_folder)
-        self.folder_button.pack(side="left", padx=(0, 8))
-        self.files_button = ttk.Button(row, text="选择文件", command=self.pick_files)
-        self.files_button.pack(side="left", padx=(0, 8))
-        self.scan_button = ttk.Button(row, text="读取文件夹", command=self.scan_folder)
-        self.scan_button.pack(side="left")
-        actions = ttk.Frame(self)
-        actions.pack(fill="x", pady=(10, 7))
-        self.match_button = ttk.Button(actions, text="自动匹配所选", style="Accent.TButton", command=self.match_selected)
-        self.match_button.pack(side="left", padx=(0, 8))
-        self.write_button = ttk.Button(actions, text="写入匹配结果", command=self.write_selected)
-        self.write_button.pack(side="left", padx=(0, 8))
-        self.candidate_button = ttk.Button(actions, text="查看／选择候选", command=self.choose_candidates)
-        self.candidate_button.pack(side="left", padx=(0, 8))
-        self.musictag_button = ttk.Button(actions, text="在 MusicTag 中打开", command=self.open_musictag)
-        self.musictag_button.pack(side="right")
-        self.stop_button = ttk.Button(actions, text="停止", command=self.stop.set, state="disabled")
-        self.stop_button.pack(side="right", padx=8)
-        options = ttk.Frame(self)
-        options.pack(fill="x", pady=(0, 7))
-        self.option_widgets = []
-        for label, variable in (("更新已有标签", self.overwrite), ("替换已有歌词／LRC", self.replace_lyrics),
-                                ("补全封面", self.cover), ("仅写入高置信度或确认项", self.only_confident),
-                                ("匹配后自动补全", self.auto_apply)):
-            widget = ttk.Checkbutton(options, text=label, variable=variable, command=self.preview)
-            widget.pack(side="left", padx=(0, 12))
-            self.option_widgets.append(widget)
+        row.pack(fill="x", pady=px(0, 6))
+        ttk.Entry(row, textvariable=self.folder).pack(side="left", fill="x", expand=True, padx=px(0, 6))
+        self.button(row, "读取文件夹", self.scan_folder).pack(side="left")
+        self.stop_button = ttk.Button(row, text="停止", command=self.stop.set, width=5, state="disabled")
+        self.stop_button.pack(side="right", padx=px(6, 0))
         frame = ttk.Frame(self)
         frame.pack(fill="both", expand=True)
-        self.tree = ttk.Treeview(frame, columns=("file", "title", "artist", "metadata", "lyrics", "state"), show="headings", selectmode="extended", height=4)
+        self.tree = ttk.Treeview(frame, style="Tags.Treeview", columns=("file", "title", "artist", "metadata", "lyrics", "state"), show="headings", selectmode="extended", height=2)
         for key, text, width in (("file", "文件", 205), ("title", "歌名", 170), ("artist", "艺人", 105),
                                  ("metadata", "标签匹配", 100), ("lyrics", "歌词匹配", 105), ("state", "结果", 150)):
-            self.tree.heading(key, text=text)
-            self.tree.column(key, width=width, minwidth=55)
-        self.tree.pack(side="left", fill="both", expand=True)
+            self.tree.heading(key, text=text, anchor="w")
+            self.tree.column(key, width=px(width), minwidth=px(55))
         scroll = ttk.Scrollbar(frame, orient="vertical", command=self.tree.yview)
         scroll.pack(side="right", fill="y")
+        self.tree.pack(side="left", fill="both", expand=True)
         self.tree.configure(yscrollcommand=scroll.set)
-        self.tree.tag_configure("ok", foreground="#26734a")
+        self.tree.tag_configure("odd", background="#ffffff")
+        self.tree.tag_configure("even", background="#fafafa")
+        self.tree.tag_configure("ok", foreground="#248a3d")
         self.tree.tag_configure("review", foreground="#a65c00")
-        self.tree.tag_configure("error", foreground="#b9152e")
+        self.tree.tag_configure("error", foreground="#d70015")
         self.tree.bind("<<TreeviewSelect>>", self.preview)
         self.tree.bind("<Double-1>", self.choose_candidates)
-        self.details = scrolledtext.ScrolledText(self, height=3, font=("Microsoft YaHei UI", 9), wrap="word", bg="#f5f5f7", relief="flat", padx=8, pady=7, state="disabled")
-        self.details.pack(fill="x", pady=(9, 7))
-        row = ttk.Frame(self)
-        row.pack(fill="x")
-        ttk.Label(row, text="检索词", style="Muted.TLabel").pack(side="left", padx=(0, 7))
-        ttk.Entry(row, textvariable=self.query).pack(side="left", fill="x", expand=True, padx=(0, 8))
-        self.custom_button = ttk.Button(row, text="按检索词匹配当前项", command=self.match_custom)
-        self.custom_button.pack(side="left")
-        ttk.Button(row, text="打开标签备份", command=lambda: self.app.open_folder(self.latest_backup)).pack(side="right", padx=(8, 0))
-        ttk.Label(self, textvariable=self.status, wraplength=980, style="Muted.TLabel").pack(anchor="w", pady=(8, 0))
+        self.track_menu = bind_context_menu(self.tree, [
+            ("打开所在文件夹（定位文件）", self.reveal_selected),
+            ("试听此曲目", self.play_selected),
+            ("自动匹配所选标签与歌词", self.match_selected),
+            ("发送到「本地转码」", lambda: self.app.convert_local_files(self.selected_paths())), None,
+            ("复制完整文件路径", lambda: self.app.copy_lines(self.selected_paths())),
+            ("复制所在文件夹路径", lambda: self.app.copy_folders(self.selected_paths())),
+            ("从当前列表移除（不删文件）", self.remove_selected)])
+        self.notebook = ttk.Notebook(self, style="Studio.TNotebook")
+        self.notebook.pack(fill="both", expand=True, pady=px(6, 3))
+        self.tabs = {}
+        for name, build in (("标签编辑", self.build_editor), ("封面管理", self.build_cover),
+                            ("歌词编辑", self.build_lyrics), ("重命名与提取", self.build_organizer)):
+            tab = ttk.Frame(self.notebook, padding=px(8, 5))
+            self.notebook.add(tab, text=name)
+            self.tabs[name] = tab
+            build(tab)
+        self.notebook.bind("<<NotebookTabChanged>>", self.tab_changed)
+        ttk.Label(self, textvariable=self.status, width=1, style="Muted.TLabel").pack(fill="x")
+
+    def button(self, parent, text, command, accent=False):
+        widget = ttk.Button(parent, text=text, command=command, style="Accent.TButton" if accent else "TButton")
+        self.buttons.append(widget)
+        return widget
+
+    def build_editor(self, tab):
+        px = self.app.px
+        self.selection_note = tk.StringVar(value="选择曲目以编辑标签")
+        note = ttk.Frame(tab)
+        note.pack(fill="x")
+        ttk.Label(note, textvariable=self.selection_note, style="Muted.TLabel").pack(side="left")
+        grid = ttk.Frame(tab)
+        grid.pack(fill="x")
+        self.field_vars = {}
+        for col in range(0, 8, 2):
+            grid.columnconfigure(col, minsize=px(64), uniform="tag_label")
+            grid.columnconfigure(col + 1, weight=1, uniform="tag_entry")
+        for index, (key, label) in enumerate(LABELS.items()):
+            row, col = divmod(index, 4)
+            col *= 2
+            var = self.field_vars[key] = tk.StringVar()
+            ttk.Label(grid, text=label).grid(row=row, column=col, sticky="w", padx=px(0, 6))
+            entry = ttk.Entry(grid, textvariable=var, width=6)
+            entry.grid(row=row, column=col + 1, sticky="ew", padx=px(0, 6), pady=px(2),
+                       columnspan=7 if key == "comment" else 1)
+            entry.bind("<FocusIn>", lambda e, v=var: v.set("") if v.get() == KEEP and len(self.selected()) > 1 else None)
+            entry.bind("<FocusOut>", lambda e, v=var: v.set(KEEP) if not v.get() and len(self.selected()) > 1 else None)
+        actions = ttk.Frame(tab)
+        actions.pack(fill="x", pady=px(4, 0))
+        for label, cmd in (("保存标签", self.save_fields), ("自动匹配", self.match_selected),
+                           ("候选与预览", self.choose_candidates), ("写入匹配", self.write_selected),
+                           ("匹配选项", self.match_options), ("恢复备份", self.restore_backup)):
+            self.button(actions, label, cmd, accent=label == "保存标签").pack(side="left", padx=px(0, 6))
+        self.clear_vars = {key: tk.BooleanVar() for key in LABELS}
+        clear_button = ttk.Menubutton(note, text="清空字段")
+        menu = tk.Menu(clear_button, tearoff=False)
+        for key, var in self.clear_vars.items():
+            menu.add_checkbutton(label=LABELS[key], variable=var)
+        clear_button.configure(menu=menu)
+        clear_button.pack(side="right")
+
+    def build_cover(self, tab):
+        px = self.app.px
+        surface = tk.Frame(tab, width=px(152), height=px(152), bg="#f5f5f7")
+        surface.pack(side="left", padx=px(0, 16))
+        surface.pack_propagate(False)
+        self.cover_view = tk.Label(surface, text="暂无封面", bg="#f5f5f7", fg="#86868b")
+        self.cover_view.pack(fill="both", expand=True)
+        tools = ttk.Frame(tab)
+        tools.pack(side="left", fill="x", expand=True)
+        self.cover_info = tk.StringVar()
+        ttk.Label(tools, textvariable=self.cover_info, style="Muted.TLabel").pack(anchor="w")
+        self.cover_query = tk.StringVar()
+        search = ttk.Frame(tools)
+        search.pack(fill="x", pady=px(6, 0))
+        ttk.Label(search, text="检索词").pack(side="left", padx=px(0, 6))
+        ttk.Entry(search, textvariable=self.cover_query, width=10).pack(side="left", fill="x", expand=True)
+        self.limit_cover = tk.BooleanVar()
+        ttk.Checkbutton(tools, text="限制尺寸 ≤ 1000px（车机兼容）", variable=self.limit_cover).pack(anchor="w", pady=px(6))
+        bar = ttk.Frame(tools)
+        bar.pack(anchor="w")
+        for label, cmd in (("搜索 Apple Music 封面", self.search_cover), ("本地图片替换", self.import_cover),
+                           ("导出封面", self.save_cover)):
+            self.button(bar, label, cmd).pack(side="left", padx=px(0, 6))
+
+    def build_lyrics(self, tab):
+        px = self.app.px
+        panes = ttk.Frame(tab)
+        panes.pack(fill="both", expand=True)
+        for col, label in enumerate(("内嵌歌词 · 编辑稿", "同目录 LRC")):
+            panes.columnconfigure(col, weight=1, uniform="lyrics")
+            gap = px(0, 3) if col == 0 else px(3, 0)
+            ttk.Label(panes, text=label, style="Muted.TLabel").grid(row=0, column=col, sticky="w", padx=gap)
+            box = scrolledtext.ScrolledText(panes, width=10, height=3, wrap="word", font=("Microsoft YaHei UI", 10),
+                                            relief="flat", bg="#f5f5f7", padx=px(6), pady=px(3), undo=True)
+            box.grid(row=1, column=col, sticky="nsew", padx=gap)
+            if col == 0:
+                self.lyrics_box = box
+            else:
+                self.sidecar_box = box
+                box.configure(state="disabled")
+        panes.rowconfigure(1, weight=1)
+        bar = ttk.Frame(tab)
+        bar.pack(fill="x", pady=px(4, 0))
+        for label, cmd in (("加载同目录 LRC", self.load_lrc), ("在线搜索歌词", self.find_lyrics),
+                           ("保存到内嵌标签", self.save_lyrics), ("导出内嵌为 .lrc", self.export_lrc)):
+            self.button(bar, label, cmd, accent=cmd == self.save_lyrics).pack(side="left", padx=px(0, 6))
+        shift = ttk.Frame(tab)
+        shift.pack(fill="x", pady=px(6, 0))
+        ttk.Label(shift, text="时间偏移").pack(side="left", padx=px(0, 6))
+        for ms in (-500, 500):
+            self.button(shift, f"{ms:+} ms", lambda d=ms: self.shift_lyrics(d)).pack(side="left", padx=px(0, 6))
+        self.delta = tk.StringVar(value="0")
+        ttk.Entry(shift, width=7, textvariable=self.delta).pack(side="left")
+        ttk.Label(shift, text="ms").pack(side="left", padx=px(6))
+        self.button(shift, "应用到预览", self.shift_lyrics).pack(side="left")
+
+    def build_organizer(self, tab):
+        px = self.app.px
+        self.org_mode = tk.StringVar(value="标签 → 路径")
+        self.template = tk.StringVar(value=DEFAULT_TEMPLATE)
+        self.org_base = tk.StringVar(value=self.folder.get())
+        bar = ttk.Frame(tab)
+        bar.pack(fill="x")
+        bar.columnconfigure(1, weight=1)
+        ttk.Combobox(bar, textvariable=self.org_mode, values=("标签 → 路径", "路径 → 标签"),
+                     width=10, state="readonly").grid(row=0, column=0)
+        ttk.Combobox(bar, textvariable=self.template, values=TEMPLATES, width=12).grid(row=0, column=1, sticky="ew", padx=px(6))
+        self.button(bar, "预览改动", self.queue_plan).grid(row=0, column=2)
+        self.button(bar, "确认执行", self.apply_plan, accent=True).grid(row=0, column=3, padx=px(6, 0))
+        ttk.Label(bar, text="目标根目录").grid(row=1, column=0, sticky="w")
+        ttk.Entry(bar, width=10, textvariable=self.org_base).grid(row=1, column=1, columnspan=2, sticky="ew", padx=px(6, 0), pady=px(6))
+        def pick():
+            value = filedialog.askdirectory(parent=self, title="选择整理后的根目录")
+            if value:
+                self.org_base.set(value)
+        self.button(bar, "浏览…", pick).grid(row=1, column=3, sticky="ew", padx=px(6, 0))
+        table = ttk.Frame(tab)
+        table.pack(fill="both", expand=True)
+        self.plan_table = ttk.Treeview(table, columns=("source", "target", "result"), show="headings", height=2)
+        for key, label, width in (("source", "原路径", 245), ("target", "目标路径 / 提取字段", 330), ("result", "状态", 115)):
+            self.plan_table.heading(key, text=label, anchor="w")
+            self.plan_table.column(key, width=px(width), minwidth=px(45))
+        sy = ttk.Scrollbar(table, command=self.plan_table.yview)
+        sy.pack(side="right", fill="y")
+        sx = ttk.Scrollbar(table, command=self.plan_table.xview, orient="horizontal")
+        sx.pack(side="bottom", fill="x")
+        self.plan_table.configure(xscrollcommand=sx.set, yscrollcommand=sy.set)
+        self.plan_table.pack(fill="both", expand=True)
+        self.plan_table.bind("<Double-1>", self.plan_detail)
+        for var in (self.org_mode, self.template, self.org_base):
+            var.trace_add("write", self.queue_plan)
 
     def set_busy(self, value):
         self.busy = value
         self.app.tagging_busy = value
-        for button in (self.folder_button, self.files_button, self.scan_button, self.match_button,
-                       self.write_button, self.candidate_button, self.musictag_button, self.custom_button, *self.option_widgets):
+        for button in self.buttons:
             button.configure(state="disabled" if value else "normal")
         self.stop_button.configure(state="normal" if value else "disabled")
         self.app.set_controls(not value and not self.app.busy)
 
     def available(self):
-        if self.busy or self.app.busy:
+        if self.busy or self.app.activity_busy():
             self.status.set("请等待正在进行的下载、转码或标签任务完成。")
             return False
         return True
@@ -112,10 +252,11 @@ class TagPanel(ttk.Frame):
         folder = filedialog.askdirectory(title="选择待匹配标签和歌词的文件夹")
         if folder:
             self.folder.set(folder)
+            self.org_base.set(folder)
             self.scan_folder()
 
     def pick_files(self):
-        paths = filedialog.askopenfilenames(title="选择待匹配音频", filetypes=[("音乐文件", "*.m4a *.flac *.mp3 *.mp4")])
+        paths = filedialog.askopenfilenames(title="选择待匹配音频", filetypes=[("音乐文件", "*.m4a *.flac *.mp3 *.mp4 *.opus *.wv")])
         if paths:
             self.load_paths(paths)
 
@@ -152,7 +293,7 @@ class TagPanel(ttk.Frame):
                     for current, directories, files in os.walk(folder, followlinks=False):
                         directories[:] = [d for d in directories if not d.startswith(".") and d not in ("backups", "tag-backups", "portable-build", "_vendor") and not (Path(current) / d).is_symlink()]
                         items.extend(Path(current) / f for f in files if Path(f).suffix.lower() in SUPPORTED)
-                for path in sorted({Path(p).resolve() for p in items if Path(p).suffix.lower() in SUPPORTED}):
+                for path in sorted({Path(p).absolute() for p in items if Path(p).suffix.lower() in SUPPORTED}):
                     if self.stop.is_set():
                         break
                     try:
@@ -166,6 +307,29 @@ class TagPanel(ttk.Frame):
 
     def selected(self):
         return [row for row in self.tree.selection() if row in self.rows]
+
+    def selected_paths(self):
+        return [self.rows[row]["track"]["path"] for row in focused_selection(self.tree)]
+
+    def reveal_selected(self):
+        paths = self.selected_paths()
+        if paths:
+            self.app.reveal_in_explorer(paths[0])
+        else:
+            self.status.set("请先选择要定位的曲目。")
+
+    def play_selected(self):
+        rows = focused_selection(self.tree)
+        if rows:
+            self.app.library.play_track(self.rows[rows[0]]["track"])
+
+    def remove_selected(self):
+        if self.available():
+            for row in self.selected():
+                self.tree.delete(row)
+                del self.rows[row]
+            self.preview()
+            self.status.set(f"当前列表有 {len(self.rows)} 首曲目。")
 
     def match_custom(self):
         selected = self.selected()
@@ -220,13 +384,139 @@ class TagPanel(ttk.Frame):
             from music_matching import is_synced
             existing = track.get("lyrics") or track.get("sidecar_lyrics")
             lyrics_text = ("同步歌词" if is_synced(existing) else "纯文本歌词") if existing else ("暂无歌词" if saved else "待检索")
-        self.tree.item(row, values=(Path(track["path"]).name, track["title"], track["artist"], metadata_text, lyrics_text, state or entry.get("state", "待匹配")), tags=("error" if state.startswith("失败") else tag,))
+        stripe = ("odd", "even")[self.tree.index(row) % 2]
+        self.tree.item(row, values=(Path(track["path"]).name, track["title"], track["artist"], metadata_text, lyrics_text, state or entry.get("state", "待匹配")), tags=(stripe, "error" if state.startswith("失败") else tag))
 
     def preview(self, _event=None):
         selected = self.selected()
-        if not selected:
+        tracks = [self.rows[row]["track"] for row in selected]
+        key = tuple((row, id(track)) for row, track in zip(selected, tracks))
+        if key == self.editor_key:
             return
-        entry = self.rows[selected[0]]
+        self.editor_key = key
+        single = len(tracks) == 1
+        primary = tracks[0] if tracks else {}
+        self.selection_note.set("编辑所选曲目" if single else f"已选 {len(tracks)} 首 · 空白字段保留各曲目原值")
+        for field, var in self.field_vars.items():
+            var.set(primary.get("tag_title" if field == "title" else field, "") if single else KEEP if tracks else "")
+            self.clear_vars[field].set(False)
+        self.put_text(self.lyrics_box, primary.get("lyrics", "") if single else "")
+        self.put_text(self.sidecar_box, primary.get("sidecar_lyrics", "") if single else "", readonly=True)
+        self.cover_key = None
+        self.cover_query.set(" ".join(filter(None, (primary.get("album") or primary.get("title"), primary.get("artist")))))
+        self.queue_plan()
+        self.tab_changed()
+
+    @staticmethod
+    def put_text(box, text, readonly=False):
+        box.configure(state="normal")
+        box.delete("1.0", "end")
+        box.insert("1.0", text)
+        box.edit_reset()
+        if readonly:
+            box.configure(state="disabled")
+
+    def selected_tracks(self, *, single=False):
+        tracks = [self.rows[row]["track"] for row in self.selected()]
+        if not tracks or single and len(tracks) != 1:
+            self.status.set("请选择一首曲目。" if single else "请先选择曲目。")
+            return []
+        return tracks
+
+    def tab_changed(self, _event=None):
+        current = self.notebook.select()
+        if current == str(self.tabs["封面管理"]):
+            self.show_cover()
+        elif current == str(self.tabs["重命名与提取"]):
+            self.queue_plan()
+
+    def background(self, work, done, *, passive=False, on_error=None):
+        if not passive:
+            if not self.available():
+                return
+            self.stop.clear()
+            self.set_busy(True)
+        def worker():
+            try:
+                value = work()
+            except Exception as exc:
+                self.events.put(("callback", (passive, on_error or self.status.set, str(exc))))
+            else:
+                self.events.put(("callback", (passive, done, value)))
+        threading.Thread(target=worker, daemon=passive).start()
+
+    def edit_rows(self, operation, rows=None):
+        if not self.available():
+            return
+        rows = [(r, self.rows[r]["track"]) for r in (self.selected() if rows is None else rows)]
+        if not rows:
+            return
+        settings = self.app.read_settings()
+        self.status.set("正在备份、写入并校验音频…")
+        def work():
+            writer = TagWriter(settings)
+            count = errors = 0
+            for index, (row, track) in enumerate(rows, 1):
+                if self.stop.is_set():
+                    break
+                try:
+                    result = operation(track, writer)
+                    updated = read_track(track["path"])
+                    self.events.put(("written", (row, result, updated, index, len(rows))))
+                    count += 1
+                except Exception as exc:
+                    self.events.put(("write_error", (row, str(exc))))
+                    errors += 1
+            return f"完成 {count}/{len(rows)} 首，失败 {errors} 首。"
+        self.background(work, self.status.set)
+
+    def save_fields(self):
+        tracks = self.selected_tracks()
+        if not tracks:
+            return
+        single = len(tracks) == 1
+        edits = {}
+        for key, var in self.field_vars.items():
+            original = tracks[0]["tag_title" if key == "title" else key] if single else KEEP
+            if var.get().strip() and var.get() != original:
+                edits[key] = var.get()
+        clear = {key for key, var in self.clear_vars.items() if var.get()}
+        if clear and not messagebox.askyesno("清空字段", "清空所选曲目的" + "、".join(LABELS[k] for k in clear) + "？", parent=self):
+            return
+        if not edits and not clear:
+            self.status.set("没有待保存的字段改动。")
+            return
+        self.edit_rows(lambda track, w: apply_batch_edits([track], edits, clear_fields=clear, writer=w)[0])
+
+    def restore_backup(self):
+        tracks = self.selected_tracks(single=True)
+        if not tracks:
+            return
+        location = self.rows[self.selected()[0]].get("backup", self.latest_backup)
+        name = filedialog.askopenfilename(parent=self, title="选择这首曲目的备份清单", initialdir=location,
+                                          filetypes=[("标签备份", "manifest.json")])
+        if name and messagebox.askyesno("恢复备份", "恢复所选版本的标签、封面及其关联文件？", parent=self):
+            self.edit_rows(lambda track, w: w.restore(track["path"], name))
+
+    def match_options(self):
+        window = tk.Toplevel(self)
+        window.title("匹配选项")
+        window.transient(self.app.root)
+        box = ttk.Frame(window, padding=self.app.px(12))
+        box.pack(fill="both", expand=True)
+        for label, var in (("更新已有标签", self.overwrite), ("替换已有歌词／LRC", self.replace_lyrics),
+                           ("补全封面", self.cover), ("仅写入高置信度或确认项", self.only_confident),
+                           ("匹配后自动补全", self.auto_apply)):
+            ttk.Checkbutton(box, text=label, variable=var).pack(anchor="w")
+        ttk.Entry(box, textvariable=self.query).pack(fill="x")
+        def custom():
+            window.destroy()
+            self.match_custom()
+        ttk.Button(box, text="按检索词匹配当前项", command=custom).pack(fill="x")
+        ttk.Button(box, text="打开标签备份", command=lambda: self.app.open_folder(self.latest_backup)).pack(fill="x")
+        window.grab_set()
+
+    def match_details(self, entry):
         track, match = entry["track"], entry.get("match") or {}
         text = [track["path"], f"时长 {track['duration']:.2f} 秒 · {'已有封面' if track['cover'] else '无封面'}"]
         text.append(f"现有：{track['title']} / {track['artist']} / {track['album']} · 专辑艺人：{track['albumartist'] or '空'} · 流派：{track['genre'] or '空'}")
@@ -241,28 +531,33 @@ class TagPanel(ttk.Frame):
         text.extend(match.get("errors", []))
         if entry.get("detail"):
             text.append(entry["detail"])
-        self.details.configure(state="normal")
-        self.details.delete("1.0", "end")
-        self.details.insert("1.0", "\n".join(text))
-        self.details.configure(state="disabled")
+        return "\n".join(text)
 
     def choose_candidates(self, _event=None):
+        px = self.app.px
         selected = self.selected()
         if not selected or self.busy:
             return
         row = selected[0]
         match = self.rows[row].get("match")
         if not match:
-            self.status.set("请先自动匹配该曲目。")
+            detail = self.rows[row].get("detail")
+            if detail:
+                messagebox.showinfo("曲目详情", detail, parent=self)
+            else:
+                self.status.set("请先自动匹配该曲目。")
             return
         window = tk.Toplevel(self)
         window.title("确认标签／歌词候选")
-        window.geometry("900x550")
+        self.app.size_window(window, 900, 550)
         window.transient(self.app.root)
         window.grab_set()
+        details = scrolledtext.ScrolledText(window, height=4, wrap="word", font=("Microsoft YaHei UI", 10))
+        details.pack(fill="x", padx=px(12))
+        self.put_text(details, self.match_details(self.rows[row]), readonly=True)
         for title, key, selected_key in (("标签候选", "metadata_candidates", "metadata"), ("歌词候选", "lyrics_candidates", "lyric")):
-            frame = ttk.LabelFrame(window, text=title, padding=10)
-            frame.pack(fill="both", expand=True, padx=12, pady=8)
+            frame = ttk.LabelFrame(window, text=title, padding=px(10))
+            frame.pack(fill="both", expand=True, padx=px(12), pady=px(8))
             listing = tk.Listbox(frame, height=6, font=("Microsoft YaHei UI", 10), exportselection=False)
             listing.pack(fill="both", expand=True)
             values = match.get(key, [])
@@ -274,8 +569,9 @@ class TagPanel(ttk.Frame):
                     candidate["accepted"] = True
                     match[chosen] = candidate
                     self.refresh_row(row, "已确认候选，待写入")
+                    self.put_text(details, self.match_details(self.rows[row]), readonly=True)
                     self.preview()
-            ttk.Button(frame, text="采用所选候选（尚不写文件）", command=accept).pack(anchor="e", pady=(7, 0))
+            ttk.Button(frame, text="采用所选候选（尚不写文件）", command=accept).pack(anchor="e", pady=px(7, 0))
 
     def write_selected(self):
         if not self.available():
@@ -284,61 +580,34 @@ class TagPanel(ttk.Frame):
         if not selected:
             self.status.set("请先自动匹配并选择曲目。")
             return
-        settings = self.app.read_settings()
-        self.stop.clear()
-        self.set_busy(True)
-        options = (self.overwrite.get(), self.replace_lyrics.get(), self.only_confident.get())
+        options = self.overwrite.get(), self.replace_lyrics.get(), self.only_confident.get()
         cover_enabled = self.cover.get()
-        self.status.set("正在备份、写入并校验；进行中的曲目完成后才会停止。")
-        def worker():
-            writer = TagWriter(settings)
-            self.latest_backup = writer.backup_root
-            try:
-                for index, row in enumerate(selected, 1):
-                    if self.stop.is_set():
-                        break
-                    entry = self.rows[row]
-                    track, match = entry["track"], entry["match"]
-                    try:
-                        fields, text, kind = proposed_changes(track, match, *options)
-                        metadata = match.get("metadata")
-                        cover = None
-                        if cover_enabled and not track["cover"] and metadata and (metadata.get("ready") or metadata.get("accepted")):
-                            try:
-                                cover = artwork_png(metadata, settings.ffmpeg, size=600)
-                            except Exception:
-                                pass
-                        providers = [{"provider": x.get("provider"), "id": x.get("id"), "score": x.get("score")} for x in (metadata, match.get("lyric")) if x]
-                        result = writer.write(track, fields, text, kind, cover, replace_lyrics=options[1], providers=providers)
-                        updated = read_track(track["path"])
-                        self.events.put(("written", (row, result, updated, index, len(selected))))
-                    except Exception as exc:
-                        self.events.put(("write_error", (row, str(exc))))
-                self.events.put(("write_done", None))
-            except Exception as exc:
-                self.events.put(("fatal", str(exc)))
-        threading.Thread(target=worker, daemon=False).start()
-
-    def open_musictag(self):
-        if not self.available():
-            return
-        selected = self.selected()
-        folders = {Path(self.rows[row]["track"]["path"]).parent for row in selected}
-        if len(folders) > 1:
-            messagebox.showinfo("MusicTag", "请先选择同一个文件夹的曲目。MusicTag 将载入该文件夹。", parent=self.app.root)
-            return
-        folder = next(iter(folders)) if folders else Path(self.folder.get())
-        try:
-            launch_musictag(self.app.vars["musictag"].get(), folder)
-            self.status.set("MusicTag 已打开：在其中全选 → 批量／自动匹配标签 → Ctrl+S；返回后重新读取文件夹查看结果。")
-        except Exception as exc:
-            messagebox.showerror("MusicTag", str(exc), parent=self.app.root)
+        matches = {self.rows[row]["track"]["path"]: self.rows[row]["match"] for row in selected}
+        def apply(track, writer):
+            match = matches[track["path"]]
+            fields, text, kind = proposed_changes(track, match, *options)
+            metadata = match.get("metadata")
+            cover = None
+            if cover_enabled and not track["cover"] and metadata and (metadata.get("ready") or metadata.get("accepted")):
+                try:
+                    cover = artwork_png(metadata, writer.settings.ffmpeg, size=600)
+                except (OSError, ValueError, RuntimeError):
+                    pass
+            providers = [{key: candidate.get(key) for key in ("provider", "id", "score")}
+                         for candidate in (metadata, match.get("lyric")) if candidate]
+            return writer.write(track, fields, text, kind, cover, replace_lyrics=options[1], providers=providers)
+        self.edit_rows(apply, rows=selected)
 
     def poll(self):
         try:
             while True:
                 kind, value = self.events.get_nowait()
-                if kind == "loaded":
+                if kind == "callback":
+                    passive, callback, data = value
+                    if not passive:
+                        self.set_busy(False)
+                    callback(data)
+                elif kind == "loaded":
                     tracks, errors, auto_match = value
                     self.tree.delete(*self.tree.get_children())
                     self.rows.clear()
@@ -347,6 +616,7 @@ class TagPanel(ttk.Frame):
                         self.rows[row] = {"track": track, "match": None}
                         self.refresh_row(row)
                     self.tree.selection_set(self.tree.get_children())
+                    self.preview()
                     self.set_busy(False)
                     self.status.set(f"已读取 {len(tracks)} 个文件" + (f"，失败 {len(errors)}：{errors[0]}" if errors else "。已选中全部，可开始自动匹配。"))
                     if auto_match and tracks and not self.stop.is_set():
@@ -364,7 +634,8 @@ class TagPanel(ttk.Frame):
                         self.write_selected()
                 elif kind == "written":
                     row, result, updated, index, total = value
-                    self.rows[row].update(track=updated, match=None, state=result["status"], detail="标签备份：" + result["backup"])
+                    self.latest_backup = Path(result["backup"]).parent
+                    self.rows[row].update(track=updated, match=None, state=result["status"], backup=result["backup"], detail="标签备份：" + result["backup"])
                     self.refresh_row(row, result["status"] + " · 音频不变")
                     self.status.set(f"写入 {index}/{total} · {Path(updated['path']).name} · {result['status']}")
                     self.preview()
@@ -373,9 +644,6 @@ class TagPanel(ttk.Frame):
                     self.rows[row]["detail"] = error
                     self.refresh_row(row, "失败：" + error)
                     self.preview()
-                elif kind == "write_done":
-                    self.set_busy(False)
-                    self.status.set("写入已结束；逐曲结果见列表，原文件备份位于 tag-backups。")
                 elif kind == "fatal":
                     self.set_busy(False)
                     self.status.set("任务未完成：" + value)
@@ -385,3 +653,316 @@ class TagPanel(ttk.Frame):
             self.app.root.destroy()
             return
         self.after(100, self.poll)
+
+    def show_cover(self):
+        tracks = [self.rows[row]["track"] for row in self.selected()]
+        key = self.editor_key
+        if self.cover_key == key:
+            return
+        self.cover_key = key
+        self.cover_image = None
+        self.cover_view.configure(text="暂无封面", image="")
+        self.cover_info.set("")
+        if not tracks:
+            return
+        track = tracks[0]
+        prefix = f"首曲封面 · 已选 {len(tracks)} 首\n" if len(tracks) > 1 else ""
+        if not track["has_cover"]:
+            self.cover_info.set(prefix + "没有内嵌封面")
+            return
+        self.cover_info.set(prefix + f"{track['cover_width']} × {track['cover_height']} px · "
+                            f"{track['cover_mime']} · {track['cover_size_bytes'] / 1024:.1f} KiB")
+        ffmpeg, edge = self.app.read_settings().ffmpeg, self.app.px(144)
+        def thumbnail():
+            data, _ = extract_cover_bytes(track["path"])
+            return resize_image(data, edge, ffmpeg, thumbnail=True)
+        def show(data):
+            if self.editor_key == key:
+                self.cover_image = tk.PhotoImage(master=self, data=data)
+                self.cover_view.configure(text="", image=self.cover_image)
+        def failed(error):
+            if self.editor_key == key:
+                self.cover_view.configure(text="预览不可用")
+                self.status.set(error)
+        self.background(thumbnail, show, passive=True, on_error=failed)
+
+    def apply_cover(self, data):
+        # Scale once even when embedding the same art into a whole album.
+        bound = 1000 if self.limit_cover.get() else None
+        prepared = None
+        def apply(track, writer):
+            nonlocal prepared
+            if prepared is None:
+                raw = data.read_bytes() if isinstance(data, Path) else data
+                prepared = resize_image(raw, bound, writer.settings.ffmpeg)
+            return writer.write(track, {}, cover=prepared)
+        self.edit_rows(apply)
+
+    def import_cover(self):
+        if self.selected_tracks():
+            name = filedialog.askopenfilename(parent=self, title="选择新封面", filetypes=[("JPEG / PNG", "*.jpg *.jpeg *.png")])
+            if name:
+                self.apply_cover(Path(name))
+
+    def save_cover(self):
+        tracks = self.selected_tracks(single=True)
+        if not tracks:
+            return
+        track = tracks[0]
+        if not track["has_cover"]:
+            self.status.set("该曲目没有封面。")
+            return
+        ext = ".png" if track["cover_mime"] == "image/png" else ".jpg"
+        name = filedialog.asksaveasfilename(parent=self, initialfile="cover" + ext, defaultextension=ext,
+                                            filetypes=[(track["cover_mime"], "*" + ext)])
+        if name:
+            if Path(name).suffix.lower() not in ((".jpg", ".jpeg") if ext == ".jpg" else (".png",)):
+                self.status.set("请选择与原封面格式相符的扩展名。")
+                return
+            self.background(lambda: export_cover(track["path"], name), lambda p: self.status.set("已导出：" + str(p)))
+
+    def search_cover(self):
+        tracks = self.selected_tracks()
+        if not tracks:
+            return
+        track = tracks[0]
+        query = self.cover_query.get().strip() or track["title"]
+        country, key = self.app.catalog_country.get(), self.editor_key
+        self.status.set("正在搜索 Apple Music 封面…")
+        def search():
+            items = lookup(query, country=country)["items"]
+            return [item for item in items if item.get("artworkUrl100") or item.get("artwork")]
+        self.background(search, lambda items: self.pick_online(items, key, covers=True))
+
+    def find_lyrics(self):
+        tracks = self.selected_tracks(single=True)
+        if tracks:
+            track, key = tracks[0], self.editor_key
+            country = self.app.catalog_country.get()
+            self.status.set("正在搜索 LRCLIB 歌词…")
+            self.background(lambda: search_lyrics(track, matcher=Matcher(country, self.stop)),
+                            lambda items: self.pick_online(items, key, covers=False))
+
+    def pick_online(self, items, selection, *, covers):
+        if self.editor_key != selection:
+            self.status.set("曲目选择已改变，请重新搜索。")
+            return
+        if not items:
+            self.status.set("没有找到候选。")
+            return
+        px = self.app.px
+        window = tk.Toplevel(self)
+        window.title("Apple Music 封面" if covers else "LRCLIB 歌词")
+        self.app.size_window(window, 720, 440)
+        window.transient(self.app.root)
+        window.grab_set()
+        bar = ttk.Frame(window, padding=px(8))
+        bar.pack(side="bottom", fill="x")
+        note = tk.StringVar()
+        ttk.Label(bar, textvariable=note, width=1).pack(side="left", fill="x", expand=True)
+        body = ttk.Frame(window, padding=px(8))
+        body.pack(fill="both", expand=True)
+        listing = tk.Listbox(body, width=28, exportselection=False, font=("Microsoft YaHei UI", 10))
+        listing.pack(side="left", fill="both", expand=True)
+        for item in items:
+            title = (item.get("collectionName") or item.get("trackName")) if covers else item["title"]
+            artist = item.get("artistName") if covers else item["artist"]
+            listing.insert("end", f"{title}  /  {artist}")
+        preview = tk.Label(body, bg="#f5f5f7") if covers else scrolledtext.ScrolledText(body, width=24, wrap="word")
+        preview.pack(side="right", fill="both", expand=True, padx=px(6, 0))
+        chosen = {}
+        def accept():
+            if self.editor_key == selection and "data" in chosen:
+                window.destroy()
+                if covers:
+                    self.apply_cover(chosen["data"])
+                else:
+                    self.put_text(self.lyrics_box, chosen["data"])
+                    self.status.set("歌词已载入编辑稿。")
+        apply = ttk.Button(bar, text="应用到所选曲目" if covers else "载入编辑稿", command=accept, state="disabled")
+        apply.pack(side="right")
+        ffmpeg, edge = self.app.read_settings().ffmpeg, px(200)
+        def change(_event=None):
+            if not listing.curselection():
+                return
+            index = listing.curselection()[0]
+            item = items[index]
+            chosen.clear()
+            apply.configure(state="disabled")
+            if not covers:
+                text, kind = lyric_text(item)
+                self.put_text(preview, text, readonly=True)
+                note.set(f"{item['provider']} · {kind} · {item.get('duration', 0):.0f} 秒")
+                if text:
+                    chosen["data"] = text
+                    apply.configure(state="normal")
+                return
+            preview.configure(image="")
+            note.set("正在获取高清封面…")
+            def fetch():
+                data = fetch_artwork(item, 1200)
+                if not data:
+                    raise ValueError("该候选没有可用封面")
+                return data, resize_image(data, edge, ffmpeg, thumbnail=True)
+            def current():
+                return window.winfo_exists() and listing.curselection() == (index,)
+            def display(result):
+                if current():
+                    chosen["data"], png = result
+                    chosen["image"] = tk.PhotoImage(master=window, data=png)
+                    preview.configure(image=chosen["image"])
+                    apply.configure(state="normal")
+                    note.set(f"{len(chosen['data']) / 1024:.1f} KiB")
+            self.background(fetch, display, passive=True, on_error=lambda error: note.set(error) if current() else None)
+        listing.bind("<<ListboxSelect>>", change)
+        listing.selection_set(0)
+        change()
+
+    def load_lrc(self):
+        tracks = self.selected_tracks(single=True)
+        if not tracks:
+            return
+        row, key = self.selected()[0], self.editor_key
+        path = Path(tracks[0]["path"])
+        def load():
+            if not path.with_suffix(".lrc").is_file():
+                raise ValueError("同目录下没有同名 .lrc 文件")
+            return read_track(path)
+        def show(track):
+            self.rows[row]["track"] = track
+            if self.editor_key == key:
+                self.preview()
+                self.put_text(self.lyrics_box, track["sidecar_lyrics"])
+                self.status.set("LRC 已载入编辑稿。")
+        self.background(load, show)
+
+    def shift_lyrics(self, delta=None):
+        if not self.selected_tracks(single=True):
+            return
+        try:
+            delta = int(self.delta.get()) if delta is None else delta
+        except ValueError:
+            self.status.set("请输入整数毫秒。")
+            return
+        draft = self.lyrics_box.get("1.0", "end-1c")
+        self.put_text(self.lyrics_box, shift_lrc_timestamps(draft, delta))
+        self.status.set(f"编辑稿已偏移 {delta:+} ms，可预览后保存。")
+
+    def save_lyrics(self):
+        if not self.selected_tracks(single=True):
+            return
+        draft = self.lyrics_box.get("1.0", "end-1c")
+        if not draft.strip() and not messagebox.askyesno("清空歌词", "清空这首曲目的内嵌歌词？", parent=self):
+            return
+        clear = () if draft.strip() else ("lyrics",)
+        self.edit_rows(lambda track, w: apply_batch_edits([track], {"lyrics": draft}, clear_fields=clear, writer=w)[0])
+
+    def export_lrc(self):
+        tracks = self.selected_tracks(single=True)
+        if not tracks:
+            return
+        row = self.selected()[0]
+        path = Path(tracks[0]["path"])
+        target = path.with_suffix(".lrc")
+        if target.exists() and not messagebox.askyesno("导出歌词", "用内嵌歌词替换 " + target.name + "？", parent=self):
+            return
+        def export():
+            export_embedded_lyrics(path)
+            return read_track(path)
+        def done(track):
+            self.rows[row]["track"] = track
+            self.preview()
+            self.status.set("已导出：" + str(target))
+        self.background(export, done)
+
+    def queue_plan(self, *_):
+        self.plan_version += 1
+        self.plan_data = None
+        self.plan_table.delete(*self.plan_table.get_children())
+        if self.preview_timer is not None:
+            self.after_cancel(self.preview_timer)
+            self.preview_timer = None
+        if self.notebook.select() == str(self.tabs["重命名与提取"]):
+            self.preview_timer = self.after(200, self.build_plan)
+
+    def build_plan(self):
+        self.preview_timer = None
+        if self.plan_running:
+            return
+        rows = self.selected()
+        if not rows:
+            return
+        paths = [Path(self.rows[row]["track"]["path"]) for row in rows]
+        rename = self.org_mode.get() == "标签 → 路径"
+        base, template = self.org_base.get().strip(), self.template.get()
+        version = self.plan_version
+        self.plan_running = True
+        def work():
+            if rename and not base:
+                raise ValueError("请选择目标根目录")
+            return plan_rename(paths, base, template) if rename else preview_extract_tags(paths, template)
+        def complete(plan=None, error=None):
+            self.plan_running = False
+            if version != self.plan_version:
+                self.queue_plan()
+                return
+            if error:
+                self.status.set(error)
+                return
+            self.plan_data = rename, rows, plan
+            for item in plan:
+                if rename:
+                    values = item.source, item.destination, item.reason or "可移动"
+                else:
+                    path, fields = item
+                    values = path, " · ".join(f"{LABELS[k]}={v}" for k, v in fields.items()), "可写入" if fields else "不匹配"
+                self.plan_table.insert("", "end", values=tuple(map(str, values)))
+            self.status.set("预览就绪。双击一行可查看完整路径或字段。")
+        self.background(work, complete, passive=True, on_error=lambda exc: complete(error=exc))
+
+    def plan_detail(self, _event=None):
+        selected = self.plan_table.selection()
+        if selected:
+            values = self.plan_table.item(selected[0], "values")
+            messagebox.showinfo("改动预览", "\n\n".join(values), parent=self)
+
+    def apply_plan(self):
+        if not self.plan_data or not self.available():
+            self.status.set("请先预览当前选择与模板。")
+            return
+        rename, rows, plan = self.plan_data
+        count = sum(p.status == "ready" for p in plan) if rename else sum(bool(fields) for _, fields in plan)
+        if not count:
+            self.status.set("预览中没有可执行的改动。")
+            return
+        action = "移动音频和同名 LRC" if rename else "写入提取的标签"
+        if not messagebox.askyesno("确认整理", f"为 {count} 首曲目{action}？", parent=self):
+            return
+        if not rename:
+            fields = dict(plan)
+            def write(track, writer):
+                changes = fields[Path(track["path"])]
+                if changes:
+                    return apply_extracted_tags([(track, changes)], writer=writer)[0]
+            self.edit_rows(write, rows=[r for r in rows if fields[Path(self.rows[r]["track"]["path"])]])
+            return
+        def move():
+            results = []
+            for row, item in zip(rows, plan):
+                if self.stop.is_set():
+                    break
+                result, = execute_rename([item])
+                track = read_track(result.destination) if result.status in ("moved", "partial") else None
+                results.append((row, result, track))
+            return results
+        def done(results):
+            moved = 0
+            for row, item, track in results:
+                if track:
+                    self.rows[row].update(track=track, match=None)
+                    moved += item.status == "moved"
+                self.rows[row]["state"] = item.reason
+                self.refresh_row(row, item.reason)
+            self.preview()
+            self.status.set(f"已移动 {moved}/{len(plan)} 首，逐项结果见曲目表。")
+        self.background(move, done)

@@ -9,11 +9,37 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
+import threading
 from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock, patch
 
 import service_manager as sm
+
+
+class OtpPromptTests(unittest.TestCase):
+    def test_diagnostics_and_status_messages_are_not_prompts(self):
+        for line in (
+            "[MediaPlatform] HTTPRequest::_uncachedStartRequestWithTimeout() OUT url: "
+            "https://auth.itunes.apple.com/auth/v1/otp/1.5/verify",
+            "URLRequest: finished request ... /otp/1.5/verify",
+            "正在启动服务。验证码可在工作台中输入。", "OTP verified", "2FA enabled",
+            "Verification code accepted", "Verification code: accepted", "已发送验证码",
+            "无需输入验证码", "Enter security settings",
+            *(f"{prefix} Enter 2FA code: " for prefix in (
+                "http://localhost", "https://localhost", "[MediaPlatform]", "[SVStoreServices]",
+                "HTTPRequest", "URLRequest", "[+]", "[*]", "正在启动服务")),
+        ):
+            with self.subTest(line=line):
+                self.assertFalse(sm.is_otp_prompt(line))
+
+    def test_interactive_requests(self):
+        for line in ("Enter 2FA code: ", "Verification code: ", "请输入 Apple 验证码：",
+                     "Enter your OTP", "Two-factor authentication code>", "Security code：",
+                     "One-time password:", "Please enter the code sent to your phone", "验证码：",
+                     "Enter your 2FA code sent to your phone:", "\x1b[1mVerification code:\x1b[0m "):
+            with self.subTest(line=line):
+                self.assertTrue(sm.is_otp_prompt(line))
 
 
 class HostTransportTests(unittest.TestCase):
@@ -41,6 +67,7 @@ def result(code=0, stdout="", stderr="", encoding="utf-8"):
 class ServiceTests(unittest.TestCase):
     def setUp(self):
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        self.enterContext(patch.dict(os.environ, MUSIC_WORKBENCH_CRED_DIR=self.enterContext(tempfile.TemporaryDirectory())))
         self.enterContext(patch.object(sm, "ROOT", self.root))
         self.call = self.enterContext(patch.object(sm, "call", side_effect=AssertionError("unexpected command")))
         self.ports = self.enterContext(patch.object(sm, "ports_ready", return_value=[]))
@@ -325,7 +352,7 @@ class ServiceTests(unittest.TestCase):
                     target.write_text(json.dumps(old))
                 settings = core.Settings.load()
                 for key in core.SERVICE_OPTIONS:
-                    self.assertIs(getattr(settings, key), False)
+                    self.assertIs(getattr(settings, key), key == "remember_service_credentials")
             for value, expected in (("false", False), ("true", True), (0, False), (1, True)):
                 target.write_text(json.dumps(dict.fromkeys(core.SERVICE_OPTIONS, value)))
                 core.Settings.load().save()
@@ -376,6 +403,9 @@ class ServiceTests(unittest.TestCase):
             with patch.object(sys, "argv", ["app", "--gui-smoke", report]), patch.object(tkinter, "Tk") as tk, \
                  patch.object(apple_music_ui, "AppleMusicApp") as app:
                 tk.return_value.title.return_value = "Music"
+                tk.return_value.winfo_id.return_value = 0  # Mock Tk has no native window.
+                self.windows.user32.GetWindowDpiAwarenessContext.return_value = -4
+                self.windows.user32.GetDpiForWindow.return_value = 96
                 entry.main()
                 app.assert_called_once_with(tk.return_value, interactive=False)
 
@@ -462,6 +492,91 @@ class ServiceTests(unittest.TestCase):
         pipe.wait_for_service.return_value = True
         work(pipe)
         pipe.download.assert_called_once()
+
+
+@unittest.skipUnless(os.name == "nt", "requires Windows DPAPI")
+class LoginTests(unittest.TestCase):
+    def setUp(self):
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.enterContext(patch.dict(os.environ, MUSIC_WORKBENCH_CRED_DIR=self.enterContext(tempfile.TemporaryDirectory())))
+        self.enterContext(patch.object(sm, "ROOT", self.root))
+        self.enterContext(patch.object(sm, "setup", return_value=True))
+        self.enterContext(patch.object(sm, "read_state", return_value={"name": "fixture"}))
+        self.prompt = self.enterContext(patch.object(sm, "_prompt_credentials", return_value=("new", "new-password")))
+        self.process = Mock()
+        self.process.poll.return_value = 1
+        self.process.wait.return_value = 1
+        self.launch = self.enterContext(patch.object(sm.subprocess, "Popen", return_value=self.process))
+        self.ports = self.enterContext(patch.object(sm, "ports_ready", return_value=[]))
+        self.login = ("previous", "saved-password")
+        sm.credentials_store.save_credentials(self.root, *self.login)
+
+    def test_saved_login(self):
+        def launch(args, **kwargs):
+            self.assertEqual(args[-1], ":".join(self.login))
+            return self.process
+        self.launch.side_effect = launch
+        self.process.wait.return_value = 0
+        sm.start()
+        self.prompt.assert_not_called()
+        self.assertEqual(self.launch.call_args.args[0][-1], "[not retained]")
+
+    def test_relogin_saves_only_after_both_ports(self):
+        both = threading.Event()
+        def ports():
+            if self.ports.call_count <= 2:
+                return [] if self.ports.call_count == 1 else [10020]
+            both.set()
+            return [10020, 20020]
+        self.ports.side_effect = ports
+        self.process.poll.return_value = None
+        def wait():
+            self.assertTrue(both.wait(3))
+            return 0
+        self.process.wait.side_effect = wait
+        original = sm.credentials_store.save_credentials
+
+        def persist(root, user, password):
+            self.assertTrue(both.is_set())
+            return original(root, user, password)
+
+        with patch.object(sm.credentials_store, "save_credentials", side_effect=persist) as save:
+            sm.start(relogin=True)
+            save.assert_called_once()
+        self.prompt.assert_called_once()
+        self.assertEqual(sm.credentials_store.load_credentials(self.root), self.prompt.return_value)
+
+    def test_failed_relogin_preserves_previous_credentials(self):
+        with self.assertRaises(RuntimeError):
+            sm.start(relogin=True)
+        self.assertEqual(sm.credentials_store.load_credentials(self.root), self.login)
+
+    def test_saved_login_retry_only_once(self):
+        with patch.object(sm, "_retry_login", return_value=True) as retry, self.assertRaises(RuntimeError):
+            sm.start()
+        retry.assert_called_once()
+        self.prompt.assert_called_once()
+        self.assertEqual(self.launch.call_count, 2)
+
+    def test_clear_cli(self):
+        with patch.object(sys, "argv", ["service", "--clear-credentials"]):
+            self.assertEqual(sm.main(), 0)
+        self.assertIsNone(sm.credentials_store.load_credentials(self.root))
+
+    def test_settings_opt_out(self):
+        import music_core
+        target = self.root / "settings.json"
+        with patch.object(music_core, "CONFIG", target):
+            settings = music_core.Settings.load()
+            self.assertTrue(settings.remember_service_credentials)
+            settings.remember_service_credentials = False
+            settings.save()
+        self.assertIs(json.loads(target.read_text(encoding="utf-8"))["remember_service_credentials"], False)
+        self.assertTrue(all(secret not in target.read_text(encoding="utf-8") for secret in self.login))
+        self.process.wait.return_value = 0
+        sm.start()
+        self.prompt.assert_called_once()
+        self.assertEqual(sm.credentials_store.load_credentials(self.root), self.login)
 
 
 if __name__ == "__main__":
