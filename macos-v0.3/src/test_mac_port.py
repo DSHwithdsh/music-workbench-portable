@@ -194,16 +194,20 @@ class MacPortTests(unittest.TestCase):
     def test_gui_smoke_suppresses_startup_open(self):
         import sys
         import tkinter
-        import apple_music_ui
         import mac_entry as entry
+        import mac_ui_acceptance as acceptance
         with tempfile.TemporaryDirectory() as folder:
-            report = str(Path(folder) / "gui.json")
-            with patch.object(sys, "argv", ["app", "--gui-smoke", report]), patch.object(tkinter, "Tk") as tk, \
-                 patch.object(apple_music_ui, "AppleMusicApp") as app:
-                tk.return_value.title.return_value = "Music"
-                with patch.object(entry, "initialize_engine"):
-                    entry.main()
-                app.assert_called_once_with(tk.return_value, interactive=False)
+            report = Path(folder) / "gui.json"
+            with (patch.object(sys, "argv", ["app", "--gui-smoke", str(report)]),
+                  patch.object(acceptance, "AppleMusicApp", wraps=acceptance.AppleMusicApp) as app,
+                  patch.object(entry, "initialize_engine")):
+                entry.main()
+            app.assert_called_once()
+            self.assertIsInstance(app.call_args.args[0], tkinter.Tk)
+            self.assertEqual(app.call_args.kwargs, {"interactive": False})
+            results = json.loads(report.read_text(encoding="utf-8"))
+            self.assertEqual(results["native_glass"]["service_operations"], 0)
+            self.assertEqual(results["callback_errors"], [])
 
     def test_auto_open_wait_and_external_close(self):
         import music_app

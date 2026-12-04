@@ -93,8 +93,8 @@ static BOOL MWDark(NSWindow *window) {
 @property (strong) NSButton *submit;
 @property (copy) NSString *selected;
 @property (copy) NSArray<NSString *> *countryChoices;
-@property (copy) NSString *jsonBuffer;
-@property (copy) NSString *valueBuffer;
+@property (strong) NSData *jsonBuffer;
+@property (strong) NSData *valueBuffer;
 @property (strong) id contentClickMonitor;
 @property NSRect sidebarSlot;
 @property NSRect searchSlot;
@@ -226,6 +226,8 @@ static NSView *MWGlass(NSView *content, CGFloat radius) {
 
     [window.contentView addSubview:_sidebarGlass positioned:NSWindowAbove relativeTo:nil];
     [window.contentView addSubview:_searchGlass positioned:NSWindowAbove relativeTo:nil];
+    [NSWorkspace.sharedWorkspace.notificationCenter addObserver:self selector:@selector(displayOptionsChanged:)
+        name:NSWorkspaceAccessibilityDisplayOptionsDidChangeNotification object:nil];
     // Tk draws its own entries inside one NSView. Give first responder back
     // to that view when a click leaves the native field editor for Tk content.
     __weak MWChrome *weakController = self;
@@ -253,6 +255,9 @@ static NSView *MWGlass(NSView *content, CGFloat radius) {
     return popup;
 }
 - (void)emit:(NSString *)key { if (self.action) self.action(key.UTF8String); }
+- (void)displayOptionsChanged:(NSNotification *)notice {
+    for (MWNavButton *button in self.buttons.allValues) button.needsDisplay = YES;
+}
 - (void)activate:(MWNavButton *)sender { [self emit:sender.key]; }
 - (void)controlTextDidChange:(NSNotification *)notice {
     if ([(NSTextView *)self.query.currentEditor hasMarkedText]) return;
@@ -444,11 +449,14 @@ const char *mw_glass_search_value(void *handle, const char *field) {
     MWChrome *c = (__bridge MWChrome *)handle;
     if (!c || !NSThread.isMainThread) return "";
     NSString *key = MWText(field);
-    if ([key isEqualToString:@"query"]) c.valueBuffer = c.query.stringValue;
-    else if ([key isEqualToString:@"type"]) c.valueBuffer = c.kind.titleOfSelectedItem;
-    else if ([key isEqualToString:@"country"]) c.valueBuffer = c.country.titleOfSelectedItem;
-    else c.valueBuffer = @"";
-    return c.valueBuffer.UTF8String ?: "";
+    NSString *value = @"";
+    if ([key isEqualToString:@"query"]) value = c.query.stringValue;
+    else if ([key isEqualToString:@"type"]) value = c.kind.titleOfSelectedItem;
+    else if ([key isEqualToString:@"country"]) value = c.country.titleOfSelectedItem;
+    NSMutableData *bytes = [[(value ?: @"") dataUsingEncoding:NSUTF8StringEncoding] mutableCopy];
+    [bytes appendBytes:"" length:1];
+    c.valueBuffer = bytes;
+    return c.valueBuffer.bytes;
 }
 
 int mw_glass_press(void *handle, const char *key) {
@@ -526,9 +534,11 @@ const char *mw_glass_snapshot(void *handle) {
             @"update_visible":@(!c.buttons[@"update"].isHiddenOrHasHiddenAncestor),
             @"buttons":buttons, @"search":search
         };
-        NSData *json = [NSJSONSerialization dataWithJSONObject:snapshot options:0 error:NULL];
-        c.jsonBuffer = [[NSString alloc] initWithData:json encoding:NSUTF8StringEncoding];
-        return c.jsonBuffer.UTF8String ?: "{}";
+        NSMutableData *json = [[NSJSONSerialization dataWithJSONObject:snapshot options:0 error:NULL] mutableCopy];
+        if (!json) return "{}";
+        [json appendBytes:"" length:1];
+        c.jsonBuffer = json;
+        return c.jsonBuffer.bytes;
     }
 }
 
@@ -551,6 +561,7 @@ void mw_glass_detach(void *handle) {
     if (!handle || !NSThread.isMainThread) return;
     MWChrome *c = CFBridgingRelease(handle);
     c.action = NULL;
+    [NSWorkspace.sharedWorkspace.notificationCenter removeObserver:c];
     if (c.contentClickMonitor) [NSEvent removeMonitor:c.contentClickMonitor];
     if (c.query.currentEditor) [c.window makeFirstResponder:c.window.contentView];
     c.query.delegate = nil;

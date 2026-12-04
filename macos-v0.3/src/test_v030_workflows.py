@@ -499,7 +499,15 @@ class LocalWorkflowTests(unittest.TestCase):
             self.wait(app, lambda: not app.updating)
             self.assertTrue(app.update_badge.winfo_manager())
             browser.assert_not_called()
-            app.release_button.invoke()
+            if app.native_glass:
+                def update_button_is_ready():
+                    button = app.native_glass.snapshot()["buttons"]["update"]
+                    return button["visible"] and button["enabled"] and button["hit_test"]
+                self.wait(app, update_button_is_ready)
+                self.assertTrue(app.native_glass.press("update"))
+                self.wait(app, lambda: browser.called)
+            else:
+                app.release_button.invoke()
             browser.assert_called_once_with(page)
             launch.assert_not_called()
             service_check.assert_not_called()
