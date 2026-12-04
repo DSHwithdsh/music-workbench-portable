@@ -14,6 +14,7 @@ from tkinter import filedialog, messagebox, scrolledtext, ttk
 
 import app_updater
 import credentials_store
+import service_manager
 from music_library_ui import LibraryBrowser
 from freac_engine import DspOptions, delete_custom_preset, parse_cue, profiles, save_custom_preset
 from music_app import MusicApp, bind_context_menu, enable_windows_dpi_awareness, focused_selection
@@ -438,7 +439,8 @@ class AppleMusicApp(MusicApp):
         bar.pack(fill="x", pady=px(4, 6))
         self.log_toggle = ttk.Button(bar, text="▸ 服务日志面板", command=self.toggle_service_log)
         self.log_toggle.pack(side="left")
-        ttk.Button(bar, text="发送验证码", command=self.quick_code).pack(side="left", padx=px(6, 0))
+        self.code_button = ttk.Button(bar, text="输入验证码", state="disabled", command=self.quick_code)
+        self.code_button.pack(side="left", padx=px(6, 0))
         self.service_log = scrolledtext.ScrolledText(logs, height=3, bg=CARD, fg=SECONDARY, relief="flat",
                                                      font=(FONT, 9), padx=px(8), state="disabled")
         self.log_view = scrolledtext.ScrolledText(logs, height=2, wrap="word", font=(FONT, 9),
@@ -586,10 +588,14 @@ class AppleMusicApp(MusicApp):
             self.log_toggle.configure(text="▾ 服务日志面板")
 
     def quick_code(self):
-        if self.service_process and self.service_process.poll() is None:
-            self.service_prompt(self.service_process, {"kind": "2fa"}, manual=True)
-        else:
-            self.phase.set("尚未启动解密服务")
+        if self.pending_otp is not None:
+            self.open_code_dialog(self.service_process, self.pending_otp)
+
+    def show_service_login(self):
+        self.show_page("queue")
+        if not self.service_log.frame.winfo_manager():
+            self.toggle_service_log()
+        super().show_service_login()
 
     def append_service_log(self, line):
         view = self.service_log
@@ -911,6 +917,7 @@ class AppleMusicApp(MusicApp):
         update = section("软件更新", inline=True)
         self.update_note = tk.StringVar(value=f"当前版本 {app_updater.APP_VERSION}")
         self.check_button = ttk.Button(update, text="检查更新", command=self.check_updates)
+        ttk.Button(update, text="本版更新日志", command=self.show_changelog).pack(side="right")
         self.check_button.pack(side="right")
         tk.Label(update, textvariable=self.update_note, bg=CARD, fg=SECONDARY, font=(FONT, 10),
                  anchor="w", justify="left").pack(side="left", fill="x", expand=True, padx=px(0, 6))
@@ -987,6 +994,7 @@ class AppleMusicApp(MusicApp):
         def submit(event=None):
             try:
                 credentials_store.save_credentials(ROOT, entries[0].get(), entries[1].get())
+                service_manager.request_account_change(ROOT)
             except (OSError, ValueError) as exc:
                 messagebox.showerror("保存账号", str(exc), parent=dialog)
                 return
@@ -1003,6 +1011,7 @@ class AppleMusicApp(MusicApp):
         if messagebox.askyesno("清除已保存账号", "清除安装目录和用户配置目录中的登录信息？", parent=self.root):
             try:
                 credentials_store.clear_credentials(ROOT)
+                service_manager.request_account_change(ROOT)
             except OSError as exc:
                 messagebox.showerror("清除账号", str(exc), parent=self.root)
             self.refresh_credential_status()
@@ -1010,6 +1019,23 @@ class AppleMusicApp(MusicApp):
     def read_settings(self):
         return dataclasses.replace(super().read_settings(), folder_layout=tuple(FOLDER_LAYOUT_LABELS)[self.layout_box.current()],
                                    **{k: v.get() for k, v in self.automation_vars.items()})
+
+    def show_changelog(self):
+        path = ROOT / "更新日志.md"
+        if not path.is_file():
+            path = Path(__file__).resolve().parents[1] / f"CHANGELOG-v{app_updater.APP_VERSION}.md"
+        try:
+            notes = path.read_text(encoding="utf-8")
+        except OSError:
+            messagebox.showerror("本版更新日志", "无法读取更新日志，请检查安装目录。", parent=self.root)
+            return
+        dialog = tk.Toplevel(self.root)
+        dialog.title(f"v{app_updater.APP_VERSION} 更新日志")
+        text = scrolledtext.ScrolledText(dialog, wrap="word", width=72, height=20, padx=12, pady=12)
+        text.insert("1.0", notes)
+        text.configure(state="disabled")
+        text.pack(fill="both", expand=True)
+        return text
 
     def check_updates(self):
         if not self.interactive or self.updating:
@@ -1041,6 +1067,11 @@ class AppleMusicApp(MusicApp):
         self.library = LibraryBrowser(page, self)
         self.library.pack(fill="both", expand=True)
         self.library_tree = self.library.tree
+
+    def display_login(self, stage):
+        super().display_login(stage)
+        color = "#248a3d" if stage == "ready" else "#d70015" if stage == "failed" else "#b77900"
+        self.service_dot.configure(fg=color)
 
     def service_checked(self, result):
         status = result["status"]

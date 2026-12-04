@@ -1,6 +1,6 @@
 {
   "name": "Music 工作台",
-  "version": "0.3.1",
+  "version": "0.3.2",
   "platform": "Windows x64",
   "date": "2026-12-04",
   "bundled": [
@@ -13,12 +13,12 @@
     "clean Ubuntu Base 22.04.5 + wrapper"
   ],
   "source_sha256": {
-    "app_updater.py": "f3e608821656d73fffacade4e6d1611facb112cf3446c29bf7dca0a7757e2871",
-    "apple_music_ui.py": "97d8cae1d6a909c7e56f2f7fe0e9777da2aa136b7b87156acc9e9ed75f9b1b20",
+    "app_updater.py": "f25e406b0ac23653c25223e72823c51e4b54cdfc491a31f63b4aad06db2e3ea5",
+    "apple_music_ui.py": "b1ad1cb8666d29388f4ac7c5f4d41b8a1891f20d0df1955125053c00a332be43",
     "credentials_store.py": "4d306303599e8afe5ccf579b70cd5f4a863acd78067cc3b3b1f0158703ec18aa",
     "freac_engine.py": "1619a8ec15b20cb835a364dbd93e2e0f2d110ddaf6d48b32e0ebfa4512485496",
-    "frozen_checks.py": "2245cc9a9e506b9de7a565c441dac0317e04d8af42b5cd272f08be7ef8c4958c",
-    "music_app.py": "c4f4e45bd1b1a13867d4dc1f863d054c34da6f097004c8fb497ceaddfc53dec4",
+    "frozen_checks.py": "e792546dc0787a35a3cb03a353a445f9c63eb7676e84100cd4c95edfbb0dcdb9",
+    "music_app.py": "875aaa873acec1e285b69666b5c846bab316a10adcb91098d54497006d8d2ff1",
     "music_catalog.py": "d4e1b16a923c5a022ab7c184e9c675c404c335a0812c887bc17615a0432fb287",
     "music_core.py": "cfe37b6d572504bde3e4a1c287c5fc997326ecb02f7b5bd541dd673802d25826",
     "music_library.py": "4e81d3ad168ee2e5846d124ea61c4884b6798a3e1692c2814443d8b883c54f00",
@@ -27,8 +27,8 @@
     "music_organizer.py": "0ad715992a11ee83f0940317c4d383957660204e0a12f408ecde4839f05b3092",
     "music_tags.py": "9bf63e0e0bf4e270888fee965ab213e0c67075418297c7fe919116bc77c855fa",
     "music_tags_ui.py": "bf0395a84c7ab78f384bc479a2052eaf6605922fa354638dcfea132eb3e9778f",
-    "portable_entry.py": "422eac4e280cfeb6c3779efd0ea150108e2ba11efd478902f98dae0cf60d3a06",
-    "service_manager.py": "f916e0d9f2d717fed9493e2c0c4be56162bf7dd4ce7951b3712f9fa98275df9e",
+    "portable_entry.py": "f92077a7ce8797d8dc24bb94b108d1f1ed2b4ae910e987bf154ad31b3847dfe4",
+    "service_manager.py": "9d830006949814d0b9f4bec7079009054b0d1f59336705b8bf0bed9e5f152774",
     "test_app_updater.py": "664b5da5716b645d65797f0b7899b371bce12a89f3af6c2959db1a1ddaa8e45f",
     "test_credentials_store.py": "16f4e726ea681dfa4bf8c2beb75a63a4b3e10e65303469024a5c8a55b06a19de",
     "test_freac_engine.py": "4759c30c6b0fbdcf4c668a8d7d50dbe2f75093630889f34722cd90a9daadcb5c",
@@ -37,16 +37,18 @@
     "test_music_organizer.py": "3adf2e1e9fca80626d02cb953ec84a05a9d922f06a54d0f4680c4dc5d0aaf247",
     "test_music_tags.py": "28d7468bb8c3358dd74e3ccff38c11b386eaa8c57181ff30ecc874d3f66bee14",
     "test_pipeline.py": "eba10971822216106b2d8eb1906cd4326db550dce73584abaca4c8e663a5efa5",
-    "test_service_manager.py": "da2e2e54f73d833d70e97e93a97841a360985e4d062bb9762ae023fa22782d8f",
-    "test_v030_workflows.py": "a683ec346b626a014ae55880d1b0c1e0bef1f11d92d0921e265fcf5424c24ab0"
+    "test_service_manager.py": "ab85bf4915eb634a4209bf3ed465a4c182e413f2d3c1aa8dddc8168499a8e476",
+    "test_v030_workflows.py": "06d07f37d10ed9aa05d179b6034c148926e9a19b44bc51204c3c0488a84b59bd",
+    "test_windows_login_ui.py": "7274f03ceb411b4174e2391cc35ebd23233f2be91d93d914e78f8da91b32eee3",
+    "test_windows_session.py": "27c8c7b0e1dc74e8830e46a1640d903a48225dc6d69054bf49c651f9004df1e5"
   },
-  "validation": "validation/v0.3.1.json",
+  "validation": "validation/v0.3.2.json",
   "windows_service_launch": "WSL1 chroot /root/rootfs /system/bin/main with validated urandom (1:9) and null (1:3) nodes",
   "windows_executable_sha256": {
-    "MusicWorkbench.exe": "81319a11fec4b7de7fabccbabcdffd1ab0d6e5dba9b8e2a5f3b548f4ea02a13f",
-    "service-tools/ServiceManager.exe": "02ecdfc8be3596a2313dbf366d82c858519d1a02a03e1ac1ac0da31769e1fee7"
+    "MusicWorkbench.exe": "1104b752b01ccddb66c26b7ea25d2053e4a6c23eb5bd469a3d5ae4776588f342",
+    "service-tools/ServiceManager.exe": "6eff646fb8daf296b0e95d30ec17948818feabb47c00777c1557946501bf65bd"
   },
-  "revision": "025-v031-ui-typography-alignment-polish",
+  "revision": "windows-login-session",
   "windows_installer_modes": [
     "fresh",
     "update",

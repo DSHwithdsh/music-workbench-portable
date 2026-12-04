@@ -16,6 +16,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 
 import credentials_store
 import uuid
@@ -368,6 +369,8 @@ def session_environment():
 # Only replace those placeholders. Keep an existing usable node in place.
 PREPARE_CHROOT = r"""set -eu
 cd /root/rootfs
+umask 077
+mkdir -p data/data/com.apple.android.music/files/mpl_db
 mkdir -p dev proc
 mountpoint -q proc || mount -t proc proc proc
 ensure_device() (
@@ -466,9 +469,16 @@ def embedded_response():
 
 def embedded_credentials():
     print(PROMPT + '{"kind":"credentials"}', flush=True)
-    response = embedded_response()
-    if response is None or response.get("cancel"):
-        return
+    while True:
+        response = embedded_response()
+        if response is None:
+            return
+        # A delayed verification reply cannot answer an account dialog.
+        if "code" in response or "request_id" in response:
+            continue
+        if response.get("cancel"):
+            return
+        break
     values = response.get("apple_id"), response.get("password")
     if not all(isinstance(v, str) and v and not any(c in v for c in "\r\n\0") for v in values):
         raise ValueError("请填写有效的账号与密码")
@@ -480,6 +490,17 @@ def bridge_service(process, secrets, ready=None):
     cancelled = threading.Event()
     if ready is None:
         ready = threading.Event()
+    output_lock = threading.Lock()
+    active_request = None
+    last_prompted = -1
+    timer = None
+
+    def close_prompt():
+        # Caller holds output_lock so a close can never overtake its matching open.
+        nonlocal active_request
+        if active_request is not None:
+            print(PROMPT + json.dumps({"kind": "2fa_closed", "request_id": active_request}), flush=True)
+            active_request = None
 
     def authenticated():
         return ready.is_set() or len(ports_ready()) == 2
@@ -488,27 +509,38 @@ def bridge_service(process, secrets, ready=None):
         try:
             while process.poll() is None:
                 response = embedded_response()
-                if response is None or response.get("cancel"):
-                    if authenticated():
-                        if response is None:
-                            break
-                        continue
-                    cancelled.set()
-                    process.terminate()
+                if response is None:
+                    if not authenticated() and process.poll() is None:
+                        cancelled.set()
+                        process.terminate()
                     break
-                code = response.get("code", "")
-                if isinstance(code, str) and re.fullmatch(r"[0-9]{4,10}", code):
-                    process.stdin.write((code + "\n").encode("ascii"))
-                    process.stdin.flush()
+                request_id = response.get("request_id")
+                with output_lock:
+                    if type(request_id) is not int or active_request != request_id:
+                        continue
+                already_ready = authenticated()
+                with output_lock:
+                    if active_request != request_id:
+                        continue
+                    if already_ready or ready.is_set() or process.poll() is not None:
+                        close_prompt()
+                        continue
+                    if response.get("cancel"):
+                        close_prompt()
+                        cancelled.set()
+                        process.terminate()
+                        break
+                    code = response.get("code", "")
+                    if isinstance(code, str) and re.fullmatch(r"[0-9]{4,10}", code):
+                        process.stdin.write((code + "\n").encode("ascii"))
+                        process.stdin.flush()
+                        close_prompt()
         except (ValueError, OSError):
             if process.poll() is None:
                 process.terminate()
 
     threading.Thread(target=forward_input, daemon=True).start()
     decoder = codecs.getincrementaldecoder("utf-8")(errors="replace")
-    output_lock = threading.Lock()
-    timer = None
-    last_prompted = -1
 
     def cancel_timer():
         nonlocal timer
@@ -523,14 +555,26 @@ def bridge_service(process, secrets, ready=None):
             return
 
         def emit():
-            nonlocal last_prompted
+            nonlocal last_prompted, active_request
             if authenticated():
                 return
             with output_lock:
                 # Output or EOF may have invalidated this timer during the port probe.
                 if timer is scheduled and process.poll() is None and not ready.is_set():
+                    close_prompt()
                     last_prompted = line_number
-                    print(PROMPT + '{"kind":"2fa","prompt":"请输入 Apple 验证码"}', flush=True)
+                    active_request = line_number + 1
+                    print(PROMPT + json.dumps({"kind": "2fa", "request_id": active_request,
+                                              "prompt": "请输入 Apple 验证码"}, ensure_ascii=False), flush=True)
+                else:
+                    return
+            while not ready.wait(.25):
+                with output_lock:
+                    if active_request != line_number + 1 or process.poll() is not None:
+                        return
+            with output_lock:
+                if active_request == line_number + 1:
+                    close_prompt()
 
         scheduled = threading.Timer(OTP_PAUSE, emit)
         scheduled.daemon = True
@@ -567,18 +611,74 @@ def bridge_service(process, secrets, ready=None):
             pending = parts[-1]
             # Only the last physical line in a burst can be waiting for input.
             candidate = pending or parts[-2]
-            check_after_pause(candidate, line_number if pending else line_number - 1)
+            candidate_line = line_number if pending else line_number - 1
+            with output_lock:
+                if active_request is not None:
+                    # An unrelated background diagnostic can arrive while input is pending.
+                    same_line = active_request == candidate_line + 1
+                    interactive = is_otp_prompt(candidate)
+                    if (same_line and not interactive) or (not same_line and interactive):
+                        close_prompt()
+            check_after_pause(candidate, candidate_line)
         cancel_timer()
         log(pending + decoder.decode(b"", final=True))
         rc = process.wait()
-        return 0 if cancelled.is_set() else rc
+        return None if cancelled.is_set() else rc
     finally:
         cancel_timer()
+        with output_lock:
+            close_prompt()
         if process.poll() is None:
             process.terminate()
             process.wait()
         process.stdin.close()
         process.stdout.close()
+
+
+SESSION_DB = "/root/rootfs/data/data/com.apple.android.music/files/mpl_db/kvs.sqlitedb"
+
+
+def request_account_change(root):
+    marker = Path(root) / "service-runtime" / "account-change"
+    marker.parent.mkdir(parents=True, exist_ok=True)
+    marker.write_text(uuid.uuid4().hex, encoding="ascii")
+
+
+def has_account_session(name):
+    result = probe(["-d", name, "-u", "root", "-e", "/bin/sh", "-c",
+                    'test -f "$1" && test -s "$1"', "workbench", SESSION_DB])
+    if result.returncode not in (0, 1):
+        raise RuntimeError("无法检查现有登录会话，请检查 WSL 状态后重试。")
+    return result.returncode == 0
+
+
+def resume_account_session(name):
+    print("正在尝试已有登录会话，等待服务就绪。", flush=True)
+    wsl = str(Path(os.environ["SystemRoot"]) / "System32" / "wsl.exe")
+    script = PREPARE_CHROOT + 'exec chroot /root/rootfs /system/bin/main -H 127.0.0.1'
+    environment = session_environment()
+    environment.setdefault("MUSIC_WORKBENCH_SESSION", uuid.uuid4().hex)
+    process = subprocess.Popen([wsl, "-d", name, "-u", "root", "--cd", "/root", "-e", "/bin/sh", "-c", script],
+                               env=environment, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                               stderr=subprocess.DEVNULL, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    deadline = time.monotonic() + 75
+    while process.poll() is None:
+        if len(ports_ready()) == 2 and process.poll() is None:
+            print("已有登录会话已恢复，服务就绪。", flush=True)
+            process.wait()
+            return True
+        if time.monotonic() >= deadline:
+            if stop(session=environment["MUSIC_WORKBENCH_SESSION"]):
+                process.wait(timeout=10)
+                return False
+            raise RuntimeError("已有会话未在预期时间内就绪，请检查服务状态后再重试登录。")
+        try:
+            process.wait(timeout=.25)
+        except subprocess.TimeoutExpired:
+            pass
+    if ports_ready():
+        raise RuntimeError("已有会话退出后仍有服务端口被占用，请先检查服务状态。")
+    return False
 
 
 def start(gui=False, relogin=False, *, embedded=False):
@@ -591,6 +691,13 @@ def start(gui=False, relogin=False, *, embedded=False):
     if not (setup(False, allow_enable=False) if embedded else setup(gui)):
         return
     state = read_state()
+    change = ROOT / "service-runtime" / "account-change"
+    requested_change = change.read_bytes() if change.exists() else None
+    if not relogin and requested_change is None and has_account_session(state["name"]):
+        if resume_account_session(state["name"]):
+            return
+        print("已有会话未能恢复，请重新登录。", flush=True)
+        relogin = True
     credentials = None
     if not relogin and _remember_credentials_enabled(ROOT):
         credentials = credentials_store.load_credentials(ROOT)
@@ -629,6 +736,8 @@ exec chroot /root/rootfs /system/bin/main -H 127.0.0.1 -L "$1"
             while not finished.is_set() and process.poll() is None:
                 if len(ports_ready()) == 2 and process.poll() is None:
                     ready.set()
+                    if requested_change is not None and change.exists() and change.read_bytes() == requested_change:
+                        change.unlink(missing_ok=True)
                     if password and not saved and _remember_credentials_enabled(ROOT):
                         credentials_store.save_credentials(ROOT, user, password)
                         print(f"已本地加密保存账号（{hint}），下次启动及版本更新后可直接使用。")
@@ -659,7 +768,7 @@ exec chroot /root/rootfs /system/bin/main -H 127.0.0.1 -L "$1"
         finished.set()
         watcher.join()
         password = ""
-    if rc and not ready.is_set() and len(ports_ready()) < 2:
+    if rc is not None and not ready.is_set() and len(ports_ready()) < 2:
         if saved and not embedded and _retry_login(gui):
             return start(gui=gui, relogin=True)
         raise RuntimeError(f"解密服务已退出（退出码 {rc}），请检查上方的账号密码、两步验证或网络提示后重试。")
@@ -689,6 +798,7 @@ def main():
     try:
         if options.clear_credentials:
             credentials_store.clear_credentials(ROOT)
+            request_account_change(ROOT)
             notify("本地保存的登录信息已清除。", options.gui)
             return 0
         if options.stop:

@@ -61,6 +61,11 @@ def main():
             if not app.pages[name].winfo_ismapped():
                 raise RuntimeError(f"Page did not open: {name}")
             visited.append(name)
+        changelog = app.show_changelog()
+        assert changelog is not None and str(changelog.cget("state")) == "disabled"
+        contents = changelog.get("1.0", "end")
+        assert all(label in contents for label in ("v0.3.2", "验证码", "Apple Silicon Mac"))
+        changelog.winfo_toplevel().destroy()
         if callback_errors:
             raise RuntimeError(f"Tk callback errors: {callback_errors}")
         import ctypes
@@ -76,7 +81,7 @@ def main():
         loaded_modules = {name: type(import_module(name).__loader__).__name__ for name in modules}
         atomic_json(Path(sys.argv[sys.argv.index("--gui-smoke") + 1]),
                     {"root": str(ROOT), "title": root.title(), "startup_auto_open_triggered": open_service.called,
-                     "pages": visited, "loaded_modules": loaded_modules, "per_monitor_v2": pmv2, "dpi": user32.GetDpiForWindow(hwnd),
+                     "pages": visited, "changelog_visible": True, "loaded_modules": loaded_modules, "per_monitor_v2": pmv2, "dpi": user32.GetDpiForWindow(hwnd),
                      "tk_callback_errors": len(callback_errors), "bundled": bool(getattr(sys, "frozen", False))})
         root.destroy()
         return

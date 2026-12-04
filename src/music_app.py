@@ -189,6 +189,10 @@ class MusicApp:
         self.service_process = None
         self.service_started_by_app = False
         self.service_session = None
+        self.login_stage = ""
+        self.pending_otp = None
+        self.last_otp_id = 0
+        self.otp_dialog = None
         self.service_checking = False
         self.service_action = None
         try:
@@ -428,6 +432,34 @@ class MusicApp:
         self.service_action = action
         self.refresh_service()
 
+    def display_login(self, stage):
+        labels = {
+            "starting": ("正在启动登录服务", "查看登录进度"),
+            "credentials": ("等待输入 Apple ID 和密码", "查看登录进度"),
+            "checking": ("正在验证登录信息", "查看登录进度"),
+            "otp": ("等待输入 Apple 验证码", "输入验证码"),
+            "submitted": ("验证码已提交，等待登录结果", "查看登录进度"),
+            "ready": ("服务运行中", "查看服务状态"),
+            "cancelled": ("已取消登录", "重新登录"),
+            "stopped": ("服务已停止", "打开解密服务"),
+            "failed": ("登录未完成，请查看服务日志", "重试登录"),
+        }
+        changed = self.login_stage != stage
+        self.login_stage = stage
+        if stage != "otp":
+            self.pending_otp = None
+        description, button = labels[stage]
+        if changed:
+            getattr(self, "append_service_log", self.append_log)(description)
+        self.service.set("解密服务：" + description)
+        self.service_button.configure(text=button)
+        if hasattr(self, "code_button"):
+            self.code_button.configure(state="normal" if stage == "otp" else "disabled")
+
+    def show_service_login(self):
+        if self.pending_otp is not None:
+            self.open_code_dialog(self.service_process, self.pending_otp)
+
     def service_checked(self, result):
         self.service_checking = False
         action, self.service_action = self.service_action, None
@@ -441,8 +473,15 @@ class MusicApp:
             "wsl_missing": ("需启用 WSL1", "启用 WSL1"),
         }
         description, button = labels[status]
-        self.service.set("解密服务：" + description)
-        self.service_button.configure(text=button)
+        helper_alive = self.service_process is not None and self.service_process.poll() is None
+        if status == "running" and self.service_started_by_app:
+            self.display_login("ready")
+        elif (status in ("distro_ready", "wsl_ready", "port_conflict") and self.login_stage not in ("", "ready") and
+              (helper_alive or self.login_stage in ("failed", "cancelled", "stopped"))):
+            self.display_login(self.login_stage)
+        else:
+            self.service.set("解密服务：" + description)
+            self.service_button.configure(text=button)
         if not action:
             if self.startup_open_pending:
                 self.startup_open_pending = False
@@ -458,16 +497,15 @@ class MusicApp:
                 self.append_log(description)
             return
         try:
-            helper_alive = self.service_process is not None and self.service_process.poll() is None
             if (action in ("download", "auto_download") and self.service_started_by_app and helper_alive
                     and status in ("port_conflict", "wsl_ready", "distro_ready")):
                 self.download_ready(wait=True)
                 return
+            if helper_alive:
+                self.show_service_login()
+                return
             if status in ("port_conflict", "state_error"):
                 raise ValueError(result.get("detail", description))
-            if helper_alive:
-                self.append_log("请在服务日志面板中完成准备或登录。")
-                return
             if action == "download" and status != "wsl_missing":
                 if not messagebox.askyesno("打开解密服务", "下载需要解密服务。现在启动服务？"
                                            "登录成功后将自动开始下载。", parent=self.root):
@@ -488,19 +526,25 @@ class MusicApp:
                 command.extend(["--enable-wsl", "--gui"])
             else:
                 command.append("--start")
+                if self.login_stage == "failed" and action == "open":
+                    command.append("--relogin")
             session = uuid.uuid4().hex
             self.service_process = subprocess.Popen(command, cwd=ROOT,
                 env=dict(os.environ, MUSIC_WORKBENCH_ROOT=str(ROOT), MUSIC_WORKBENCH_SESSION=session,
                          MW_EMBEDDED="1", PYTHONIOENCODING="utf-8", PYTHONUNBUFFERED="1"),
                 stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                 encoding="utf-8", errors="replace", bufsize=1, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-            self.read_service_output(self.service_process)
             self.service_started_by_app = status != "wsl_missing"
             self.service_session = session
+            self.last_otp_id = 0
+            self.pending_otp = None
+            if self.service_started_by_app:
+                self.display_login("starting")
+            self.read_service_output(self.service_process)
             if action in ("download", "auto_download") and self.service_started_by_app:
                 self.download_ready(wait=True)
             else:
-                self.append_log("服务已启动，可在「下载与任务」查看服务日志。")
+                self.append_log("已打开服务进程，可在「下载与任务」查看登录进度。")
             self.root.after(3000, self.monitor_service)
         except Exception as exc:
             messagebox.showerror("启动解密服务", str(exc), parent=self.root)
@@ -523,37 +567,93 @@ class MusicApp:
                             pass
                     else:
                         self.events.put(("service_log", line.removeprefix(service_manager.SERVICE_LOG)))
-            self.events.put(("service_log", f"服务进程已退出（{process.wait()}）"))
+            self.events.put(("service_exit", (process, process.wait())))
             process.stdin.close()
         threading.Thread(target=read, daemon=True).start()
 
-    def service_prompt(self, process, prompt, *, manual=False):
-        if not self.interactive or process is not self.service_process or process.poll() is not None:
+    def service_exited(self, process, code):
+        if process is not self.service_process:
             return
-        response = {"cancel": True}
-        if prompt.get("kind") == "credentials":
-            user = simpledialog.askstring("Apple Music 登录", "Apple ID", parent=self.root)
-            if user:
-                password = simpledialog.askstring("Apple Music 登录", "密码", show="●", parent=self.root)
-                if password:
-                    response = {"apple_id": user, "password": password}
-        elif prompt.get("kind") == "2fa":
-            if not manual and all(service_status().values()):
-                return
-            code = simpledialog.askstring("双重认证", "请输入 Apple 验证码", show="●", parent=self.root)
-            if manual and code is None:
-                return
-            if code is not None:
-                code = code.strip()
-                if not code.isascii() or not code.isdecimal() or not 4 <= len(code) <= 10:
-                    self.phase.set("请输入 4–10 位数字，可点击「发送验证码」重新输入")
-                    return
-                response = {"code": code}
+        getattr(self, "append_service_log", self.append_log)(f"服务进程已退出（{code}）")
+        if self.service_started_by_app:
+            if self.login_stage == "ready":
+                self.display_login("stopped")
+            elif self.login_stage != "cancelled":
+                self.display_login("failed")
+                self.phase.set(f"登录未完成（退出码 {code}）。请查看服务日志，或在设置中更新已保存的账号后重试。")
+        self.refresh_service()
+
+    def current_helper(self, process):
+        return self.interactive and process is not None and process is self.service_process and process.poll() is None
+
+    def reply_to_service(self, process, response):
+        if not self.current_helper(process):
+            return False
         try:
             process.stdin.write(json.dumps(response) + "\n")
             process.stdin.flush()
+            return True
         except (OSError, ValueError):
             self.phase.set("服务已退出")
+            return False
+
+    def service_prompt(self, process, prompt):
+        if not self.current_helper(process):
+            return
+        kind = prompt.get("kind")
+        if kind == "credentials":
+            self.display_login("credentials")
+            user = simpledialog.askstring("Apple Music 登录", "Apple ID", parent=self.root)
+            password = (simpledialog.askstring("Apple Music 登录", "密码", show="●", parent=self.root)
+                        if user and self.current_helper(process) else None)
+            response = {"apple_id": user, "password": password} if password else {"cancel": True}
+            if self.reply_to_service(process, response):
+                self.display_login("checking" if password else "cancelled")
+            return
+        request_id = prompt.get("request_id")
+        if type(request_id) is not int or request_id < 1:
+            return
+        if kind == "2fa_closed" and request_id == self.pending_otp:
+            self.display_login("checking")
+        if kind != "2fa" or request_id <= self.last_otp_id:
+            return
+        self.last_otp_id = request_id
+        if all(service_status().values()):
+            self.display_login("ready")
+            return
+        self.pending_otp = request_id
+        self.display_login("otp")
+        # The event pump keeps processing withdrawals and exits while Tk runs the modal dialog.
+        if self.otp_dialog is None:
+            self.root.after_idle(self.open_code_dialog, process, request_id)
+
+    def open_code_dialog(self, process, request_id):
+        if not self.current_helper(process) or request_id != self.pending_otp or self.otp_dialog is not None:
+            return
+        if all(service_status().values()):
+            self.display_login("ready")
+            return
+        self.otp_dialog = (process, request_id)
+        try:
+            code = simpledialog.askstring("双重认证", "请输入 Apple 验证码", show="●", parent=self.root)
+        finally:
+            self.otp_dialog = None
+            if self.pending_otp is not None and (self.service_process is not process or self.pending_otp != request_id):
+                self.root.after_idle(self.open_code_dialog, self.service_process, self.pending_otp)
+        if not self.current_helper(process) or self.pending_otp != request_id:
+            return
+        if all(service_status().values()):
+            self.display_login("ready")
+            return
+        if code is None:
+            self.phase.set("仍在等待验证码，可点击「输入验证码」继续")
+            return
+        code = code.strip()
+        if not code.isascii() or not code.isdecimal() or not 4 <= len(code) <= 10:
+            self.phase.set("请输入 4–10 位数字，可点击「输入验证码」重新输入")
+            return
+        if self.reply_to_service(process, {"code": code, "request_id": request_id}):
+            self.display_login("submitted")
 
     def get_presets(self):
         if self.mode.get() == "active":
@@ -698,6 +798,8 @@ class MusicApp:
                     self.append_log(value)
                 elif kind == "service_prompt":
                     self.service_prompt(*value)
+                elif kind == "service_exit":
+                    self.service_exited(*value)
                 elif kind == "service_log":
                     getattr(self, "append_service_log", self.append_log)(value)
                 elif kind == "queue_item" and hasattr(self, "update_queue_row"):

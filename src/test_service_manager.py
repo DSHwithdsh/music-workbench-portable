@@ -66,6 +66,7 @@ def result(code=0, stdout="", stderr="", encoding="utf-8"):
 
 class ServiceTests(unittest.TestCase):
     def setUp(self):
+        self.enterContext(patch.object(sm, "has_account_session", return_value=False))
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
         self.enterContext(patch.dict(os.environ, MUSIC_WORKBENCH_CRED_DIR=self.enterContext(tempfile.TemporaryDirectory())))
         self.enterContext(patch.object(sm, "ROOT", self.root))
@@ -403,6 +404,8 @@ class ServiceTests(unittest.TestCase):
             with patch.object(sys, "argv", ["app", "--gui-smoke", report]), patch.object(tkinter, "Tk") as tk, \
                  patch.object(apple_music_ui, "AppleMusicApp") as app:
                 tk.return_value.title.return_value = "Music"
+                app.return_value.show_changelog.return_value.cget.return_value = "disabled"
+                app.return_value.show_changelog.return_value.get.return_value = "v0.3.2 验证码 Apple Silicon Mac"
                 tk.return_value.winfo_id.return_value = 0  # Mock Tk has no native window.
                 self.windows.user32.GetWindowDpiAwarenessContext.return_value = -4
                 self.windows.user32.GetDpiForWindow.return_value = 96
@@ -497,6 +500,7 @@ class ServiceTests(unittest.TestCase):
 @unittest.skipUnless(os.name == "nt", "requires Windows DPAPI")
 class LoginTests(unittest.TestCase):
     def setUp(self):
+        self.enterContext(patch.object(sm, "has_account_session", return_value=False))
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.enterContext(patch.dict(os.environ, MUSIC_WORKBENCH_CRED_DIR=self.enterContext(tempfile.TemporaryDirectory())))
         self.enterContext(patch.object(sm, "ROOT", self.root))
@@ -517,6 +521,7 @@ class LoginTests(unittest.TestCase):
             return self.process
         self.launch.side_effect = launch
         self.process.wait.return_value = 0
+        self.ports.side_effect = [[], [10020, 20020]]
         sm.start()
         self.prompt.assert_not_called()
         self.assertEqual(self.launch.call_args.args[0][-1], "[not retained]")
@@ -573,6 +578,7 @@ class LoginTests(unittest.TestCase):
             settings.save()
         self.assertIs(json.loads(target.read_text(encoding="utf-8"))["remember_service_credentials"], False)
         self.assertTrue(all(secret not in target.read_text(encoding="utf-8") for secret in self.login))
+        self.ports.side_effect = [[], [10020, 20020]]
         self.process.wait.return_value = 0
         sm.start()
         self.prompt.assert_called_once()

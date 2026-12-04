@@ -1,0 +1,162 @@
+{
+  "release": "0.3.2",
+  "archives": {
+    "MusicWorkbench-0.3.2-Setup-x64.exe": {
+      "bytes": 207874038,
+      "sha256": "4313b984b1ca26ee433a0f5988ba00e64c8674d66a06dc594eb9be883172c2c5"
+    },
+    "MusicWorkbench-0.3.2-Portable-Windows-x64.zip": {
+      "bytes": 248122025,
+      "sha256": "d5cf55a68a081aa00c9bc43cf5671d49e4897dc84d3acfc0f63ba1c00d08a73c"
+    }
+  },
+  "variants": {
+    "portable": {
+      "manifest_entries": 727,
+      "gui_pages": [
+        "discover",
+        "library",
+        "tags",
+        "queue",
+        "convert",
+        "settings"
+      ],
+      "changelog": true,
+      "tests": 90,
+      "codec_test": "passed",
+      "frozen_login": {
+        "label": "final032-portable",
+        "binary_sha256": "6eff646fb8daf296b0e95d30ec17948818feabb47c00777c1557946501bf65bd",
+        "tests": [
+          {
+            "fixture": "challenge",
+            "peer_events": [
+              "started",
+              "prompt",
+              "legitimate"
+            ],
+            "exit_code": 1,
+            "opaque_prompt_id": true,
+            "fixture_credentials_persisted": false
+          },
+          {
+            "fixture": "early-exit",
+            "peer_events": [
+              "started"
+            ],
+            "exit_code": 1,
+            "opaque_prompt_id": null,
+            "fixture_credentials_persisted": false
+          }
+        ]
+      }
+    },
+    "installer": {
+      "manifest_entries": 728,
+      "gui_pages": [
+        "discover",
+        "library",
+        "tags",
+        "queue",
+        "convert",
+        "settings"
+      ],
+      "changelog": true,
+      "tests": 90,
+      "codec_test": "passed",
+      "frozen_login": {
+        "label": "final032-installer",
+        "binary_sha256": "6eff646fb8daf296b0e95d30ec17948818feabb47c00777c1557946501bf65bd",
+        "tests": [
+          {
+            "fixture": "challenge",
+            "peer_events": [
+              "started",
+              "prompt",
+              "legitimate"
+            ],
+            "exit_code": 1,
+            "opaque_prompt_id": true,
+            "fixture_credentials_persisted": false
+          },
+          {
+            "fixture": "early-exit",
+            "peer_events": [
+              "started"
+            ],
+            "exit_code": 1,
+            "opaque_prompt_id": null,
+            "fixture_credentials_persisted": false
+          }
+        ]
+      }
+    }
+  },
+  "upgrade_from": "0.3.1",
+  "upgrade_settings_and_service_state_preserved": true,
+  "real_apple_login": false,
+  "source_tests": {
+    "tests": 158,
+    "passed": 157,
+    "skipped": 1,
+    "reason": "Real WSL transport test requires an explicitly selected distribution"
+  },
+  "tested_windows": "Windows-11-10.0.26200-SP0",
+  "reported_windows": "Windows 11 29712.1013 (not available for this run)",
+  "issue": "https://github.com/DSHwithdsh/music-workbench-portable/issues/1",
+  "login_session_fixture": [
+    {
+      "mode": "fresh",
+      "events": [
+        "started",
+        "prompt",
+        "legitimate"
+      ],
+      "ready": true,
+      "exit": 0
+    },
+    {
+      "mode": "cached",
+      "events": [
+        "restore"
+      ],
+      "ready": true,
+      "exit": 0
+    },
+    {
+      "mode": "expired",
+      "events": [
+        "restore",
+        "started",
+        "prompt",
+        "legitimate"
+      ],
+      "ready": true,
+      "exit": 0
+    }
+  ],
+  "baseline": {
+    "manager_sha256": "02ecdfc8be3596a2313dbf366d82c858519d1a02a03e1ac1ac0da31769e1fee7",
+    "tests": [
+      {
+        "fixture": "challenge",
+        "peer_events": [
+          "started",
+          "early",
+          "prompt",
+          "stale",
+          "legitimate",
+          "replayed"
+        ],
+        "exit_code": 0
+      },
+      {
+        "fixture": "early-exit",
+        "peer_events": [
+          "started"
+        ],
+        "exit_code": 0
+      }
+    ]
+  }
+}

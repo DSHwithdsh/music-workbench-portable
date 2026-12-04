@@ -115,7 +115,7 @@ def ports():
         (root / 'probed').touch()
     return [10020, 20020] if (root / 'ready').exists() else []
 saved = ('fixture','fixture-pass') if os.environ['FIXTURE_SAVED'] == '1' else None
-with patch.object(sm, 'ports_ready', side_effect=ports), patch.object(sm,'read_state',return_value={'name':'fixture'}), patch.object(sm,'setup',return_value=True), patch.object(sm.credentials_store,'load_credentials',return_value=saved), patch.object(sm.subprocess,'Popen',side_effect=fake):
+with patch.object(sm, 'has_account_session', return_value=False), patch.object(sm, 'ports_ready', side_effect=ports), patch.object(sm,'read_state',return_value={'name':'fixture'}), patch.object(sm,'setup',return_value=True), patch.object(sm.credentials_store,'load_credentials',return_value=saved), patch.object(sm.subprocess,'Popen',side_effect=fake):
     sys.exit(sm.main())
 """
     child_setup = """
@@ -133,10 +133,14 @@ def wait_for_probe():
     read_code = """
 code = input()
 print('fixture:fixture-pass ' + code, flush=True)
+if code == '123456':
+    (root / 'ready').touch()
+    time.sleep(.55)
 sys.exit(0 if code == '123456' else 17)
 """
 
-    def session(self, saved, cancel=False, child=None, ready_on_cancel=False):
+    def session(self, saved, cancel=False, child=None, ready_on_cancel=False, probe_stale=False,
+                expected_exit=0):
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         if child is None:
             child = "print('Verification ', end='', flush=True); print('code: ', end='', flush=True)\n" + self.read_code
@@ -154,9 +158,15 @@ sys.exit(0 if code == '123456' else 17)
         reader.start()
         kinds, log = [], []
         try:
+            if probe_stale:
+                p.stdin.write(json.dumps({"code": "999999", "request_id": 99}) + "\n")
+                p.stdin.flush()
             while (line := messages.get(timeout=12)) is not None:
                 if line.startswith(service.PROMPT):
-                    kind = json.loads(line[len(service.PROMPT):])["kind"]
+                    prompt = json.loads(line[len(service.PROMPT):])
+                    kind = prompt["kind"]
+                    if kind == "2fa_closed":
+                        continue
                     kinds.append(kind)
                     data = {"apple_id": "fixture", "password": "fixture-pass"} if kind == "credentials" else {"code": "123456"}
                     if (root / "prompt-time").exists():
@@ -164,12 +174,20 @@ sys.exit(0 if code == '123456' else 17)
                         self.assertGreaterEqual(elapsed, service.OTP_PAUSE - .02)
                     if ready_on_cancel:
                         (root / "ready").touch()
-                        p.stdin.write(json.dumps({"cancel": True}) + "\n")
-                    p.stdin.write(json.dumps({"cancel": True} if cancel else data) + "\n")
+                        p.stdin.write(json.dumps({"cancel": True, "request_id": prompt["request_id"]}) + "\n")
+                    if cancel:
+                        data = {"cancel": True}
+                    if kind == "2fa":
+                        data["request_id"] = prompt["request_id"]
+                        if probe_stale:
+                            p.stdin.write(json.dumps({"code": "777777", "request_id": data["request_id"] + 1}) + "\n")
+                    p.stdin.write(json.dumps(data) + "\n")
+                    if probe_stale and kind == "2fa":
+                        p.stdin.write(json.dumps(dict(data, code="888888")) + "\n")
                     p.stdin.flush()
                 else:
                     log.append(line)
-            self.assertEqual(p.wait(timeout=5), 0, log)
+            self.assertEqual(p.wait(timeout=5), expected_exit, log)
         finally:
             p.kill()
             p.wait()
@@ -178,8 +196,8 @@ sys.exit(0 if code == '123456' else 17)
             p.stdout.close()
         self.assertNotIn("fixture-pass", "\n".join(log))
         self.assertNotIn("123456", "\n".join(log))
-        if ready_on_cancel:
-            self.assertTrue(any("child received manual code" in line for line in log), log)
+        if ready_on_cancel or probe_stale:
+            self.assertTrue((root / "checked").is_file(), log)
         return kinds
 
     def test_http_debug_and_banner_pause_without_prompt(self):
@@ -191,17 +209,17 @@ time.sleep(.55)
 print('正在启动服务。验证码可在工作台中输入。')
 time.sleep(.55)
 """
-        self.assertEqual(self.session(True, child=child), [])
+        self.assertEqual(self.session(True, child=child, expected_exit=1), [])
 
     def test_continued_output_or_ready_ports_cancel_pending_prompt(self):
         for activity in ("print('automatic login continued')", "(root / 'ready').touch()",
                          "print('automatic login continued'); (root / 'ready').touch()"):
             with self.subTest(activity=activity):
                 child = "print('Verification code: ')\nwait_for_probe()\n" + activity + "\ntime.sleep(.6)"
-                self.assertEqual(self.session(True, child=child), [])
+                self.assertEqual(self.session(True, child=child, expected_exit=0 if "'ready'" in activity else 1), [])
 
     def test_process_exit_cancels_pending_prompt(self):
-        self.assertEqual(self.session(True, child="print('Enter 2FA code: ')\nwait_for_probe()"), [])
+        self.assertEqual(self.session(True, child="print('Enter 2FA code: ')\nwait_for_probe()", expected_exit=1), [])
 
     def test_ports_already_ready_when_prompt_arrives(self):
         child = "(root / 'ready').touch()\nprint('Enter 2FA code: ', flush=True)\ntime.sleep(.6)"
@@ -210,7 +228,7 @@ time.sleep(.55)
     def test_progress_appended_to_unterminated_prompt(self):
         child = ("print('Enter 2FA code: ', end='', flush=True)\nwait_for_probe()\n"
                  "print('automatic login continued')\ntime.sleep(.6)")
-        self.assertEqual(self.session(True, child=child), [])
+        self.assertEqual(self.session(True, child=child, expected_exit=1), [])
 
     def test_paused_interactive_prompts_forward_code_after_debounce(self):
         for prompt, ending in (("Enter 2FA code: ", ""), ("Verification code: ", "\r\n"),
@@ -220,10 +238,25 @@ time.sleep(.55)
                          f"print({prompt!r}, end={ending!r}, flush=True)\n" + self.read_code)
                 self.assertEqual(self.session(True, child=child), ["2fa"])
 
-    def test_cancel_after_authentication_keeps_manual_input_alive(self):
-        child = ("print('Enter 2FA code: ', flush=True)\n"
-                 "assert input() == '123456'\nprint('child received manual code')")
+    def test_no_more_input_after_authentication(self):
+        child = ("import threading\nreceived = []\n"
+                 "threading.Thread(target=lambda: received.append(os.read(0, 64)), daemon=True).start()\n"
+                 "print('Enter 2FA code: ', flush=True)\ntime.sleep(1.2)\nassert not received\n(root/'checked').touch()")
         self.assertEqual(self.session(True, child=child, ready_on_cancel=True), ["2fa"])
+
+    def test_only_current_challenge_accepts_one_response(self):
+        child = """import threading
+print('Enter 2FA code: ', flush=True)
+assert input() == '123456'
+received = []
+threading.Thread(target=lambda: received.append(os.read(0, 64)), daemon=True).start()
+time.sleep(.45)
+assert not received
+(root/'checked').touch()
+(root/'ready').touch()
+time.sleep(.55)
+"""
+        self.assertEqual(self.session(False, child=child, probe_stale=True), ["credentials", "2fa"])
 
     def test_saved_credentials_only_prompt_for_otp(self):
         self.assertEqual(self.session(True), ["2fa"])
@@ -243,28 +276,36 @@ class ServicePromptGuiTests(unittest.TestCase):
         self.app = AppleMusicApp.__new__(AppleMusicApp)
         self.app.interactive = True
         self.app.root = Mock()
+        self.app.root.after_idle.side_effect = lambda fn, *args: fn(*args)
+        self.app.service = Mock()
+        self.app.service_button = Mock()
+        self.app.service_dot = Mock()
+        self.app.code_button = Mock()
+        self.app.phase = Mock()
+        self.app.pending_otp = self.app.otp_dialog = None
+        self.app.login_stage = "starting"
+        self.app.append_service_log = Mock()
+        self.app.last_otp_id = 0
         self.process = self.app.service_process = Mock()
         self.process.poll.return_value = None
         self.status = self.enterContext(patch("music_app.service_status", return_value={10020: True, 20020: True}))
         self.dialog = self.enterContext(patch("music_app.simpledialog.askstring", return_value="123456"))
 
     def test_ready_at_callback_suppresses_dialog_and_cancel(self):
-        self.app.service_prompt(self.process, {"kind": "2fa"})
+        self.app.service_prompt(self.process, {"kind": "2fa", "request_id": 1})
         self.dialog.assert_not_called()
         self.process.stdin.write.assert_not_called()
 
     def test_partial_readiness_still_requests_code(self):
         self.status.return_value[20020] = False
-        self.app.service_prompt(self.process, {"kind": "2fa"})
+        self.app.service_prompt(self.process, {"kind": "2fa", "request_id": 1})
         self.dialog.assert_called_once()
-        self.assertEqual(json.loads(self.process.stdin.write.call_args.args[0]), {"code": "123456"})
+        self.assertEqual(json.loads(self.process.stdin.write.call_args.args[0]), {"code": "123456", "request_id": 1})
 
     def test_manual_code_and_dismissal_after_readiness(self):
         self.app.quick_code()
-        self.assertEqual(json.loads(self.process.stdin.write.call_args.args[0]), {"code": "123456"})
-        self.dialog.return_value = None
-        self.app.quick_code()
-        self.process.stdin.write.assert_called_once()
+        self.dialog.assert_not_called()
+        self.process.stdin.write.assert_not_called()
 
 
 class LocalWorkflowTests(unittest.TestCase):
