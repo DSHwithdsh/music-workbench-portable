@@ -14,6 +14,7 @@ from tkinter import filedialog, messagebox, scrolledtext, simpledialog, ttk
 import app_updater
 import mac_glass
 import mac_theme
+from mac_page_symbols import SymbolButton
 from music_library_ui import LibraryBrowser
 from freac_engine import DspOptions, delete_custom_preset, parse_cue, profiles, save_custom_preset
 from music_app import MusicApp, bind_context_menu, focused_selection
@@ -381,6 +382,12 @@ class AppleMusicApp(MusicApp):
             capacity -= room
             excess -= reduction
 
+    def reset_cover(self):
+        self.cover.configure(image="", text="♫")
+        symbols = getattr(self.root, "_mw_symbols", None)
+        if symbols:
+            symbols.paint(self.cover, self.ui_colors)
+
     def build_discover(self, page):
         px = self.px
         self.heading(page, "搜索发现")
@@ -406,11 +413,11 @@ class AppleMusicApp(MusicApp):
         self.album_detail.pack(anchor="w", pady=px(0, 8))
         actions = ttk.Frame(album, style="Card.TFrame")
         actions.pack(anchor="w")
-        self.album_download_button = ttk.Button(actions, text="↓ 下载整张专辑", style="Accent.TButton", command=self.download_album, state="disabled")
+        self.album_download_button = SymbolButton(actions, text="下载整张专辑", style="Accent.TButton", command=self.download_album, state="disabled")
         self.album_download_button.pack(side="left", padx=px(0, 8))
         self.track_download_button = ttk.Button(actions, text="下载选中曲目", command=self.download_tracks, state="disabled")
         self.track_download_button.pack(side="left", padx=px(0, 8))
-        ttk.Button(actions, text="在 Apple Music 中打开 ↗", command=self.open_apple).pack(side="left")
+        ttk.Button(actions, text="在 Apple Music 中打开", command=self.open_apple).pack(side="left")
         ttk.Label(page, textvariable=self.catalog_note, style="Muted.TLabel", wraplength=px(900)).pack(anchor="w", pady=px(0, 6))
         frame = ttk.Frame(page)
         frame.pack(fill="both", expand=True)
@@ -442,29 +449,43 @@ class AppleMusicApp(MusicApp):
         link_card.pack(fill="x")
         self.links = scrolledtext.ScrolledText(link_card, height=2, font=("PingFang SC", 10), wrap="word", relief="flat", borderwidth=0, padx=px(9), pady=px(8))
         self.links.pack(fill="x")
-        row = ttk.Frame(page)
-        row.pack(fill="x", pady=px(10, 12))
+        actions_slot = ttk.Frame(page)
+        actions_slot.pack(fill="x", pady=px(8, 8))
+        row = ttk.Frame(actions_slot)
+        row.pack(fill="x")
         self.download_button = ttk.Button(row, text="↓ 开始下载并处理", style="Accent.TButton", command=self.start_download)
         self.download_button.pack(side="left")
         self.retry_button = ttk.Button(row, text="仅重试失败项", command=self.retry_failed, state="disabled")
         self.retry_button.pack(side="left", padx=px(6, 0))
         self.tag_results_button = ttk.Button(row, text="本次成品自动匹配", command=self.open_tag_results)
         self.tag_results_button.pack(side="left", padx=px(6, 0))
-        ttk.Button(row, text="打开所在文件夹", command=self.reveal_queue_selection).pack(side="left", padx=px(6, 0))
-        ttk.Button(row, text="查看日志和报告", command=lambda: self.open_folder(ROOT / "logs")).pack(side="right")
+        reveal = ttk.Button(row, text="打开所在文件夹", command=self.reveal_queue_selection)
+        reveal.pack(side="left", padx=px(6, 0))
+        reports = ttk.Button(row, text="查看日志和报告", command=lambda: self.open_folder(ROOT / "logs"))
+        reports.pack(side="right")
         self.links.bind("<<Modified>>", self.preview_links)
         logs = ttk.Frame(page)
         logs.pack(side="bottom", fill="x")
-        bar = ttk.Frame(logs)
+        log_slot = ttk.Frame(logs)
+        log_slot.pack(fill="x")
+        bar = ttk.Frame(log_slot)
         bar.pack(fill="x")
         self.log_toggle = ttk.Button(bar, text="▸ 服务日志面板", command=self.toggle_service_log)
         self.log_toggle.pack(side="left")
-        ttk.Button(bar, text="发送验证码", command=self.quick_code).pack(side="left", padx=px(5))
+        code = ttk.Button(bar, text="发送验证码", command=self.quick_code)
+        code.pack(side="left", padx=px(5))
         self.service_log = scrolledtext.ScrolledText(logs, height=3, bg=CARD, fg=SECONDARY, relief="flat",
                                                      font=(FONT, 9), padx=px(8), state="disabled")
         self.log_view = scrolledtext.ScrolledText(logs, height=2, wrap="word", font=(FONT, 9),
                                                   background=CARD, foreground=SECONDARY, relief="flat", state="disabled")
         self.log_view.pack(fill="x")
+        sections_slot = ttk.Frame(page)
+        self.queue_native_slots = (actions_slot, sections_slot, log_slot)
+        self.queue_native_fallbacks = (row, bar)
+        self.queue_action_buttons = {
+            "queueStart": self.download_button, "queueRetry": self.retry_button, "queueMatch": self.tag_results_button,
+            "queueReveal": reveal, "queueReports": reports, "queueLog": self.log_toggle, "queueCode": code,
+        }
         self.queue_tabs = ttk.Notebook(page, style="Studio.TNotebook")
         self.queue_tabs.pack(fill="both", expand=True)
         downloads, frame = ttk.Frame(self.queue_tabs), ttk.Frame(self.queue_tabs)
@@ -507,6 +528,21 @@ class AppleMusicApp(MusicApp):
         self.result_menu = bind_context_menu(self.tree, [("打开所在文件夹（定位文件）", self.reveal_queue_selection),
                                                         *path_commands])
         self.row_results = {}
+
+    def install_native_queue_rows(self):
+        # The same Notebook continues to own the tables and their selection;
+        # its tab strip is replaced by AppKit's segmented control.
+        style = ttk.Style(self.root)
+        name = "NativeQueue.Studio.TNotebook"
+        style.layout(name + ".Tab", [])
+        style.configure(name, tabmargins=0)
+        self.queue_tabs.configure(style=name, takefocus=False)
+        self.queue_native_slots[1].pack(fill="x", before=self.queue_tabs)
+        for host, height in zip(self.queue_native_slots, (38, 36, 36)):
+            host.configure(height=self.px(height))
+            host.pack_propagate(False)
+        for row in self.queue_native_fallbacks:
+            row.pack_forget()
 
     def queue_selection_paths(self, *, files_only=False, first=False):
         results = self.queue_tabs.index("current") == 1
@@ -727,7 +763,7 @@ class AppleMusicApp(MusicApp):
 
         actions = ttk.Frame(page)
         actions.pack(fill="x", pady=px(0, 6))
-        self.convert_button = ttk.Button(actions, style="Accent.TButton", command=self.start_convert)
+        self.convert_button = SymbolButton(actions, style="Accent.TButton", command=self.start_convert)
         self.convert_button.pack(side="right")
         self.batch_buttons = ttk.Frame(actions)
         ttk.Button(self.batch_buttons, text="选择文件夹", command=self.choose_source_folder).pack(side="left")
@@ -1152,12 +1188,12 @@ class AppleMusicApp(MusicApp):
         if self.catalog_mode == "playlist":
             self.current_item = None
             self.art_generation += 1
-            self.cover.configure(image="", text="♫")
+            self.reset_cover()
             self.album_kind.configure(text="歌单")
             self.album_title.configure(text="Apple Music 歌单")
             self.album_artist.configure(text="使用链接直接下载")
             self.album_detail.configure(text="此公开目录不提供歌单曲目；下载引擎仍可处理链接。")
-            self.album_download_button.configure(text="↓ 下载歌单", state="normal" if not self.activity_busy() else "disabled")
+            self.album_download_button.configure(text="下载歌单", state="normal" if not self.activity_busy() else "disabled")
             self.track_download_button.configure(state="disabled")
             self.catalog_note.set("已识别歌单链接。")
             return
@@ -1165,7 +1201,7 @@ class AppleMusicApp(MusicApp):
             self.catalog_note.set("这个地区的公开目录没有返回结果；可换地区检索，或到「下载与任务」直接使用链接。")
             self.current_item = None
             self.art_generation += 1
-            self.cover.configure(image="", text="♫")
+            self.reset_cover()
             self.album_kind.configure(text="")
             self.album_title.configure(text="未找到目录结果")
             self.album_artist.configure(text="试试其他地区或关键词")
@@ -1192,11 +1228,11 @@ class AppleMusicApp(MusicApp):
         year = item.get("releaseDate", "")[:4]
         detail = " · ".join(str(value) for value in (year, item.get("primaryGenreName"), f"{item['trackCount']} 首歌曲" if item.get("trackCount") else None) if value)
         self.album_detail.configure(text=detail)
-        self.album_download_button.configure(text="↓ 下载整张专辑", state="normal" if item.get("collectionId") and not self.activity_busy() else "disabled")
+        self.album_download_button.configure(text="下载整张专辑", state="normal" if item.get("collectionId") and not self.activity_busy() else "disabled")
         self.track_download_button.configure(state="normal" if is_track and not self.activity_busy() else "disabled")
         self.art_generation += 1
         generation = self.art_generation
-        self.cover.configure(image="", text="♫")
+        self.reset_cover()
         self.art_image = None
         ffmpeg = self.settings.ffmpeg
         def worker():
@@ -1419,7 +1455,7 @@ class AppleMusicApp(MusicApp):
                     self.art_generation += 1
                     self.catalog_items.clear()
                     self.catalog_tree.delete(*self.catalog_tree.get_children())
-                    self.cover.configure(image="", text="♫")
+                    self.reset_cover()
                     self.album_title.configure(text="目录暂时无法载入")
                     self.album_artist.configure(text="可使用链接直接下载")
                     self.album_detail.configure(text="请检查网络，或稍后重试搜索")

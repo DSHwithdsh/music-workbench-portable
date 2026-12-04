@@ -1,4 +1,5 @@
 """Exercise the installed window, its AppKit actions and its real catalogue renderer."""
+from collections import Counter
 from contextlib import ExitStack
 import hashlib
 import json
@@ -10,6 +11,7 @@ import subprocess
 import sys
 import time
 import tkinter as tk
+from tkinter import ttk
 import traceback
 from unittest.mock import patch
 
@@ -17,6 +19,9 @@ from apple_music_ui import AppleMusicApp
 
 
 PAGES = ("discover", "library", "tags", "queue", "convert", "settings")
+PAGE_SYMBOLS = dict(zip(PAGES, ("magnifyingglass", "music.note.list", "tag", "arrow.down.circle", "waveform", "gearshape")))
+QUEUE_SYMBOLS = {"queueStart": "arrow.down.circle.fill", "queueRetry": "arrow.clockwise", "queueMatch": "tag",
+                 "queueReveal": "folder", "queueReports": "doc.text", "queueLog": "chevron.right", "queueCode": "key"}
 SERVICE_OPERATIONS = ("music_app.service_status", "apple_music_ui.service_status",
                       "mac_docker_setup.prepare_docker", "mac_runtime.launch_service",
                       "mac_service.ports", "mac_service.prepare", "mac_service.start")
@@ -66,7 +71,57 @@ def service_badge_evidence(picture, badge, method):
             "crop_pixels": [left, top, right, bottom], "green_ink_samples": ink, "green_fill_samples": fill}
 
 
-def raster_evidence(root, path, badge, method):
+def row_colors(picture, rect):
+    """Measure the background and repeated, highest-contrast ink in a rendered cell."""
+    left, top, right, bottom = rect
+    assert 0 <= left < right <= picture.width() and 0 <= top < bottom <= picture.height(), rect
+    pixels = Counter(picture.get(x, y) for x in range(left, right) for y in range(top, bottom))
+    background, _ = pixels.most_common(1)[0]
+
+    def luminance(rgb):
+        srgb = [x / 255 for x in rgb]
+        linear = [x / 12.92 if x <= .04045 else ((x + .055) / 1.055) ** 2.4 for x in srgb]
+        return sum(v * weight for v, weight in zip(linear, (.2126, .7152, .0722)))
+
+    base = luminance(background)
+    def contrast(rgb):
+        light = luminance(rgb)
+        return (max(base, light) + .05) / (min(base, light) + .05)
+
+    # Isolated antialiasing noise must not qualify an otherwise blank table.
+    foreground = max((rgb for rgb, count in pixels.items() if count >= 4), key=contrast)
+    ratio = contrast(foreground)
+    assert ratio >= 4.5, (rect, foreground, background, round(ratio, 2))
+    return {"foreground": foreground, "background": background, "contrast": round(ratio, 2), "crop_pixels": rect}
+
+
+def product_row_evidence(root, picture, badge, method, table):
+    tree, rows = table
+    origin_x = tree.winfo_rootx() - root.winfo_rootx()
+    origin_y = tree.winfo_rooty() - root.winfo_rooty()
+    content_width, content_height = badge["content_size"]
+    scale = picture.width() / content_width
+    offset = picture.height() - content_height * scale if method == "windowserver" else 0
+    evidence = []
+    for row in rows:
+        cells = {}
+        for col in ("file", "status"):
+            bbox = tree.bbox(row, col)
+            assert bbox, (row, col)
+            x, y, w, h = bbox
+            # Exclude the selection outline, separators and neighboring columns.
+            rect = [round((origin_x + x + 4) * scale), round((origin_y + y + 4) * scale + offset),
+                    round((origin_x + x + w - 4) * scale), round((origin_y + y + h - 4) * scale + offset)]
+            cells[col] = row_colors(picture, rect)
+        evidence.append({"title": tree.set(row, "file"), "status": tree.set(row, "status"),
+                         "selected": row in tree.selection(), "cells": cells})
+    assert [r["selected"] for r in evidence] == [True, False], evidence
+    a, b = [r["cells"]["file"]["background"] for r in evidence]
+    assert max(abs(x - y) for x, y in zip(a, b)) >= 12, f"Selection invisible: {evidence}"
+    return evidence
+
+
+def raster_evidence(root, path, badge, method, table=None):
     picture = tk.PhotoImage(master=root, file=str(path))
     w, h = picture.width(), picture.height()
     assert w >= root.winfo_width() - 4 and h >= root.winfo_height() - 4, (w, h, root.geometry())
@@ -81,12 +136,15 @@ def raster_evidence(root, path, badge, method):
     for name, count in colors.items():
         assert count >= 8, f"Blank {name} in {path.name}: {count} colors"
     brightness = median(.2126 * red + .7152 * green + .0722 * blue for red, green, blue in content)
-    return {"file": path.name, "pixels": [w, h], "colors_sampled": colors, "content_luma": round(brightness, 1),
-            "sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
-            "service_badge": service_badge_evidence(picture, badge, method)}
+    result = {"file": path.name, "pixels": [w, h], "colors_sampled": colors, "content_luma": round(brightness, 1),
+              "sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
+              "service_badge": service_badge_evidence(picture, badge, method)}
+    if table:
+        result["product_rows"] = product_row_evidence(root, picture, badge, method, table)
+    return result
 
 
-def capture(root, bridge, path):
+def capture(root, bridge, path, table=None):
     errors = []
     state = bridge.snapshot()
     # The app's own view cache can capture its window without Screen Recording access.
@@ -99,7 +157,7 @@ def capture(root, bridge, path):
                 subprocess.run(["/usr/sbin/screencapture", "-x", "-o", "-t", "png",
                                 "-l", str(state["window_number"]), str(path)], check=True,
                                capture_output=True, timeout=10)
-            return dict(raster_evidence(root, path, state["service_badge"], method), method=method,
+            return dict(raster_evidence(root, path, state["service_badge"], method, table), method=method,
                         appearance="dark" if state["dark"] else "light",
                         page=state["selected"], window_points=[root.winfo_width(), root.winfo_height()])
         except (AssertionError, OSError, tk.TclError, subprocess.SubprocessError) as exc:
@@ -163,6 +221,119 @@ def check_service_actions(app, bridge):
     return states
 
 
+def page_symbol_evidence(app, page):
+    def descendants(widget):
+        for child in widget.winfo_children():
+            yield child
+            yield from descendants(child)
+
+    headings, buttons = [], []
+    for widget in descendants(app.pages[page]):
+        symbol = getattr(widget, "_mw_symbol", None)
+        if not symbol or not widget.winfo_viewable():
+            continue
+        if not isinstance(widget, (ttk.Label, ttk.Button)):
+            continue
+        images = widget.tk.splitlist(widget.cget("image"))
+        assert images, (page, widget, symbol)
+        image = str(images[0])
+        size = [int(widget.tk.call("image", axis, image)) for axis in ("width", "height")]
+        assert min(size) > 0, (page, symbol, size)
+        item = {"symbol": symbol, "label": str(widget.cget("text")), "size": size}
+        if isinstance(widget, ttk.Button):
+            buttons.append(item)
+        elif str(widget.cget("style")) == "Heading.TLabel":
+            headings.append(item)
+    assert any(x["symbol"] == PAGE_SYMBOLS[page] for x in headings), (page, headings)
+    assert page == "queue" or buttons, (page, "no visible content button has an SF Symbol")
+    return {"headings": headings, "buttons": buttons}
+
+
+def check_queue_actions(app):
+    root, bridge = app.root, app.native_glass
+    queue_state = lambda: bridge.snapshot()["queue"]
+    assert bridge.press("queue")
+    wait_for(root, lambda: app.current_page == "queue" and
+             all(queue_state()["groups"][k]["visible"] for k in ("toolbar", "sections", "logs")),
+             "The native task controls did not appear")
+    assert all(not row.winfo_ismapped() for row in app.queue_native_fallbacks)
+    state = queue_state()
+    for key, name in QUEUE_SYMBOLS.items():
+        button = state["buttons"][key]
+        assert button["class"] == "NSButton" and button["symbol"] == name, (key, button)
+        assert button["visible"] and button["title"] and button["accessibility_label"] and button["tooltip"], (key, button)
+        assert button["enabled"] == (not app.queue_action_buttons[key].instate(["disabled"])), (key, button)
+        if button["enabled"]:
+            group = "logs" if key in ("queueCode", "queueLog") else "toolbar"
+            check_controls(state["buttons"], [key], state["groups"][group]["frame"])
+    seg = state["segments"]
+    assert seg["class"] == "NSSegmentedControl" and seg["visible"] and seg["hit_test"] and seg["enabled"], seg
+    assert seg["labels"] == [str(app.queue_tabs.tab(i, "text")) for i in range(2)], seg
+    assert seg["symbols"] == ["list.bullet", "music.note.list"], seg
+    assert not state["buttons"]["queueRetry"]["enabled"] and not bridge.press("queueRetry"), state["buttons"]
+
+    # Substitute the command payload. AppKit, the dispatch bridge and the
+    # original ttk.Button.invoke() still run, without any file or service I/O.
+    calls = []
+    for key in QUEUE_SYMBOLS:
+        if key == "queueLog":
+            continue
+        button = app.queue_action_buttons[key]
+        previous, disabled = button.cget("command"), button.instate(["disabled"])
+        try:
+            button.configure(command=lambda k=key: calls.append(k))
+            button.state(["!disabled"])
+            bridge.sync()
+            assert bridge.press(key), (key, queue_state()["buttons"][key])
+            wait_for(root, lambda: calls and calls[-1] == key, f"Missing task action {key}")
+        finally:
+            button.configure(command=previous)
+            if disabled:
+                button.state(["disabled"])
+            bridge.sync()
+    assert calls == [k for k in QUEUE_SYMBOLS if k != "queueLog"], calls
+    for expanded in (True, False):
+        assert bridge.press("queueLog")
+        wait_for(root, lambda: bool(app.service_log.frame.winfo_ismapped()) == expanded and
+                 queue_state()["log_expanded"] == expanded, f"Service log did not toggle to {expanded}")
+        assert queue_state()["buttons"]["queueLog"]["symbol"] == ("chevron.down" if expanded else "chevron.right")
+    for key, index, widget in (("queueResults", 1, app.tree), ("queueDownloads", 0, app.queue_tree),
+                               ("queueResults", 1, app.tree)):
+        assert bridge.press(key)
+        wait_for(root, lambda: app.queue_tabs.index("current") == index and widget.winfo_ismapped() and
+                 queue_state()["segments"]["selected"] == index, f"Native segmented control failed {key}")
+    return {"buttons": state["buttons"], "segments": state["segments"], "groups": state["groups"],
+            "routed_actions": calls + ["queueLog", "queueDownloads", "queueResults"], "disabled_retry_blocked": True}
+
+
+def capture_task_rows(app, report):
+    root, bridge, tree = app.root, app.native_glass, app.tree
+    samples = (("01 前奏曲.flac", "flac", "完成", "无损转码校验通过"),
+               ("02 赋格.m4a", "aac", "已验证并跳过", "已有文件通过校验"))
+    before = set(tree.get_children())
+    app.events.put(("total", 2))
+    for title, preset, status, detail in samples:
+        app.events.put(("result", dict(source=title, preset=preset, status=status, detail=detail)))
+    wait_for(root, lambda: len(set(tree.get_children()) - before) == 2, "Sample product rows did not render")
+    rows = [row for row in tree.get_children() if row not in before]
+    tree.selection_set(rows[0])
+    tree.focus(rows[0])
+    tree.see(rows[0])
+    tree.focus_force()
+    pictures = {}
+    for mode in ("light", "dark"):
+        assert bridge.set_appearance(mode)
+        wait_for(root, lambda: bridge.snapshot()["dark"] == (mode == "dark"), f"Missing {mode} appearance")
+        settled = tk.BooleanVar(root)
+        root.after(500, lambda: settled.set(True))
+        root.wait_variable(settled)
+        pictures[mode] = capture(root, bridge, report.with_name(f"{report.stem}-queue-{mode}.png"), (tree, rows))
+    def plain_background(image):
+        return sum(image["product_rows"][1]["cells"]["file"]["background"]) / 3
+    assert plain_background(pictures["light"]) - plain_background(pictures["dark"]) > 50, pictures
+    return pictures
+
+
 def check_native(app, report):
     root, bridge = app.root, app.native_glass
     snapshot = bridge.snapshot
@@ -171,6 +342,7 @@ def check_native(app, report):
     assert state["search"]["material"] == "NSGlassEffectView", state["search"]
     assert not app.sidebar_fallback.winfo_ismapped() and not app.search_fallback.winfo_ismapped()
     assert set(app.pages) == set(PAGES), tuple(app.pages)
+    page_symbols = {}
     for page in PAGES:
         assert bridge.press(page), page
         wait_for(root, lambda: app.current_page == page and app.pages[page].winfo_ismapped()
@@ -178,6 +350,7 @@ def check_native(app, report):
         buttons = snapshot()["buttons"]
         assert [k for k in PAGES if buttons[k]["selected"]] == [page]
         assert all(not w.winfo_ismapped() for key, w in app.pages.items() if key != page)
+        page_symbols[page] = page_symbol_evidence(app, page)
     prepared, status = app.service_environment_prepared, app.service.get()
     service_state, readings = app.service_state, app.service_port_state
     service_actions = check_service_actions(app, bridge)
@@ -272,6 +445,16 @@ def check_native(app, report):
     assert images["light"]["content_luma"] - images["dark"]["content_luma"] > 35, images
     assert images["light"]["service_badge"]["foreground"] != images["dark"]["service_badge"]["foreground"]
     root.minsize(min_width, min_height)
+    root.geometry(f"{regular_width}x{regular_height}+0+0")
+    wait_for(root, lambda: root.winfo_width() == regular_width and root.winfo_height() == regular_height,
+             "Could not restore the window size for task controls")
+    task_controls = check_queue_actions(app)
+    task_screenshots = capture_task_rows(app, report)
+    assert bridge.press("discover")
+    wait_for(root, lambda: app.current_page == "discover" and
+             not any(g["visible"] for g in snapshot()["queue"]["groups"].values()), "Task controls remained on discovery")
+    assert all(not bridge.press(key) for key in (*QUEUE_SYMBOLS, "queueDownloads", "queueResults"))
+    task_controls["hidden_on_discovery"] = True
     assert bridge.set_appearance("system")
     app.service_state, app.service_port_state = service_state, readings
     app.set_service_environment_prepared(prepared)
@@ -281,7 +464,8 @@ def check_native(app, report):
             "navigation": list(PAGES), "service_buttons": ["prepare", "refresh"],
             "service_actions": service_actions,
             "search_field_received_focus": True, "search_rows": len(songs),
-            "screenshots": images, "window_sizes": window_sizes,
+            "screenshots": images, "window_sizes": window_sizes, "page_symbols": page_symbols,
+            "task_controls": task_controls, "task_screenshots": task_screenshots,
             "reduced_transparency": state["reduced_transparency"], "increased_contrast": state["increased_contrast"]}
 
 

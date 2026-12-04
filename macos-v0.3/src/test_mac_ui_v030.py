@@ -9,6 +9,7 @@ from unittest.mock import Mock, patch
 from apple_music_ui import AppleMusicApp
 from freac_engine import save_custom_preset
 from mac_theme import apply_appearance
+from mac_ui_acceptance import row_colors
 from music_core import AUTOMATION_OPTIONS, Settings
 from music_tags_ui import TagPanel
 
@@ -48,6 +49,23 @@ class MacWindowTests(unittest.TestCase):
         for after_id in self.root.tk.call("after", "info"):
             self.root.tk.call("after", "cancel", after_id)
         self.root.destroy()
+
+    def test_screenshot_contrast_requires_repeated_legible_ink_within_the_cell(self):
+        picture = tk.PhotoImage(master=self.root, width=24, height=12)
+        rect = [1, 1, 22, 11]
+        picture.put("#ffffff", to=(0, 0, 24, 12))
+        picture.put("#cccccc", to=(4, 3, 9, 9))
+        picture.put("#000000", to=(10, 3, 11, 4))  # A single outlier cannot qualify faint text.
+        with self.assertRaises(AssertionError):
+            row_colors(picture, rect)
+        for base, ink, expected in (("#ffffff", "#000000", (255, 255, 255)),
+                                    ("#000000", "#ffffff", (0, 0, 0))):
+            with self.subTest(base=base):
+                picture.put(base, to=(0, 0, 24, 12))
+                picture.put(ink, to=(6, 3, 10, 9))
+                evidence = row_colors(picture, rect)
+                self.assertEqual(evidence["background"], expected)
+                self.assertEqual(evidence["contrast"], 21)
 
     def test_startup_page_navigation_and_timers_never_probe_or_launch_service(self):
         guards = [self.enterContext(patch(name)) for name in

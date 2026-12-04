@@ -1,6 +1,7 @@
 """Match the music workspace to the effective appearance of its AppKit window."""
 import tkinter as tk
 from tkinter import ttk
+from mac_page_symbols import PageSymbols
 
 
 # Keep the named surfaces consistent across native navigation and Tk content.
@@ -39,6 +40,16 @@ _LEGACY = {
 def install_styles(app):
     style = app.content_style = ttk.Style(app.root)
     style.theme_use("clam")
+    app.aqua_buttons = app.root.tk.call("tk", "windowingsystem") == "aqua"
+    if app.aqua_buttons:
+        if "Workbench.button" not in style.element_names():
+            style.element_create("Workbench.button", "from", "aqua", "Button.button")
+        style.layout("TButton", [("Workbench.button", {"sticky": "nswe", "children": [
+            ("Button.padding", {"sticky": "nswe", "children": [("Button.label", {"sticky": "nswe"})]})]})])
+        try:
+            app.root._mw_symbols = PageSymbols(app)
+        except (OSError, AttributeError):
+            pass  # Source checkouts without a compiled AppKit bridge retain text labels.
     apply_appearance(app, False, False)
 
     def mapped(event):
@@ -76,13 +87,18 @@ def apply_appearance(app, dark, high_contrast):
     s.configure("Accent.TButton", background=p["primary"], foreground="white", font=("PingFang SC", 10, "bold"))
     s.map("Accent.TButton", background=[("disabled", p["panel"]), ("active", p["primaryHover"])],
           foreground=[("disabled", p["muted"]), ("!disabled", "white")])
+    if getattr(app, "aqua_buttons", False):
+        # Aqua supplies its own bezel and shadow. Keep full labels at compact widths.
+        s.configure("TButton", padding=px(3, 1), width=0, foreground=p["text"])
+        s.map("Accent.TButton", foreground=[("disabled", p["muted"]), ("!disabled", p["text"])])
     s.configure("Muted.TLabel", foreground=p["muted"], font=("PingFang SC", 9))
     s.configure("Bar.TLabel", foreground=p["secondary"])
     for name, role in (("Ready", "success"), ("Partial", "warning"), ("Idle", "muted")):
         weight = "normal" if name == "Idle" else "bold"
         s.configure(f"{name}.Service.TLabel", background=p["panel"], foreground=p[role], font=("PingFang SC", 10, weight))
     s.configure("Heading.TLabel", font=("PingFang SC", 24, "bold"))
-    s.configure("Treeview", fieldbackground=p["surface"], rowheight=px(40), borderwidth=0)
+    s.configure("Treeview", background=p["surface"], fieldbackground=p["surface"],
+                stripedbackground=p["stripe"], foreground=p["text"], rowheight=px(40), borderwidth=0)
     s.configure("Tags.Treeview", rowheight=px(40))
     s.configure("Treeview.Heading", background=p["panel"], foreground=p["secondary"], borderwidth=0,
                 padding=px(8, 8), font=("PingFang SC", 9, "bold"))
@@ -135,13 +151,20 @@ def _paint_widget(widget, p):
     updates = {key: p[role] for key, role in roles.items()}
     if updates:
         widget.configure(**updates)
+    symbols = getattr(widget._root(), "_mw_symbols", None)
+    if symbols:
+        symbols.paint(widget, p)
     if isinstance(widget, ttk.Treeview):
         field_roles = {"even": ("background", "stripe"), "odd": ("background", "surface"),
                        "failed": ("foreground", "error"), "失败": ("foreground", "error"),
                        "error": ("foreground", "error"), "ok": ("foreground", "success"),
                        "review": ("foreground", "warning"), "skipped": ("foreground", "secondary"),
                        "已跳过": ("foreground", "secondary")}
-        for tag in widget.tk.splitlist(widget.tk.call(widget, "tag", "names")):
+        tags = widget.tk.splitlist(widget.tk.call(widget, "tag", "names"))
+        for tag in tags:
             if tag in field_roles:
                 key, role = field_roles[tag]
-                widget.tag_configure(tag, **{key: p[role]})
+                options = {key: p[role]}
+                if key == "foreground" and not {"even", "odd"}.intersection(tags):
+                    options["background"] = p["surface"]
+                widget.tag_configure(tag, **options)

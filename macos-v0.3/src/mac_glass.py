@@ -1,4 +1,4 @@
-"""Host AppKit navigation and search in the existing Aqua Tk window."""
+"""Host AppKit navigation, search and task controls in the Aqua Tk window."""
 import ctypes
 import json
 import os
@@ -20,6 +20,8 @@ def _load_library():
         "attach": (handle, (string, _Action)),
         "layout": (None, (handle,) + (number,) * 6),
         "search_layout": (None, (handle,) + (number,) * 6),
+        "queue_layout": (None, (handle, integer) + (number,) * 6),
+        "queue_state": (None, (handle, integer, integer, integer)),
         "sidebar_state": (None, (handle, string, string, string, string, string, integer, string)),
         "search_state": (None, (handle, string, string, string, string, integer)),
         "search_value": (string, (handle, string)),
@@ -59,9 +61,12 @@ class MacGlass:
         self.layout_idle = None
         self.geometry = None
         self.sidebar_state = self.search_state = self.appearance = None
-        for slot in (app.sidebar_slot, app.search_slot):
+        self.queue_state = None
+        self.queue_geometry = None
+        for slot in (app.sidebar_slot, app.search_slot, *app.queue_native_slots):
             slot.bind("<Map>", self._schedule_layout, add="+")
             slot.bind("<Configure>", self._schedule_layout, add="+")
+        app.queue_tabs.bind("<<NotebookTabChanged>>", self._sync_queue_controls, add="+")
         self.root.bind("<Destroy>", self._destroy, add="+")
         self._schedule_layout()
 
@@ -94,6 +99,7 @@ class MacGlass:
             self.app.search_slot.pack_propagate(False)
             self.app.sidebar_fallback.pack_forget()
             self.app.search_fallback.pack_forget()
+            self.app.install_native_queue_rows()
             self.root.bind("<Command-f>", self._focus_search, add="+")
             for i, page in enumerate(self.app.pages, 1):
                 self.root.bind(f"<Command-Key-{i}>", lambda _, key=page: self._page_shortcut(key), add="+")
@@ -109,6 +115,39 @@ class MacGlass:
             self.lib.mw_glass_layout(self.handle, *frames[0])
             self.lib.mw_glass_search_layout(self.handle, *frames[1])
             self.geometry = frames
+        if self.app.current_page == "queue":
+            queue_frames = tuple(
+                (slot.winfo_rootx() - left, slot.winfo_rooty() - top,
+                 slot.winfo_width(), slot.winfo_height(), *size)
+                if slot.winfo_ismapped() else (0, 0, 0, 0, *size)
+                for slot in self.app.queue_native_slots
+            )
+            if queue_frames != self.queue_geometry:
+                for group, frame in enumerate(queue_frames):
+                    self.lib.mw_glass_queue_layout(self.handle, group, *frame)
+                self.queue_geometry = queue_frames
+
+    def _sync_queue_controls(self, event=None):
+        if not self.handle:
+            return
+        app = self.app
+        if app.current_page != "queue":
+            if self.queue_geometry is not None:
+                for group in range(len(app.queue_native_slots)):
+                    self.lib.mw_glass_queue_layout(self.handle, group, 0, 0, 0, 0, 0, 0)
+                self.queue_geometry = None
+            return
+        if self.queue_geometry is None:
+            self._schedule_layout()
+        # Mask order is shared with native_glass.m. The Tk buttons still own
+        # enablement, so a disabled task can never be run from the native bar.
+        keys = ("queueStart", "queueRetry", "queueMatch", "queueReveal", "queueReports", "queueLog", "queueCode")
+        enabled = sum(1 << index for index, key in enumerate(keys)
+                      if not app.queue_action_buttons[key].instate(["disabled"]))
+        state = (enabled, app.queue_tabs.index("current"), bool(app.service_log.frame.winfo_manager()))
+        if state != self.queue_state:
+            self.lib.mw_glass_queue_state(self.handle, *state)
+            self.queue_state = state
 
     def _schedule_search(self, *_):
         if self.handle:
@@ -144,6 +183,7 @@ class MacGlass:
             self.lib.mw_glass_sidebar_state(self.handle, page.encode(), service.encode(), status.encode(),
                                             title.encode(), symbol.encode(), enabled, update.encode())
         self._sync_search()
+        self._sync_queue_controls()
         appearance = bool(self.lib.mw_glass_dark(self.handle)), bool(self.lib.mw_glass_contrast(self.handle))
         if appearance != self.appearance:
             from mac_theme import apply_appearance
@@ -187,6 +227,15 @@ class MacGlass:
         app = self.app
         if action in app.pages:
             app.show_page(action)
+        elif action in app.queue_action_buttons and app.current_page == "queue":
+            button = app.queue_action_buttons[action]
+            if not button.instate(["disabled"]):
+                button.invoke()
+                if self.handle:
+                    self._sync_queue_controls()
+        elif action in ("queueDownloads", "queueResults") and app.current_page == "queue":
+            app.queue_tabs.select(0 if action == "queueDownloads" else 1)
+            self._sync_queue_controls()
         elif action == "search" and not app.search_button.instate(["disabled"]):
             self._read_search()
             app.search_catalog()

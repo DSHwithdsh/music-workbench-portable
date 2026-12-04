@@ -5,6 +5,7 @@ import tkinter as tk
 from pathlib import Path
 from tkinter import font, messagebox, ttk
 from mac_files import remove_entry
+from mac_page_symbols import SymbolButton
 
 from music_app import bind_context_menu, focused_selection
 from music_library import AudioPreviewPlayer, filter_tracks, group_by_album, scan_music_library
@@ -54,7 +55,7 @@ class LibraryBrowser(ttk.Frame):
         mini.pack(side="bottom", fill="x", pady=px(8, 0))
         self.stop_button = ttk.Button(mini, text="停止", command=self.stop, state="disabled")
         self.stop_button.pack(side="right")
-        self.play_button = ttk.Button(mini, text="播放", command=self.toggle, state="disabled")
+        self.play_button = SymbolButton(mini, text="播放", command=self.toggle, state="disabled")
         self.play_button.pack(side="right", padx=px(7))
         self.now_text = tk.StringVar(self, value="双击曲目以播放")
         tk.Label(mini, textvariable=self.now_text, anchor="w", bg="#f7f7fa", fg="#1d1d1f",
@@ -247,7 +248,12 @@ class LibraryBrowser(ttk.Frame):
             if pic:
                 c.create_image(x+edge/2, y+edge/2, image=pic, tags=tag)
             else:
-                c.create_text(x+edge/2, y+edge/2, text="♫", fill=colors["secondary"], font=("Apple Symbols", 30), tags=tag)
+                symbols = getattr(self._root(), "_mw_symbols", None)
+                note = symbols.image("music.note", px(36), colors["secondary"]) if symbols else None
+                if note:
+                    c.create_image(x+edge/2, y+edge/2, image=note, tags=tag)
+                else:
+                    c.create_text(x+edge/2, y+edge/2, text="♫", fill=colors["secondary"], font=("Apple Symbols", 30), tags=tag)
             # Keep long names on one line and within their own column.
             for n, (value, color) in enumerate(((title, colors["text"]), (artist or "未知艺人", colors["secondary"]),
                                                 (f'{len(tracks)} 首 · {tracks[0]["quality"]}', colors["accent"]))):

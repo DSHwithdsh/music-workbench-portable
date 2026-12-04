@@ -101,6 +101,11 @@ static BOOL MWDark(NSWindow *window) {
 @property (strong) NSPopUpButton *kind;
 @property (strong) NSPopUpButton *country;
 @property (strong) NSButton *submit;
+@property (strong) NSArray<MWFlipped *> *queueGroups;
+@property (strong) NSMutableArray<NSValue *> *queueSlots;
+@property (strong) NSMutableDictionary<NSString *, NSButton *> *queueButtons;
+@property (strong) NSSegmentedControl *queueSegments;
+@property BOOL queueLogExpanded;
 @property (copy) NSString *selected;
 @property (copy) NSArray<NSString *> *countryChoices;
 @property (strong) NSData *jsonBuffer;
@@ -113,6 +118,8 @@ static BOOL MWDark(NSWindow *window) {
 - (void)emit:(NSString *)key;
 - (void)layoutSidebar;
 - (void)layoutSearch;
+- (void)installQueueControls;
+- (void)layoutQueueGroup:(NSInteger)group;
 @end
 
 @implementation MWSearchField
@@ -140,6 +147,24 @@ static NSColor *MWColor(unsigned rgb) {
     return [NSColor colorWithSRGBRed:((rgb >> 16) & 255) / 255.0 green:((rgb >> 8) & 255) / 255.0
                                 blue:(rgb & 255) / 255.0 alpha:1];
 }
+
+// The order of the seven actions is the enabled-mask contract with the Tk bridge.
+static NSArray<NSArray<NSString *> *> *MWQueueItems(void) {
+    static NSArray *items;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        items = @[@[@"queueStart", @"开始下载并处理", @"开始下载", @"arrow.down.circle.fill"],
+                  @[@"queueRetry", @"仅重试失败项", @"重试失败项", @"arrow.clockwise"],
+                  @[@"queueMatch", @"本次成品自动匹配", @"匹配成品", @"tag"],
+                  @[@"queueReveal", @"打开所在文件夹", @"所在文件夹", @"folder"],
+                  @[@"queueReports", @"查看日志和报告", @"日志和报告", @"doc.text"],
+                  @[@"queueLog", @"展开服务日志", @"服务日志", @"chevron.right"],
+                  @[@"queueCode", @"发送验证码", @"发送验证码", @"key"]];
+    });
+    return items;
+}
+
+static NSArray<NSString *> *MWSectionSymbols(void) { return @[@"list.bullet", @"music.note.list"]; }
 
 @implementation MWServiceBadge
 - (instancetype)initWithFrame:(NSRect)rect {
@@ -313,6 +338,7 @@ static NSView *MWGlass(NSView *content, CGFloat radius) {
 
     [window.contentView addSubview:_sidebarGlass positioned:NSWindowAbove relativeTo:nil];
     [window.contentView addSubview:_searchGlass positioned:NSWindowAbove relativeTo:nil];
+    [self installQueueControls];
     [NSWorkspace.sharedWorkspace.notificationCenter addObserver:self selector:@selector(displayOptionsChanged:)
         name:NSWorkspaceAccessibilityDisplayOptionsDidChangeNotification object:nil];
     // Tk draws its own entries inside one NSView. Give first responder back
@@ -357,6 +383,99 @@ static NSView *MWGlass(NSView *content, CGFloat radius) {
     if (self.query.stringValue.length && self.submit.enabled) [self emit:@"search"];
 }
 - (void)submitSearch:(id)sender { [self emit:@"search"]; }
+- (void)queueButtonPressed:(NSButton *)button {
+    if (!button.enabled || button.isHiddenOrHasHiddenAncestor) return;
+    [self emit:button.identifier];
+}
+- (void)queueSectionChanged:(NSSegmentedControl *)sender {
+    if (sender.enabled && !sender.isHiddenOrHasHiddenAncestor && sender.selectedSegment >= 0)
+        [self emit:sender.selectedSegment == 0 ? @"queueDownloads" : @"queueResults"];
+}
+- (void)installQueueControls {
+    self.queueGroups = @[[MWFlipped new], [MWFlipped new], [MWFlipped new]];
+    self.queueSlots = [NSMutableArray array];
+    self.queueButtons = [NSMutableDictionary dictionary];
+    for (MWFlipped *view in self.queueGroups) {
+        view.hidden = YES;
+        [self.queueSlots addObject:[NSValue valueWithRect:NSZeroRect]];
+        [self.window.contentView addSubview:view positioned:NSWindowAbove relativeTo:nil];
+    }
+    NSSegmentedControl *segments = [[NSSegmentedControl alloc] initWithFrame:NSZeroRect];
+    self.queueSegments = segments;
+    segments.segmentCount = 2;
+    segments.trackingMode = NSSegmentSwitchTrackingSelectOne;
+    segments.segmentStyle = NSSegmentStyleRounded;
+    segments.target = self;
+    segments.action = @selector(queueSectionChanged:);
+    segments.selectedSegment = 0;
+    [segments setAccessibilityLabel:@"任务视图"];
+    NSArray *labels = @[@"下载队列", @"转码与成品"];
+    for (NSInteger i = 0; i < segments.segmentCount; ++i) {
+        [segments setLabel:labels[i] forSegment:i];
+        [segments setImage:MWSymbol(MWSectionSymbols()[i], 13, NSFontWeightMedium) forSegment:i];
+        [segments setToolTip:labels[i] forSegment:i];
+    }
+    [self.queueGroups[1] addSubview:segments];
+    NSView *previous = nil;
+    for (NSArray<NSString *> *item in MWQueueItems()) {
+        NSButton *button = [NSButton buttonWithTitle:item[1] target:self action:@selector(queueButtonPressed:)];
+        button.identifier = item[0];
+        button.bezelStyle = NSBezelStyleRounded;
+        button.font = [NSFont systemFontOfSize:13 weight:NSFontWeightRegular];
+        button.image = MWSymbol(item[3], 13, NSFontWeightMedium);
+        button.imagePosition = NSImageLeft;
+        button.imageScaling = NSImageScaleProportionallyDown;
+        button.toolTip = item[1];
+        [button setAccessibilityLabel:item[1]];
+        if ([item[0] isEqualToString:@"queueStart"]) button.bezelColor = NSColor.systemPinkColor;
+        if ([item[0] isEqualToString:@"queueLog"]) {
+            previous.nextKeyView = segments;
+            previous = segments;
+        }
+        previous.nextKeyView = button;
+        previous = button;
+        self.queueButtons[item[0]] = button;
+        [self.queueGroups[self.queueButtons.count <= 5 ? 0 : 2] addSubview:button];
+    }
+}
+- (void)layoutQueueGroup:(NSInteger)group {
+    MWFlipped *host = self.queueGroups[group];
+    CGFloat width = NSWidth(host.bounds), height = NSHeight(host.bounds);
+    if (width <= 0 || height <= 0) return;
+    if (group == 1) {
+        NSSegmentedControl *segments = self.queueSegments;
+        CGFloat w = MIN(width, 246), h = MIN(height, MAX(26, segments.fittingSize.height));
+        for (NSInteger i = 0; i < segments.segmentCount; ++i) [segments setWidth:MAX(1, floor((w - 8) / 2)) forSegment:i];
+        segments.frame = NSMakeRect(0, floor((height - h) / 2), w, h);
+        return;
+    }
+    NSInteger start = group == 0 ? 0 : 5, end = group == 0 ? 5 : 7;
+    CGFloat gap = 6, needed = 0, widths[7] = {0};
+    NSArray *items = MWQueueItems();
+    // Preserve full VoiceOver labels and help when narrow windows need shorter captions.
+    for (NSInteger mode = 0; mode < 3; ++mode) {
+        needed = gap * (end - start - 1);
+        for (NSInteger i = start; i < end; ++i) {
+            NSArray *item = items[i];
+            NSButton *button = self.queueButtons[item[0]];
+            button.title = i == 5 && self.queueLogExpanded ? @"收起服务日志" : item[mode == 0 ? 1 : 2];
+            button.imagePosition = mode == 2 && i > start ? NSImageOnly : NSImageLeft;
+            widths[i] = ceil(button.cell.cellSize.width) + 2;
+            needed += widths[i];
+        }
+        if (needed <= width) break;
+    }
+    CGFloat available = MAX(1, width - gap * (end - start - 1));
+    CGFloat scale = MIN(1, available / MAX(1, needed - gap * (end - start - 1)));
+    CGFloat x = 0;
+    for (NSInteger i = start; i < end; ++i) {
+        NSButton *button = self.queueButtons[items[i][0]];
+        CGFloat w = floor(widths[i] * scale), h = MIN(height, MAX(26, button.cell.cellSize.height));
+        if (i == 4) x = MAX(x, width - w);
+        button.frame = NSMakeRect(x, floor((height - h) / 2), w, h);
+        x += w + gap;
+    }
+}
 - (void)layoutSidebar {
     CGFloat width = NSWidth(self.sidebar.bounds), height = NSHeight(self.sidebar.bounds);
     if (width < 1 || height < 1) return;
@@ -479,12 +598,44 @@ void mw_glass_search_layout(void *handle, double x, double y, double w, double h
     MWLayout(handle, YES, x, y, w, h, rootW, rootH);
 }
 
+void mw_glass_queue_layout(void *handle, int group, double x, double y, double w, double h,
+                           double rootW, double rootH) {
+    MWChrome *c = (__bridge MWChrome *)handle;
+    if (!c || !NSThread.isMainThread || !c.window.contentView || group < 0 || group >= 3) return;
+    NSView *view = c.queueGroups[group];
+    NSRect slot = (rootW > 0 && rootH > 0 && w > 0 && h > 0) ? NSMakeRect(x, y, w, h) : NSZeroRect;
+    c.queueSlots[group] = [NSValue valueWithRect:slot];
+    NSRect frame = NSIsEmptyRect(slot) ? NSZeroRect : MWParentFrame(c.window.contentView, slot, rootW, rootH);
+    BOOL changed = !NSEqualRects(view.frame, frame);
+    view.frame = frame;
+    view.hidden = NSIsEmptyRect(slot) || ![c.selected isEqualToString:@"queue"];
+    if (changed) [c layoutQueueGroup:group];
+}
+
+void mw_glass_queue_state(void *handle, int enabledMask, int selectedTab, int logExpanded) {
+    MWChrome *c = (__bridge MWChrome *)handle;
+    if (!c || !NSThread.isMainThread) return;
+    NSInteger bit = 0;
+    for (NSArray *item in MWQueueItems()) c.queueButtons[item[0]].enabled = (enabledMask & (1 << bit++)) != 0;
+    if (selectedTab == 0 || selectedTab == 1) c.queueSegments.selectedSegment = selectedTab;
+    if (c.queueLogExpanded != (logExpanded != 0)) {
+        c.queueLogExpanded = logExpanded != 0;
+        NSButton *log = c.queueButtons[@"queueLog"];
+        NSString *label = c.queueLogExpanded ? @"收起服务日志" : @"展开服务日志";
+        log.image = MWSymbol(c.queueLogExpanded ? @"chevron.down" : @"chevron.right", 13, NSFontWeightMedium);
+        log.toolTip = label;
+        [log setAccessibilityLabel:label];
+        [c layoutQueueGroup:2];
+    }
+}
+
 void mw_glass_sidebar_state(void *handle, const char *selected, const char *service, const char *serviceState,
                             const char *serviceTitle, const char *serviceSymbol, int serviceEnabled,
                             const char *updateTitle) {
     MWChrome *c = (__bridge MWChrome *)handle;
     if (!c || !NSThread.isMainThread) return;
     c.selected = MWText(selected);
+    for (NSView *view in c.queueGroups) view.hidden = ![c.selected isEqualToString:@"queue"] || NSIsEmptyRect(view.frame);
     for (MWNavButton *button in c.buttons.allValues) {
         BOOL chosen = [button.key isEqualToString:c.selected];
         if (button.chosen != chosen) {
@@ -570,7 +721,13 @@ int mw_glass_press(void *handle, const char *key) {
         [c emit:@"searchEditing"];
         return [c.window makeFirstResponder:c.query];
     }
-    NSButton *button = [action isEqualToString:@"search"] ? c.submit : c.buttons[action];
+    if ([action isEqualToString:@"queueDownloads"] || [action isEqualToString:@"queueResults"]) {
+        NSSegmentedControl *segments = c.queueSegments;
+        if (segments.isHiddenOrHasHiddenAncestor || !segments.enabled) return 0;
+        segments.selectedSegment = [action isEqualToString:@"queueDownloads"] ? 0 : 1;
+        return [segments sendAction:segments.action to:segments.target] ? 1 : 0;
+    }
+    NSButton *button = [action isEqualToString:@"search"] ? c.submit : (c.queueButtons[action] ?: c.buttons[action]);
     if (!button || button.isHiddenOrHasHiddenAncestor || !button.enabled) return 0;
     [button performClick:nil];
     return 1;
@@ -630,6 +787,36 @@ static NSDictionary *MWControlInfo(NSControl *control, NSString *title) {
              @"hit_test":@(reachable), @"frame":MWRect(control.frame)};
 }
 
+static NSDictionary *MWQueueInfo(MWChrome *c) {
+    NSMutableDictionary *groups = [NSMutableDictionary dictionary];
+    NSArray *groupNames = @[@"toolbar", @"sections", @"logs"];
+    for (NSInteger i = 0; i < (NSInteger)groupNames.count; ++i) {
+        groups[groupNames[i]] = @{@"frame":MWRect(c.queueSlots[i].rectValue),
+                                  @"visible":@(!c.queueGroups[i].isHiddenOrHasHiddenAncestor)};
+    }
+    NSMutableDictionary *buttons = [NSMutableDictionary dictionary];
+    for (NSArray *item in MWQueueItems()) {
+        NSButton *button = c.queueButtons[item[0]];
+        NSMutableDictionary *info = [MWControlInfo(button, button.title) mutableCopy];
+        info[@"class"] = NSStringFromClass(button.class);
+        info[@"symbol"] = button.image ? ([item[0] isEqualToString:@"queueLog"] && c.queueLogExpanded ? @"chevron.down" : item[3]) : @"";
+        info[@"tooltip"] = button.toolTip ?: @"";
+        buttons[item[0]] = info;
+    }
+    NSSegmentedControl *tabs = c.queueSegments;
+    NSMutableDictionary *segments = [MWControlInfo(tabs, tabs.accessibilityLabel) mutableCopy];
+    segments[@"class"] = NSStringFromClass(tabs.class);
+    segments[@"selected"] = @(tabs.selectedSegment);
+    NSMutableArray *labels = [NSMutableArray array], *symbols = [NSMutableArray array];
+    for (NSInteger i = 0; i < tabs.segmentCount; ++i) {
+        [labels addObject:[tabs labelForSegment:i] ?: @""];
+        [symbols addObject:[tabs imageForSegment:i] ? MWSectionSymbols()[i] : @""];
+    }
+    segments[@"labels"] = labels;
+    segments[@"symbols"] = symbols;
+    return @{@"groups":groups, @"buttons":buttons, @"segments":segments, @"log_expanded":@(c.queueLogExpanded)};
+}
+
 const char *mw_glass_snapshot(void *handle) {
     MWChrome *c = (__bridge MWChrome *)handle;
     if (!c.window || !NSThread.isMainThread) return "{}";
@@ -662,7 +849,7 @@ const char *mw_glass_snapshot(void *handle) {
             @"frame":MWRect(c.sidebarSlot), @"service":c.serviceBadge.label.stringValue,
             @"service_badge":MWBadgeInfo(c.serviceBadge),
             @"update_visible":@(!c.buttons[@"update"].isHiddenOrHasHiddenAncestor),
-            @"buttons":buttons, @"search":search
+            @"buttons":buttons, @"search":search, @"queue":MWQueueInfo(c)
         };
         NSMutableData *json = [[NSJSONSerialization dataWithJSONObject:snapshot options:0 error:NULL] mutableCopy];
         if (!json) return "{}";
@@ -695,6 +882,9 @@ void mw_glass_detach(void *handle) {
     if (c.contentClickMonitor) [NSEvent removeMonitor:c.contentClickMonitor];
     if (c.query.currentEditor) [c.window makeFirstResponder:c.window.contentView];
     c.query.delegate = nil;
+    c.queueSegments.target = nil;
+    for (NSButton *button in c.queueButtons.allValues) button.target = nil;
+    for (NSView *group in c.queueGroups) [group removeFromSuperview];
     [c.searchGlass removeFromSuperview];
     [c.sidebarGlass removeFromSuperview];
 }
