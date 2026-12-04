@@ -221,6 +221,7 @@ class LibraryBrowser(ttk.Frame):
         if self.view.get() != "专辑网格":
             return
         c, px = self.canvas, self.app.px
+        colors = self.app.ui_colors
         width = max(1, c.winfo_width())
         columns = max(1, width // px(165))
         stride, height, edge = width / columns, px(198), px(124)
@@ -233,7 +234,7 @@ class LibraryBrowser(ttk.Frame):
             x, y = int((i % columns) * stride), (i // columns) * height
             tag = f"album-{i}"
             c.create_rectangle(x, y, x + stride - px(5), y + height - px(3), outline="",
-                               fill="#ffeef1" if (artist, title) == self.selected_album else "white", tags=tag)
+                               fill=colors["selection"] if (artist, title) == self.selected_album else colors["surface"], tags=tag)
             key = tracks[0]["path"]
             if key not in self.cover_cache:
                 self.cover_cache[key] = None
@@ -241,15 +242,15 @@ class LibraryBrowser(ttk.Frame):
                 if self.cover_thread is None or not self.cover_thread.is_alive():
                     self.cover_thread = threading.Thread(target=self.load_covers, daemon=True)
                     self.cover_thread.start()
-            c.create_rectangle(x, y, x + edge, y + edge, fill="#fdecef", outline="", tags=tag)
+            c.create_rectangle(x, y, x + edge, y + edge, fill=colors["art"], outline="", tags=tag)
             pic = self.cover_cache[key]
             if pic:
                 c.create_image(x+edge/2, y+edge/2, image=pic, tags=tag)
             else:
-                c.create_text(x+edge/2, y+edge/2, text="♫", fill="#fa243c", font=("Segoe UI Symbol", 30), tags=tag)
+                c.create_text(x+edge/2, y+edge/2, text="♫", fill=colors["secondary"], font=("Apple Symbols", 30), tags=tag)
             # Keep long names on one line and within their own column.
-            for n, (value, color) in enumerate(((title, "#1d1d1f"), (artist or "未知艺人", "#6e6e73"),
-                                                (f'{len(tracks)} 首 · {tracks[0]["quality"]}', "#ac1832"))):
+            for n, (value, color) in enumerate(((title, colors["text"]), (artist or "未知艺人", colors["secondary"]),
+                                                (f'{len(tracks)} 首 · {tracks[0]["quality"]}', colors["accent"]))):
                 font = self.label_font
                 while len(value) > 1 and font.measure(value) > stride - px(10):
                     value = value[:-2] + "…"

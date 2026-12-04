@@ -1,0 +1,559 @@
+// AppKit companion for the Tk main window. Every entry point runs on Tk's UI thread.
+#import <AppKit/AppKit.h>
+#import <math.h>
+
+typedef void (*MWAction)(const char *);
+
+static NSString *MWText(const char *s) {
+    return s ? ([NSString stringWithUTF8String:s] ?: @"") : @"";
+}
+
+static NSArray *MWRect(NSRect r) {
+    return @[@(r.origin.x), @(r.origin.y), @(r.size.width), @(r.size.height)];
+}
+
+static BOOL MWDark(NSWindow *window) {
+    NSAppearanceName name = [window.effectiveAppearance bestMatchFromAppearancesWithNames:
+        @[NSAppearanceNameAqua, NSAppearanceNameDarkAqua]];
+    return [name isEqualToString:NSAppearanceNameDarkAqua];
+}
+
+@interface MWFlipped : NSView
+@end
+@implementation MWFlipped
+- (BOOL)isFlipped { return YES; }
+@end
+
+@interface MWNavCell : NSButtonCell
+@end
+@implementation MWNavCell
+- (void)drawInteriorWithFrame:(NSRect)r inView:(NSView *)view {
+    [super drawInteriorWithFrame:NSInsetRect(r, 9, 0) inView:view];
+}
+@end
+
+@interface MWNavButton : NSButton
+@property (copy) NSString *key;
+@property (copy) NSString *symbol;
+@property BOOL chosen;
+@property BOOL hovered;
+@property (strong) NSTrackingArea *rowTracking;
+@end
+@implementation MWNavButton
++ (Class)cellClass { return MWNavCell.class; }
+- (BOOL)isAccessibilitySelected { return self.chosen; }
+- (void)updateTrackingAreas {
+    [super updateTrackingAreas];
+    if (self.rowTracking) [self removeTrackingArea:self.rowTracking];
+    self.rowTracking = [[NSTrackingArea alloc] initWithRect:NSZeroRect options:
+        NSTrackingInVisibleRect | NSTrackingMouseEnteredAndExited | NSTrackingActiveInKeyWindow
+        owner:self userInfo:nil];
+    [self addTrackingArea:self.rowTracking];
+}
+- (void)mouseEntered:(NSEvent *)event { self.hovered = YES; self.needsDisplay = YES; }
+- (void)mouseExited:(NSEvent *)event { self.hovered = NO; self.needsDisplay = YES; }
+- (void)drawRect:(NSRect)dirty {
+    BOOL contrast = NSWorkspace.sharedWorkspace.accessibilityDisplayShouldIncreaseContrast;
+    if (self.chosen || (self.hovered && self.enabled) || self.highlighted) {
+        NSBezierPath *pill = [NSBezierPath bezierPathWithRoundedRect:NSInsetRect(self.bounds, 1, 1)
+                                                              xRadius:9 yRadius:9];
+        NSColor *color = self.chosen ? NSColor.systemPinkColor : NSColor.labelColor;
+        [[color colorWithAlphaComponent:self.chosen ? 0.16 : 0.08] setFill];
+        [pill fill];
+        if (contrast && self.chosen) {
+            [NSColor.labelColor setStroke];
+            [pill stroke];
+        }
+    }
+    [super drawRect:dirty];
+}
+@end
+
+@class MWChrome;
+@interface MWSearchField : NSSearchField
+@property (weak) MWChrome *owner;
+@end
+
+@interface MWChrome : NSObject <NSSearchFieldDelegate>
+@property (weak) NSWindow *window;
+@property MWAction action;
+@property (strong) NSView *sidebarGlass;
+@property (strong) NSView *searchGlass;
+@property (strong) MWFlipped *sidebar;
+@property (strong) MWFlipped *bar;
+@property (strong) NSMutableDictionary<NSString *, MWNavButton *> *buttons;
+@property (strong) NSTextField *brand;
+@property (strong) NSImageView *brandMark;
+@property (strong) NSArray<NSTextField *> *headings;
+@property (strong) NSTextField *serviceText;
+@property (strong) NSBox *separator;
+@property (strong) MWSearchField *query;
+@property (strong) NSPopUpButton *kind;
+@property (strong) NSPopUpButton *country;
+@property (strong) NSButton *submit;
+@property (copy) NSString *selected;
+@property (copy) NSArray<NSString *> *countryChoices;
+@property (copy) NSString *jsonBuffer;
+@property (copy) NSString *valueBuffer;
+@property (strong) id contentClickMonitor;
+@property NSRect sidebarSlot;
+@property NSRect searchSlot;
+- (instancetype)initWithWindow:(NSWindow *)window action:(MWAction)action;
+- (NSPopUpButton *)makePopup:(NSString *)label;
+- (void)emit:(NSString *)key;
+- (void)layoutSidebar;
+- (void)layoutSearch;
+@end
+
+@implementation MWSearchField
+- (void)mouseDown:(NSEvent *)event {
+    if (!self.currentEditor) [self.owner emit:@"searchEditing"];
+    [super mouseDown:event];
+}
+@end
+
+static NSTextField *MWLabel(NSString *title, CGFloat size, NSFontWeight weight, NSColor *color) {
+    NSTextField *field = [NSTextField labelWithString:title];
+    field.font = [NSFont systemFontOfSize:size weight:weight];
+    field.textColor = color;
+    field.lineBreakMode = NSLineBreakByTruncatingTail;
+    return field;
+}
+
+static NSImage *MWSymbol(NSString *symbol, CGFloat size, NSFontWeight weight) {
+    NSImage *image = [NSImage imageWithSystemSymbolName:symbol accessibilityDescription:nil];
+    return [image imageWithSymbolConfiguration:
+        [NSImageSymbolConfiguration configurationWithPointSize:size weight:weight]];
+}
+
+static NSView *MWGlass(NSView *content, CGFloat radius) {
+    if (@available(macOS 26.0, *)) {
+        NSGlassEffectView *glass = [[NSGlassEffectView alloc] initWithFrame:NSZeroRect];
+        glass.cornerRadius = radius;
+        content.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
+        glass.contentView = content;
+        glass.hidden = YES;  // Tk reports its reserved rectangle after mapping the window.
+        return glass;
+    }
+    return nil;
+}
+
+@implementation MWChrome
+- (instancetype)initWithWindow:(NSWindow *)window action:(MWAction)action {
+    self = [super init];
+    if (!self) return nil;
+    _window = window;
+    _action = action;
+    _sidebar = [MWFlipped new];
+    _bar = [MWFlipped new];
+    _sidebarGlass = MWGlass(_sidebar, 20);
+    _searchGlass = MWGlass(_bar, 19);
+    if (!_sidebarGlass || !_searchGlass) return nil;
+
+    _buttons = [NSMutableDictionary dictionary];
+    _brandMark = [NSImageView imageViewWithImage:MWSymbol(@"music.note", 22, NSFontWeightSemibold)];
+    _brandMark.contentTintColor = NSColor.systemPinkColor;
+    [_brandMark setAccessibilityElement:NO];
+    _brand = MWLabel(@"Music", 23, NSFontWeightBold, NSColor.labelColor);
+    [_sidebar addSubview:_brandMark];
+    [_sidebar addSubview:_brand];
+    NSMutableArray *headings = [NSMutableArray array];
+    for (NSString *name in @[@"探索", @"资料库", @"工作台", @"解密服务"]) {
+        NSTextField *heading = MWLabel(name, 11, NSFontWeightSemibold, NSColor.secondaryLabelColor);
+        [_sidebar addSubview:heading];
+        [headings addObject:heading];
+    }
+    _headings = headings;
+    NSArray *items = @[
+        @[@"discover", @"搜索发现", @"magnifyingglass"],
+        @[@"library", @"我的音乐库", @"music.note.list"],
+        @[@"tags", @"标签与歌词", @"tag"],
+        @[@"queue", @"下载与任务", @"arrow.down.circle"],
+        @[@"convert", @"本地转码", @"waveform"],
+        @[@"settings", @"设置", @"gearshape"],
+        @[@"prepare", @"一键准备下载环境", @"shippingbox"],
+        @[@"refresh", @"刷新服务状态", @"arrow.clockwise"],
+        @[@"update", @"发现新版本", @"arrow.up.right.circle"]
+    ];
+    for (NSArray<NSString *> *item in items) {
+        MWNavButton *b = [[MWNavButton alloc] initWithFrame:NSZeroRect];
+        b.key = item[0];
+        b.title = item[1];
+        b.symbol = item[2];
+        b.image = MWSymbol(b.symbol, 15, NSFontWeightMedium);
+        b.imagePosition = NSImageLeft;
+        b.imageScaling = NSImageScaleProportionallyDown;
+        b.bordered = NO;
+        b.alignment = NSTextAlignmentLeft;
+        b.font = [NSFont systemFontOfSize:13 weight:NSFontWeightMedium];
+        b.lineBreakMode = NSLineBreakByTruncatingTail;
+        b.target = self;
+        b.action = @selector(activate:);
+        b.toolTip = b.title;
+        [b setAccessibilityLabel:b.title];
+        b.hidden = [b.key isEqualToString:@"update"];
+        _buttons[b.key] = b;
+        [_sidebar addSubview:b];
+    }
+    _separator = [NSBox new];
+    _separator.boxType = NSBoxSeparator;
+    [_sidebar addSubview:_separator];
+    _serviceText = MWLabel(@"", 11, NSFontWeightRegular, NSColor.secondaryLabelColor);
+    _serviceText.maximumNumberOfLines = 2;
+    [(NSTextFieldCell *)_serviceText.cell setWraps:YES];
+    [_sidebar addSubview:_serviceText];
+
+    _query = [[MWSearchField alloc] initWithFrame:NSZeroRect];
+    _query.owner = self;
+    _query.placeholderString = @"搜索歌曲、艺人、专辑或链接";
+    [_query setAccessibilityLabel:@"搜索歌曲、艺人、专辑或链接"];
+    _query.sendsWholeSearchString = YES;
+    _query.sendsSearchStringImmediately = NO;
+    _query.delegate = self;
+    _query.target = self;
+    _query.action = @selector(searchEntered:);
+    [_bar addSubview:_query];
+    _kind = [self makePopup:@"搜索类型"];
+    [_kind addItemsWithTitles:@[@"综合", @"歌曲", @"专辑"]];
+    _country = [self makePopup:@"商店地区"];
+    _submit = [NSButton buttonWithTitle:@"搜索 / 解析" target:self action:@selector(submitSearch:)];
+    _submit.bezelStyle = NSBezelStyleRounded;
+    [_submit setAccessibilityLabel:_submit.title];
+    [_bar addSubview:_submit];
+    _query.nextKeyView = _kind;
+    _kind.nextKeyView = _country;
+    _country.nextKeyView = _submit;
+
+    [window.contentView addSubview:_sidebarGlass positioned:NSWindowAbove relativeTo:nil];
+    [window.contentView addSubview:_searchGlass positioned:NSWindowAbove relativeTo:nil];
+    // Tk draws its own entries inside one NSView. Give first responder back
+    // to that view when a click leaves the native field editor for Tk content.
+    __weak MWChrome *weakController = self;
+    _contentClickMonitor = [NSEvent addLocalMonitorForEventsMatchingMask:NSEventMaskLeftMouseDown
+        handler:^NSEvent *(NSEvent *event) {
+            MWChrome *c = weakController;
+            NSWindow *w = c.window;
+            if (w && event.window == w && !w.attachedSheet && c.query.currentEditor) {
+                NSView *root = w.contentView;
+                NSPoint p = [root convertPoint:event.locationInWindow fromView:nil];
+                if (NSPointInRect(p, root.bounds) && !NSPointInRect(p, c.searchGlass.frame) &&
+                    !NSPointInRect(p, c.sidebarGlass.frame)) [w makeFirstResponder:root];
+            }
+            return event;
+        }];
+    return self;
+}
+- (NSPopUpButton *)makePopup:(NSString *)label {
+    NSPopUpButton *popup = [[NSPopUpButton alloc] initWithFrame:NSZeroRect pullsDown:NO];
+    [popup setAccessibilityLabel:label];
+    popup.toolTip = label;
+    popup.target = self;
+    popup.action = @selector(searchChanged:);
+    [self.bar addSubview:popup];
+    return popup;
+}
+- (void)emit:(NSString *)key { if (self.action) self.action(key.UTF8String); }
+- (void)activate:(MWNavButton *)sender { [self emit:sender.key]; }
+- (void)controlTextDidChange:(NSNotification *)notice {
+    if ([(NSTextView *)self.query.currentEditor hasMarkedText]) return;
+    [self emit:@"searchChanged"];
+}
+- (void)searchChanged:(id)sender { [self emit:@"searchChanged"]; }
+- (void)searchEntered:(id)sender {
+    // The field also sends its action for the clear affordance.
+    if (self.query.stringValue.length && self.submit.enabled) [self emit:@"search"];
+}
+- (void)submitSearch:(id)sender { [self emit:@"search"]; }
+- (void)layoutSidebar {
+    CGFloat width = NSWidth(self.sidebar.bounds), height = NSHeight(self.sidebar.bounds);
+    if (width < 1 || height < 1) return;
+    CGFloat rowHeight = MIN(34, MAX(22, floor((height - 170) / 10)));
+    CGFloat left = 8, rowWidth = MAX(0, width - 2 * left);
+    CGFloat gap = height >= 530 ? 10 : 4;
+    CGFloat y = height >= 530 ? 14 : 7;
+    self.brandMark.frame = NSMakeRect(15, y + 2, 24, 27);
+    self.brand.frame = NSMakeRect(44, y, MAX(0, width - 54), 31);
+    y += 35 + gap;
+    NSArray *groups = @[@[@"discover"], @[@"library", @"tags"], @[@"queue", @"convert", @"settings"]];
+    for (NSUInteger i = 0; i < groups.count; ++i) {
+        self.headings[i].frame = NSMakeRect(17, y, rowWidth - 10, 16);
+        y += 18;
+        for (NSString *key in groups[i]) {
+            self.buttons[key].frame = NSMakeRect(left, y, rowWidth, rowHeight);
+            y += rowHeight;
+        }
+        y += gap;
+    }
+    CGFloat statusHeight = 30;
+    CGFloat footerHeight = 6 + 17 + statusHeight + (self.buttons[@"update"].hidden ? 2 : 3) * rowHeight + 6;
+    CGFloat bottom = MAX(y, height - footerHeight - 4);
+    self.separator.frame = NSMakeRect(17, bottom, MAX(0, width - 34), 1);
+    bottom += 7;
+    self.headings[3].frame = NSMakeRect(17, bottom, rowWidth - 10, 16);
+    bottom += 17;
+    self.serviceText.frame = NSMakeRect(17, bottom, MAX(0, width - 31), statusHeight);
+    bottom += statusHeight;
+    for (NSString *key in @[@"prepare", @"refresh", @"update"]) {
+        self.buttons[key].frame = NSMakeRect(left, bottom, rowWidth, rowHeight);
+        bottom += rowHeight;
+    }
+}
+- (void)layoutSearch {
+    CGFloat width = NSWidth(self.bar.bounds), height = NSHeight(self.bar.bounds);
+    if (width < 1 || height < 1) return;
+    CGFloat gap = width > 450 ? 7 : 3;
+    CGFloat x = MAX(0, width - 10);
+    for (NSControl *control in @[self.submit, self.country, self.kind]) {
+        CGFloat w = control == self.submit ? 91 : (control == self.kind ? 72 : 61);
+        CGFloat h = MIN(height, MAX(24, control.fittingSize.height));
+        x -= w;
+        control.frame = NSMakeRect(x, floor((height - h) / 2), w, h);
+        x -= gap;
+    }
+    CGFloat h = MIN(height, MAX(26, self.query.fittingSize.height));
+    self.query.frame = NSMakeRect(10, floor((height - h) / 2), MAX(1, x - 10), h);
+}
+@end
+
+// Tk logical units are relative to the top left of its root. The AppKit parent
+// can be flipped or unflipped, and its bounds are points, including on Retina.
+static NSRect MWParentFrame(NSView *parent, NSRect slot, CGFloat tkWidth, CGFloat tkHeight) {
+    NSRect b = parent.bounds;
+    CGFloat sx = NSWidth(b) / tkWidth, sy = NSHeight(b) / tkHeight;
+    return NSMakeRect(NSMinX(b) + NSMinX(slot) * sx,
+        parent.isFlipped ? NSMinY(b) + NSMinY(slot) * sy : NSMaxY(b) - NSMaxY(slot) * sy,
+        NSWidth(slot) * sx, NSHeight(slot) * sy);
+}
+
+void *mw_glass_attach(const char *title, MWAction action) {
+    if (!NSThread.isMainThread || !title || !title[0] || !action) return NULL;
+    @autoreleasepool {
+        if (@available(macOS 26.0, *)) {
+            NSString *unique = MWText(title);
+            NSWindow *window = nil;
+            for (NSWindow *candidate in NSApp.windows) {
+                if ([candidate.title isEqualToString:unique]) {
+                    if (window) return NULL;
+                    window = candidate;
+                }
+            }
+            if (!window.contentView) return NULL;
+            MWChrome *controller = [[MWChrome alloc] initWithWindow:window action:action];
+            return (__bridge_retained void *)controller;
+        }
+        return NULL;
+    }
+}
+
+static void MWLayout(void *handle, BOOL search, double x, double y, double w, double h,
+                     double rootW, double rootH) {
+    MWChrome *c = (__bridge MWChrome *)handle;
+    NSView *parent = c.window.contentView;
+    if (!parent || !NSThread.isMainThread) return;
+    NSView *glass = search ? c.searchGlass : c.sidebarGlass;
+    if (rootW <= 0 || rootH <= 0 || w <= 0 || h <= 0) {
+        glass.hidden = YES;
+        return;
+    }
+    NSRect slot = NSMakeRect(x, y, w, h);
+    NSRect frame = MWParentFrame(parent, slot, rootW, rootH);
+    frame = NSInsetRect(frame, MIN(search ? 7 : 6, NSWidth(frame) / 4),
+                               MIN(search ? 4 : 7, NSHeight(frame) / 4));
+    glass.frame = frame;
+    glass.hidden = NO;
+    [glass layoutSubtreeIfNeeded];
+    // The content host has no intrinsic size. This also covers the first layout
+    // when Tk maps the two slots before AppKit performs its normal layout pass.
+    NSView *content = search ? c.bar : c.sidebar;
+    [content setFrameSize:glass.bounds.size];
+    if (search) {
+        c.searchSlot = slot;
+        [c layoutSearch];
+    } else {
+        c.sidebarSlot = slot;
+        [c layoutSidebar];
+    }
+}
+
+void mw_glass_layout(void *handle, double x, double y, double w, double h, double rootW, double rootH) {
+    MWLayout(handle, NO, x, y, w, h, rootW, rootH);
+}
+
+void mw_glass_search_layout(void *handle, double x, double y, double w, double h, double rootW, double rootH) {
+    MWLayout(handle, YES, x, y, w, h, rootW, rootH);
+}
+
+void mw_glass_state(void *handle, const char *selected, const char *service, int prepareEnabled,
+                    const char *updateTitle) {
+    MWChrome *c = (__bridge MWChrome *)handle;
+    if (!c || !NSThread.isMainThread) return;
+    c.selected = MWText(selected);
+    for (MWNavButton *button in c.buttons.allValues) {
+        BOOL chosen = [button.key isEqualToString:c.selected];
+        if (button.chosen != chosen) {
+            button.chosen = chosen;
+            button.font = [NSFont systemFontOfSize:13 weight:chosen ? NSFontWeightSemibold : NSFontWeightMedium];
+            button.contentTintColor = chosen ? NSColor.systemPinkColor : nil;
+            button.needsDisplay = YES;
+            NSAccessibilityPostNotification(button, NSAccessibilityValueChangedNotification);
+        }
+    }
+    NSString *message = MWText(service);
+    c.serviceText.stringValue = message;
+    c.serviceText.toolTip = message;
+    c.buttons[@"prepare"].enabled = prepareEnabled != 0;
+    MWNavButton *update = c.buttons[@"update"];
+    NSString *title = MWText(updateTitle);
+    update.hidden = !title.length;
+    if (title.length) {
+        update.title = title;
+        update.toolTip = title;
+        [update setAccessibilityLabel:title];
+    }
+    [c layoutSidebar];
+}
+
+void mw_glass_search_state(void *handle, const char *query, const char *kind, const char *country,
+                           const char *countriesJSON, int enabled) {
+    MWChrome *c = (__bridge MWChrome *)handle;
+    if (!c || !NSThread.isMainThread) return;
+    NSString *text = MWText(query);
+    NSTextView *editor = (NSTextView *)c.query.currentEditor;
+    if (!editor.hasMarkedText && ![c.query.stringValue isEqualToString:text]) {
+        c.query.stringValue = text;
+    }
+    NSString *kindTitle = MWText(kind);
+    if (![c.kind.titleOfSelectedItem isEqualToString:kindTitle]) [c.kind selectItemWithTitle:kindTitle];
+    NSData *data = [MWText(countriesJSON) dataUsingEncoding:NSUTF8StringEncoding];
+    id values = [NSJSONSerialization JSONObjectWithData:data options:0 error:NULL];
+    if ([values isKindOfClass:NSArray.class] && ![c.countryChoices isEqual:values]) {
+        NSMutableArray *choices = [NSMutableArray array];
+        for (id value in values) {
+            if ([value isKindOfClass:NSString.class] && [value length]) [choices addObject:value];
+        }
+        [c.country removeAllItems];
+        [c.country addItemsWithTitles:choices];
+        c.countryChoices = choices;
+    }
+    NSString *store = MWText(country);
+    if (![c.country.titleOfSelectedItem isEqualToString:store]) [c.country selectItemWithTitle:store];
+    c.submit.enabled = enabled != 0;
+}
+
+const char *mw_glass_search_value(void *handle, const char *field) {
+    MWChrome *c = (__bridge MWChrome *)handle;
+    if (!c || !NSThread.isMainThread) return "";
+    NSString *key = MWText(field);
+    if ([key isEqualToString:@"query"]) c.valueBuffer = c.query.stringValue;
+    else if ([key isEqualToString:@"type"]) c.valueBuffer = c.kind.titleOfSelectedItem;
+    else if ([key isEqualToString:@"country"]) c.valueBuffer = c.country.titleOfSelectedItem;
+    else c.valueBuffer = @"";
+    return c.valueBuffer.UTF8String ?: "";
+}
+
+int mw_glass_press(void *handle, const char *key) {
+    MWChrome *c = (__bridge MWChrome *)handle;
+    if (!c.window || !NSThread.isMainThread || c.window.attachedSheet) return 0;
+    NSString *action = MWText(key);
+    if ([action isEqualToString:@"searchFocus"]) {
+        if (c.searchGlass.hidden) return 0;
+        [c emit:@"searchEditing"];
+        return [c.window makeFirstResponder:c.query];
+    }
+    NSButton *button = [action isEqualToString:@"search"] ? c.submit : c.buttons[action];
+    if (!button || button.isHiddenOrHasHiddenAncestor || !button.enabled) return 0;
+    [button performClick:nil];
+    return 1;
+}
+
+int mw_glass_dark(void *handle) {
+    MWChrome *c = (__bridge MWChrome *)handle;
+    return c.window && MWDark(c.window);
+}
+
+int mw_glass_contrast(void *handle) {
+    return handle && NSWorkspace.sharedWorkspace.accessibilityDisplayShouldIncreaseContrast;
+}
+
+int mw_glass_appearance(void *handle, const char *mode) {
+    MWChrome *c = (__bridge MWChrome *)handle;
+    if (!c.window || !NSThread.isMainThread) return 0;
+    NSString *value = MWText(mode);
+    if ([value isEqualToString:@"light"]) c.window.appearance = [NSAppearance appearanceNamed:NSAppearanceNameAqua];
+    else if ([value isEqualToString:@"dark"]) c.window.appearance = [NSAppearance appearanceNamed:NSAppearanceNameDarkAqua];
+    else if ([value isEqualToString:@"system"]) c.window.appearance = nil;
+    else return 0;
+    return 1;
+}
+
+static NSDictionary *MWControlInfo(NSControl *control, NSString *title) {
+    NSView *root = control.window.contentView;
+    NSPoint center = NSMakePoint(NSMidX(control.bounds), NSMidY(control.bounds));
+    NSPoint p = [control convertPoint:center toView:root.superview];
+    NSView *hit = [root hitTest:p];
+    BOOL reachable = hit && (hit == control || [hit isDescendantOf:control] || hit == control.currentEditor);
+    return @{@"title":title ?: @"", @"accessibility_label":control.accessibilityLabel ?: @"",
+             @"enabled":@(control.enabled), @"visible":@(!control.isHiddenOrHasHiddenAncestor),
+             @"hit_test":@(reachable), @"frame":MWRect(control.frame)};
+}
+
+const char *mw_glass_snapshot(void *handle) {
+    MWChrome *c = (__bridge MWChrome *)handle;
+    if (!c.window || !NSThread.isMainThread) return "{}";
+    @autoreleasepool {
+        NSMutableDictionary *buttons = [NSMutableDictionary dictionary];
+        for (NSString *key in c.buttons) {
+            MWNavButton *b = c.buttons[key];
+            NSMutableDictionary *info = [MWControlInfo(b, b.title) mutableCopy];
+            info[@"symbol"] = b.symbol;
+            info[@"selected"] = @(b.isAccessibilitySelected);
+            buttons[key] = info;
+        }
+        NSDictionary *search = @{
+            @"material":NSStringFromClass(c.searchGlass.class), @"frame":MWRect(c.searchSlot),
+            @"query":c.query.stringValue, @"type":c.kind.titleOfSelectedItem ?: @"",
+            @"country":c.country.titleOfSelectedItem ?: @"", @"enabled":@(c.submit.enabled),
+            @"controls":@{@"query":MWControlInfo(c.query, c.query.placeholderString),
+                          @"type":MWControlInfo(c.kind, c.kind.titleOfSelectedItem),
+                          @"country":MWControlInfo(c.country, c.country.titleOfSelectedItem),
+                          @"search":MWControlInfo(c.submit, c.submit.title)}
+        };
+        NSDictionary *snapshot = @{
+            @"window_number":@(c.window.windowNumber), @"material":NSStringFromClass(c.sidebarGlass.class),
+            @"dark":@(MWDark(c.window)), @"reduced_transparency":@(NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceTransparency),
+            @"increased_contrast":@(mw_glass_contrast(handle) != 0), @"selected":c.selected ?: @"",
+            @"frame":MWRect(c.sidebarSlot), @"service":c.serviceText.stringValue,
+            @"update_visible":@(!c.buttons[@"update"].isHiddenOrHasHiddenAncestor),
+            @"buttons":buttons, @"search":search
+        };
+        NSData *json = [NSJSONSerialization dataWithJSONObject:snapshot options:0 error:NULL];
+        c.jsonBuffer = [[NSString alloc] initWithData:json encoding:NSUTF8StringEncoding];
+        return c.jsonBuffer.UTF8String ?: "{}";
+    }
+}
+
+int mw_glass_capture(void *handle, const char *path) {
+    MWChrome *c = (__bridge MWChrome *)handle;
+    NSView *view = c.window.contentView;
+    if (!view || !NSThread.isMainThread || !path || !path[0]) return 0;
+    @autoreleasepool {
+        [c.window displayIfNeeded];
+        [view layoutSubtreeIfNeeded];
+        NSBitmapImageRep *rep = [view bitmapImageRepForCachingDisplayInRect:view.bounds];
+        if (!rep) return 0;
+        [view cacheDisplayInRect:view.bounds toBitmapImageRep:rep];
+        NSData *png = [rep representationUsingType:NSBitmapImageFileTypePNG properties:@{}];
+        return [png writeToFile:MWText(path) options:NSDataWritingAtomic error:NULL];
+    }
+}
+
+void mw_glass_detach(void *handle) {
+    if (!handle || !NSThread.isMainThread) return;
+    MWChrome *c = CFBridgingRelease(handle);
+    c.action = NULL;
+    if (c.contentClickMonitor) [NSEvent removeMonitor:c.contentClickMonitor];
+    if (c.query.currentEditor) [c.window makeFirstResponder:c.window.contentView];
+    c.query.delegate = nil;
+    [c.searchGlass removeFromSuperview];
+    [c.sidebarGlass removeFromSuperview];
+}

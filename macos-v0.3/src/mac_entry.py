@@ -120,22 +120,8 @@ def main():
         if not result.wasSuccessful():
             raise RuntimeError(stream.getvalue())
     elif options.gui_smoke:
-        import tkinter as tk
-        from apple_music_ui import AppleMusicApp
-        root = tk.Tk()
-        errors = []
-        root.report_callback_exception = lambda kind, value, tb: errors.append(str(value))
-        app = AppleMusicApp(root, interactive=False)
-        for page in app.pages:
-            app.show_page(page)
-            root.update()
-        app.smoke_download_environment()
-        root.update()
-        if errors:
-            raise RuntimeError("GUI callback errors: " + repr(errors))
-        options.gui_smoke.write_text(json.dumps({"title": root.title(), "pages": list(app.pages),
-            "download_environment_dialog": "passed", "callback_errors": errors, "host": platform.platform()}), encoding="utf-8")
-        root.destroy()
+        from mac_ui_acceptance import run_gui_smoke
+        run_gui_smoke(options.gui_smoke)
     else:
         from apple_music_ui import main as ui_main
         ui_main()

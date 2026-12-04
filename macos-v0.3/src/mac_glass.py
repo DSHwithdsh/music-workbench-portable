@@ -1,0 +1,214 @@
+"""Host AppKit navigation and search in the existing Aqua Tk window."""
+import ctypes
+import json
+import os
+import sys
+import tkinter as tk
+import uuid
+
+
+_Action = ctypes.CFUNCTYPE(None, ctypes.c_char_p)
+
+
+def _load_library():
+    from mac_runtime import RESOURCES
+
+    lib = ctypes.CDLL(str(RESOURCES / "native/libWorkbenchGlass.dylib"))
+    handle, string = ctypes.c_void_p, ctypes.c_char_p
+    number, integer = ctypes.c_double, ctypes.c_int
+    signatures = {
+        "attach": (handle, (string, _Action)),
+        "layout": (None, (handle,) + (number,) * 6),
+        "search_layout": (None, (handle,) + (number,) * 6),
+        "state": (None, (handle, string, string, integer, string)),
+        "search_state": (None, (handle, string, string, string, string, integer)),
+        "search_value": (string, (handle, string)),
+        "dark": (integer, (handle,)),
+        "contrast": (integer, (handle,)),
+        "appearance": (integer, (handle, string)),
+        "press": (integer, (handle, string)),
+        "snapshot": (string, (handle,)),
+        "capture": (integer, (handle, string)),
+        "detach": (None, (handle,)),
+    }
+    for name, (result, args) in signatures.items():
+        function = getattr(lib, "mw_glass_" + name)
+        function.argtypes = args
+        function.restype = result
+    return lib
+
+
+def install(app):
+    if sys.platform != "darwin" or app.root.tk.call("tk", "windowingsystem") != "aqua":
+        return
+    try:
+        lib = _load_library()
+    except (AttributeError, OSError):
+        return  # Source checkouts may run without the optional compiled layer.
+    MacGlass(app, lib)
+
+
+class MacGlass:
+    def __init__(self, app, lib):
+        self.app = app
+        self.root = app.root
+        self.lib = lib
+        self.handle = None
+        self.callback = _Action(self._action)
+        self.attempted = False
+        self.layout_idle = None
+        self.geometry = None
+        self.sidebar_state = self.search_state = self.appearance = None
+        for slot in (app.sidebar_slot, app.search_slot):
+            slot.bind("<Map>", self._schedule_layout, add="+")
+            slot.bind("<Configure>", self._schedule_layout, add="+")
+        self.root.bind("<Destroy>", self._destroy, add="+")
+        self._schedule_layout()
+
+    def _schedule_layout(self, event=None):
+        if self.layout_idle is None and (self.handle or not self.attempted):
+            self.layout_idle = self.root.after_idle(self._layout)
+
+    def _layout(self):
+        self.layout_idle = None
+        if not self.app.search_slot.winfo_viewable() or self.root.winfo_width() <= 1:
+            return
+        if not self.handle:
+            if self.attempted:
+                return
+            self.attempted = True
+            # Tk's drawable ID is not an NSWindow*. The temporary unique title
+            # distinguishes this root from other windows, including test roots.
+            title = self.root.title()
+            marker = "Music Workbench " + uuid.uuid4().hex
+            self.root.title(marker)
+            try:
+                self.root.update_idletasks()
+                self.handle = self.lib.mw_glass_attach(marker.encode(), self.callback)
+            finally:
+                self.root.title(title)
+            if not self.handle:
+                return
+            self.app.native_glass = self
+            self.app.search_slot.configure(height=max(self.app.px(58), self.app.search_fallback.winfo_reqheight()))
+            self.app.search_slot.pack_propagate(False)
+            self.app.sidebar_fallback.pack_forget()
+            self.app.search_fallback.pack_forget()
+            self.root.bind("<Command-f>", self._focus_search, add="+")
+            for i, page in enumerate(self.app.pages, 1):
+                self.root.bind(f"<Command-Key-{i}>", lambda _, key=page: self._page_shortcut(key), add="+")
+            for var in (self.app.query, self.app.search_type, self.app.catalog_country):
+                var.trace_add("write", self._schedule_search)
+            self.sync()
+        left, top = self.root.winfo_rootx(), self.root.winfo_rooty()
+        size = self.root.winfo_width(), self.root.winfo_height()
+        frames = [(slot.winfo_rootx() - left, slot.winfo_rooty() - top,
+                   slot.winfo_width(), slot.winfo_height(), *size)
+                  for slot in (self.app.sidebar_slot, self.app.search_slot)]
+        if frames != self.geometry:
+            self.lib.mw_glass_layout(self.handle, *frames[0])
+            self.lib.mw_glass_search_layout(self.handle, *frames[1])
+            self.geometry = frames
+
+    def _schedule_search(self, *_):
+        if self.handle:
+            self.root.after_idle(self._sync_search)
+
+    def _sync_search(self):
+        if not self.handle:
+            return
+        app = self.app
+        state = (app.query.get(), app.search_type.get(), app.catalog_country.get(),
+                 tuple(app.country_box["values"]), not app.search_button.instate(["disabled"]))
+        if self.search_state != state:
+            self.search_state = state
+            query, kind, country, choices, enabled = state
+            self.lib.mw_glass_search_state(self.handle, query.encode(), kind.encode(), country.encode(),
+                                           json.dumps(choices, ensure_ascii=False).encode(), enabled)
+
+    def sync(self):
+        """Reflect current controller state; all service interaction stays user-initiated."""
+        if not self.handle:
+            return
+        app = self.app
+        update = str(app.release_button["text"]) if app.update_badge.winfo_manager() else ""
+        state = (app.current_page, app.service.get(), not app.service_button.instate(["disabled"]), update)
+        if self.sidebar_state != state:
+            self.sidebar_state = state
+            page, service, enabled, update = state
+            self.lib.mw_glass_state(self.handle, page.encode(), service.encode(), enabled, update.encode())
+        self._sync_search()
+        appearance = bool(self.lib.mw_glass_dark(self.handle)), bool(self.lib.mw_glass_contrast(self.handle))
+        if appearance != self.appearance:
+            from mac_theme import apply_appearance
+            self.appearance = appearance
+            apply_appearance(app, *appearance)
+
+    def _focus_search(self, _):
+        if not self.root.grab_current() and self.press("searchFocus"):
+            return "break"
+
+    def _page_shortcut(self, page):
+        if not self.root.grab_current():
+            self.app.show_page(page)
+            return "break"
+
+    def _read_search(self):
+        for key, var in (("query", self.app.query), ("type", self.app.search_type),
+                         ("country", self.app.catalog_country)):
+            raw = self.lib.mw_glass_search_value(self.handle, key.encode())
+            if raw is not None:
+                value = raw.decode("utf-8")
+                if value != var.get():
+                    var.set(value)
+
+    def _action(self, raw):
+        if not self.handle or not raw or self.root.grab_current():
+            return
+        action = raw.decode("utf-8")
+        if action == "searchEditing":
+            self.app.search_slot.focus_set()
+        elif action == "searchChanged":
+            self._read_search()
+        else:
+            # AppKit must finish delivering its target/action before Tk opens
+            # a modal dialog or changes the responder/window hierarchy.
+            self.root.after_idle(self._perform, action)
+
+    def _perform(self, action):
+        if not self.handle or self.root.grab_current():
+            return
+        app = self.app
+        if action in app.pages:
+            app.show_page(action)
+        elif action == "search" and not app.search_button.instate(["disabled"]):
+            self._read_search()
+            app.search_catalog()
+        elif action == "prepare" and not app.service_button.instate(["disabled"]):
+            app.open_service()
+        elif action == "refresh":
+            app.refresh_service()
+        elif action == "update" and app.release_url:
+            app.release_button.invoke()
+
+    def _destroy(self, event):
+        if event.widget is self.root and self.handle:
+            self.lib.mw_glass_detach(self.handle)
+            self.handle = None
+            self.app.native_glass = None
+
+    def press(self, key):
+        return bool(self.handle and self.lib.mw_glass_press(self.handle, key.encode()))
+
+    def set_appearance(self, mode):
+        if mode not in ("light", "dark", "system") or not self.handle:
+            return False
+        changed = bool(self.lib.mw_glass_appearance(self.handle, mode.encode()))
+        self.sync()
+        return changed
+
+    def snapshot(self):
+        return json.loads(self.lib.mw_glass_snapshot(self.handle)) if self.handle else {}
+
+    def capture_png(self, path):
+        return bool(self.handle and self.lib.mw_glass_capture(self.handle, os.fsencode(path)))

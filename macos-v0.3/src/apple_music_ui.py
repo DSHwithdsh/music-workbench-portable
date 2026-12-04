@@ -12,6 +12,8 @@ from urllib.parse import urldefrag, urlsplit
 from tkinter import filedialog, messagebox, scrolledtext, simpledialog, ttk
 
 import app_updater
+import mac_glass
+import mac_theme
 from music_library_ui import LibraryBrowser
 from freac_engine import DspOptions, delete_custom_preset, parse_cue, profiles, save_custom_preset
 from music_app import MusicApp, bind_context_menu, focused_selection
@@ -142,6 +144,7 @@ def resolve_download_items(urls, cached, country, retry, settings=None):
 
 class AppleMusicApp(MusicApp):
     def __init__(self, root, *, interactive=True):
+        self.native_glass = None
         self.preparing_download = False
         self.seen_otp_prompt = None
         self.otp_dialog_open = False
@@ -154,7 +157,7 @@ class AppleMusicApp(MusicApp):
         self.query = tk.StringVar(root)
         self.search_type = tk.StringVar(root, value="综合")
         self.catalog_country = tk.StringVar(root, value="cn")
-        self.catalog_note = tk.StringVar(root, value="搜索歌曲、艺人或专辑，或粘贴 Apple Music 链接。")
+        self.catalog_note = tk.StringVar(root, value="搜索结果")
         self.catalog_items = {}
         self.current_item = None
         self.current_url = ""
@@ -167,49 +170,25 @@ class AppleMusicApp(MusicApp):
             self.catalog_country.set(self.settings.storefront)
         self.result_country = self.catalog_country.get()
         self.root.title(f"Music 工作台 v{app_updater.APP_VERSION} · 标签与歌词")
+        mac_glass.install(self)
         if interactive:
             self.root.after(500, self.load_recent)
             self.root.after(1200, self.check_updates)
 
     def _widget_styles(self):
-        px = self.px
-        style = ttk.Style()
-        style.theme_use("clam")
-        style.configure(".", font=("PingFang SC", 10), background="white", foreground=INK)
-        style.configure("TFrame", background="white")
-        style.configure("TLabel", background="white")
-        style.configure("TButton", background="#f0f0f3", borderwidth=0, padding=px(11, 6))
-        style.map("TButton", background=[("active", "#e7e7eb")])
-        style.configure("Accent.TButton", background=RED, foreground="white", font=("PingFang SC", 10, "bold"))
-        style.map("Accent.TButton", background=[("disabled", "#f3aeb6"), ("pressed", "#e01d34"), ("active", "#e01d34")], foreground=[("disabled", "white")])
-        style.configure("Muted.TLabel", foreground=MUTED, background="white", font=("PingFang SC", 9))
-        style.configure("Heading.TLabel", font=("PingFang SC", 25, "bold"))
-        style.configure("Treeview", background="white", fieldbackground="white", rowheight=px(42), borderwidth=0, font=("PingFang SC", 10))
-        style.configure("Treeview.Heading", background="white", foreground=SECONDARY, font=("PingFang SC", 9), borderwidth=0, padding=px(8, 9))
-        style.map("Treeview", background=[("selected", "#fdecef")], foreground=[("selected", "#c8102e")])
-        style.configure("Bar.TFrame", background=BAR)
-        style.configure("Bar.TLabel", background=BAR, foreground=SECONDARY)
-        style.configure("Bar.TRadiobutton", background=BAR)
-        style.configure("Card.TFrame", background=CARD)
-        style.configure("Card.TCheckbutton", background=CARD)
-        style.map("Card.TCheckbutton", background=[("disabled", CARD), ("active", CARD)])
-        style.configure("Tags.Treeview", rowheight=px(40))
-        style.configure("Studio.TNotebook", background="white", borderwidth=0, tabmargins=px(0, 2, 0, 4))
-        style.configure("Studio.TNotebook.Tab", padding=px(14, 6), background=CARD, foreground=SECONDARY)
-        style.map("Studio.TNotebook.Tab", background=[("selected", SELECTED)], foreground=[("selected", "#ac1832")])
-        style.configure("TProgressbar", background=RED, troughcolor="#f0f0f3", borderwidth=0)
-        style.configure("TEntry", padding=px(7), fieldbackground="#f5f5f7", bordercolor=BORDER, lightcolor=BORDER, darkcolor=BORDER)
-        style.configure("TRadiobutton", background="white", padding=px(0, 3))
-        style.configure("TCombobox", padding=px(5))
+        mac_theme.install_styles(self)
 
     def _build(self):
         px = self.px
         self.root.configure(bg="white")
         shell = tk.Frame(self.root, bg="white")
         shell.pack(fill="both", expand=True)
-        sidebar = tk.Frame(shell, bg=SIDE, width=px(202), highlightbackground=BORDER, highlightthickness=px(1))
-        sidebar.pack(side="left", fill="y")
-        sidebar.pack_propagate(False)
+        self.sidebar_slot = tk.Frame(shell, bg=SIDE, width=px(202))
+        self.sidebar_slot.pack(side="left", fill="y")
+        self.sidebar_slot.pack_propagate(False)
+        sidebar = self.sidebar_fallback = tk.Frame(self.sidebar_slot, bg=SIDE, highlightbackground=BORDER,
+                                                  highlightthickness=px(1))
+        sidebar.pack(fill="both", expand=True)
         brand = tk.Frame(sidebar, bg=SIDE)
         brand.pack(fill="x", padx=px(22), pady=px(17, 5))
         tk.Label(brand, text="♫", font=("PingFang SC Symbol", 29), fg=RED, bg=SIDE).pack(side="left")
@@ -265,7 +244,9 @@ class AppleMusicApp(MusicApp):
         self.release_button.pack(padx=px(10), pady=px(2))
         main = ttk.Frame(shell)
         main.pack(side="left", fill="both", expand=True)
-        search_bar = ttk.Frame(main, style="Bar.TFrame", padding=px(24, 12))
+        self.search_slot = ttk.Frame(main, style="Bar.TFrame")
+        self.search_slot.pack(fill="x")
+        search_bar = self.search_fallback = ttk.Frame(self.search_slot, style="Bar.TFrame", padding=px(24, 12))
         search_bar.pack(fill="x")
         field = Pill(search_bar, BAR, "#f0f0f5", BORDER, px)
         field.pack(side="left", fill="x", expand=True, padx=px(0, 8))
@@ -356,26 +337,28 @@ class AppleMusicApp(MusicApp):
 
     def build_discover(self, page):
         px = self.px
-        self.heading(page, "搜索发现", "从喜欢的专辑开始，下载无损原音，整理你的音乐库。")
-        hero = ttk.Frame(page)
-        hero.pack(fill="x", pady=px(0, 17))
-        cover_box = tk.Frame(hero, width=px(192) + 2 * px(1), height=px(192) + 2 * px(1), bg="#fff2f4", highlightbackground=BORDER, highlightthickness=px(1))
-        cover_box.pack(side="left", anchor="n", padx=px(0, 22))
+        self.heading(page, "搜索发现")
+        hero = ttk.Frame(page, style="Card.TFrame", padding=px(14))
+        hero.pack(fill="x", pady=px(0, 12))
+        cover_box = tk.Frame(hero, width=px(192), height=px(192), bg="#fff2f4")
+        cover_box.pack(side="left", anchor="n", padx=px(0, 20))
         cover_box.pack_propagate(False)
-        self.cover = tk.Label(cover_box, borderwidth=0, padx=0, pady=0, text="♫", bg="#fff2f4", fg=RED, font=("PingFang SC Symbol", 66))
+        self.cover = tk.Label(cover_box, borderwidth=0, text="♫", bg="#fff2f4", fg="#6e6e73",
+                              font=("Apple Symbols", 56))
         self.cover.pack(fill="both", expand=True)
-        album = ttk.Frame(hero)
-        album.pack(side="left", fill="both", expand=True)
-        self.album_kind = ttk.Label(album, text="APPLE MUSIC", foreground=RED, background=SELECTED, padding=px(7, 2), font=("PingFang SC", 9, "bold"))
-        self.album_kind.pack(anchor="w", pady=px(3, 6))
-        self.album_title = ttk.Label(album, text="发现下一张好专辑", font=("PingFang SC", 24, "bold"), wraplength=px(600))
+        album = ttk.Frame(hero, style="Card.TFrame")
+        album.pack(side="left", anchor="center", fill="x", expand=True)
+        self.album_kind = ttk.Label(album, text="", style="Card.TLabel", foreground=SECONDARY, font=(FONT, 9))
+        self.album_kind.pack(anchor="w")
+        self.album_title = ttk.Label(album, text="搜索 Apple Music", style="Card.TLabel", font=(FONT, 22, "bold"))
         self.album_title.pack(anchor="w", fill="x")
-        album.bind("<Configure>", lambda event: self.album_title.configure(wraplength=max(px(250), event.width - px(10))))
-        self.album_artist = ttk.Label(album, text="输入歌名、艺人名，或粘贴链接", foreground=RED, font=("PingFang SC", 12))
-        self.album_artist.pack(anchor="w", pady=px(6, 3))
-        self.album_detail = ttk.Label(album, text="ALAC 无损原音 · FLAC 归档 · AAC 便携副本", style="Muted.TLabel")
-        self.album_detail.pack(anchor="w", pady=px(0, 10))
-        actions = ttk.Frame(album)
+        album.bind("<Configure>", lambda event: self.album_title.configure(wraplength=max(px(200), event.width - px(8))))
+        self.album_artist = ttk.Label(album, text="在上方输入歌名、艺人或专辑，也可以粘贴链接。", style="Card.TLabel",
+                                      foreground=SECONDARY, font=(FONT, 11))
+        self.album_artist.pack(anchor="w", pady=px(4, 2))
+        self.album_detail = ttk.Label(album, style="Card.TLabel", foreground=SECONDARY)
+        self.album_detail.pack(anchor="w", pady=px(0, 8))
+        actions = ttk.Frame(album, style="Card.TFrame")
         actions.pack(anchor="w")
         self.album_download_button = ttk.Button(actions, text="↓ 下载整张专辑", style="Accent.TButton", command=self.download_album, state="disabled")
         self.album_download_button.pack(side="left", padx=px(0, 8))
@@ -401,7 +384,7 @@ class AppleMusicApp(MusicApp):
             ("下载选中曲目 / 专辑", lambda: self.queue_links(self.selected_catalog_links())),
             ("查看曲目 / 在 Apple Music 中打开", self.view_catalog_selection),
             ("复制 Apple Music 链接", lambda: self.copy_lines(self.selected_catalog_links()))])
-        ttk.Label(page, text="双击专辑查看曲目 · Ctrl / Shift 多选歌曲 · 目录来自 Apple 的公开搜索接口", style="Muted.TLabel").pack(side="bottom", before=frame, anchor="w", pady=px(6, 0))
+        ttk.Label(page, text="双击专辑查看曲目", style="Muted.TLabel").pack(side="bottom", before=frame, anchor="w", pady=px(6, 0))
 
     def build_queue(self, page):
         px = self.px
@@ -1052,13 +1035,18 @@ class AppleMusicApp(MusicApp):
             page.pack_forget()
             self.paint_nav(name)
         self.pages[key].pack(fill="both", expand=True)
+        if self.native_glass:
+            self.native_glass.sync()
         if key == "library" and self.interactive and self.library.scanned != self.vars["output"].get():
             self.library.refresh()
 
     def search_catalog(self):
         query = self.query.get()
         if not query.strip():
-            self.search_entry.focus_set()
+            if self.native_glass:
+                self.native_glass.press("searchFocus")
+            else:
+                self.search_entry.focus_set()
             return
         self.catalog_generation += 1
         generation = self.catalog_generation
@@ -1125,7 +1113,7 @@ class AppleMusicApp(MusicApp):
             self.current_item = None
             self.art_generation += 1
             self.cover.configure(image="", text="♫")
-            self.album_kind.configure(text="APPLE MUSIC")
+            self.album_kind.configure(text="")
             self.album_title.configure(text="未找到目录结果")
             self.album_artist.configure(text="试试其他地区或关键词")
             self.album_detail.configure(text="也可使用原链接直接下载")
@@ -1393,6 +1381,8 @@ class AppleMusicApp(MusicApp):
                     self.cover.configure(image=self.art_image, text="")
         except queue.Empty:
             pass
+        if self.native_glass:
+            self.native_glass.sync()
         super().poll()
 
     def load_recent(self):

@@ -31,6 +31,17 @@ def sha(path):
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
+def build_glass_bridge():
+    binary = RES / "native/libWorkbenchGlass.dylib"
+    binary.parent.mkdir(parents=True, exist_ok=True)
+    run(["xcrun", "--sdk", "macosx", "clang", "-dynamiclib", "-arch", "arm64", "-mmacosx-version-min=13.0",
+         "-fobjc-arc", "-O2", "-install_name", "@rpath/libWorkbenchGlass.dylib", BASE / "native_glass.m",
+         "-framework", "Cocoa", "-framework", "QuartzCore", "-o", binary])
+    run(["lipo", binary, "-verify_arch", "arm64"])
+    run(["codesign", "--force", "--sign", "-", "--timestamp=none", binary])
+    return binary
+
+
 def prepare_freac():
     image = DOWNLOADS / "freac-1.1.7-macos11.dmg"
     if not image.exists():
@@ -149,6 +160,7 @@ def detach_test_image(mount):
 def main():
     if sys.platform != "darwin" or platform.machine() != "arm64":
         raise SystemExit("This build must run on native Apple Silicon macOS; Windows cannot freeze the Mac Python runtime.")
+    glass = build_glass_bridge()
     freac_app = prepare_freac()
     install_fdk(freac_app)
     tools = executable_paths()
@@ -167,7 +179,8 @@ def main():
                "--collect-submodules", "mutagen", "--copy-metadata", "mutagen", "--codesign-identity", "-"]
     for name, path in tools.items():
         command += ["--add-binary", str(path) + ":tools/bin"]
-    command += ["--add-binary", str(RES / "tools/amdl/downloader") + ":tools/amdl",
+    command += ["--add-binary", str(glass) + ":native",
+                "--add-binary", str(RES / "tools/amdl/downloader") + ":tools/amdl",
                 "--add-data", str(RES / "tools/amdl/config.yaml") + ":defaults",
                 "--add-data", str(RES / "service") + ":service",
                 "--add-data", str(BASE / "licenses") + ":licenses", str(BASE / "src/mac_entry.py")]
@@ -175,7 +188,7 @@ def main():
     app = BASE / "dist" / (APP_NAME + ".app")
     plist_path = app / "Contents/Info.plist"
     info = plistlib.loads(plist_path.read_bytes())
-    info.update(CFBundleVersion="301", CFBundleShortVersionString="0.3.1", MusicWorkbenchRuntimeID=str(uuid.uuid4()),
+    info.update(CFBundleVersion="301.2", CFBundleShortVersionString="0.3.1", MusicWorkbenchRuntimeID=str(uuid.uuid4()),
                 NSHighResolutionCapable=True)
     plist_path.write_bytes(plistlib.dumps(info))
     helpers = app / "Contents/Helpers"
@@ -218,7 +231,7 @@ def main():
         (stage / "Applications").symlink_to("/Applications", target_is_directory=True)
     shutil.copy2(BASE / "Mac安装说明.txt", stage / "Mac安装说明.txt")
     shutil.copy2(BASE / "Mac使用说明.txt", stage / "Mac使用说明.txt")
-    disk = BASE / "dist/MusicWorkbench-0.3.1-arm64.dmg"
+    disk = BASE / "dist/MusicWorkbench-0.3.1-LiquidGlass-arm64.dmg"
     run(["hdiutil", "create", "-volname", "MusicWorkbench v0.3.1", "-srcfolder", stage, "-ov", "-format", "UDZO", disk])
     mount = BASE / "build" / ("mounted-" + uuid.uuid4().hex[:10])
     mount.mkdir()

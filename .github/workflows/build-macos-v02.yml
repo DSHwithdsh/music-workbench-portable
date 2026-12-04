@@ -5,7 +5,7 @@ on:
       runner:
         description: Apple Silicon macOS runner
         required: true
-        default: macos-15
+        default: macos-26
         type: choice
         options:
           - macos-26
@@ -18,11 +18,41 @@ on:
         description: Run only the native ARM Docker service regression
         type: boolean
         default: false
+      glass_only:
+        description: Verify the native macOS 27 UI and capture its appearance
+        type: boolean
+        default: false
 permissions:
   contents: read
 jobs:
+  glass-preview:
+    if: ${{ inputs.glass_only }}
+    runs-on: xcode-27
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.14'
+      - name: Compile the AppKit controls and exercise the live UI
+        working-directory: macos-v0.3
+        env:
+          MUSIC_WORKBENCH_ROOT: ${{ runner.temp }}/glass-state
+          MUSIC_WORKBENCH_REQUIRE_GLASS: '1'
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = arm64
+          test "$(sw_vers -productVersion | cut -d. -f1)" = 27
+          python -m pip install 'mutagen==1.48.1'
+          python -c 'from build_macos import build_glass_bridge; build_glass_bridge()'
+          PYTHONPATH=src python -c 'from mac_ui_acceptance import run_gui_smoke; run_gui_smoke("build/reports/preview.json")'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: macOS27-liquid-glass-preview
+          path: macos-v0.3/build/reports/
   service-arm64:
-    if: ${{ !inputs.storage_probe }}
+    if: ${{ !inputs.storage_probe && !inputs.glass_only }}
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 15
     steps:
@@ -47,7 +77,7 @@ jobs:
           name: MusicWorkbench-0.3.1-service-arm64
           path: ${{ runner.temp }}/service-startup.json
   filesystem-probe:
-    if: ${{ !inputs.service_only }}
+    if: ${{ !inputs.service_only && !inputs.glass_only }}
     runs-on: xcode-27
     timeout-minutes: 10
     steps:
@@ -75,7 +105,7 @@ jobs:
             ${{ runner.temp }}/probe.jsonl
             ${{ runner.temp }}/probe-tests.log
   apple-silicon:
-    if: ${{ !inputs.storage_probe && !inputs.service_only }}
+    if: ${{ !inputs.storage_probe && !inputs.service_only && !inputs.glass_only }}
     runs-on: ${{ inputs.runner }}
     timeout-minutes: 45
     steps:
@@ -101,6 +131,7 @@ jobs:
             macos-v0.3/dist/*.dmg
             macos-v0.3/dist/*.sha256
             macos-v0.3/build/reports/*.json
+            macos-v0.3/build/reports/*.png
             macos-v0.3/BUILD-PROVENANCE.json
           if-no-files-found: warn
           retention-days: 30
@@ -123,7 +154,7 @@ jobs:
           test "$(uname -m)" = arm64
           test "$(sw_vers -productVersion | cut -d. -f1)" = 27
           cd dist
-          shasum -a 256 -c MusicWorkbench-0.3.1-arm64.dmg.sha256
+          shasum -a 256 -c MusicWorkbench-0.3.1-LiquidGlass-arm64.dmg.sha256
           mount="$RUNNER_TEMP/MusicWorkbench-volume"
           mkdir -p "$mount" "$GITHUB_WORKSPACE/mac27"
           volume="/Volumes/MWEXFAT"
@@ -148,7 +179,7 @@ jobs:
           mkdir "$folder"
           app="$folder/MusicWorkbench.app"
           echo "WORKBENCH_TEST_APP=$app" >> "$GITHUB_ENV"
-          hdiutil attach -nobrowse -readonly -mountpoint "$mount" MusicWorkbench-0.3.1-arm64.dmg
+          hdiutil attach -nobrowse -readonly -mountpoint "$mount" MusicWorkbench-0.3.1-LiquidGlass-arm64.dmg
           test -z "$(find "$mount/MusicWorkbench.app" -type l -print)"
           ditto "$mount/MusicWorkbench.app" "$app"
           system_app="$HOME/Applications/MusicWorkbench.app"
@@ -179,4 +210,6 @@ jobs:
         if: always()
         with:
           name: MusicWorkbench-0.3.1-macOS27-checks
-          path: mac27/*.json
+          path: |
+            mac27/*.json
+            mac27/*.png
