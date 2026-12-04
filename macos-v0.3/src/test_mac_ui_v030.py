@@ -74,6 +74,24 @@ class MacWindowTests(unittest.TestCase):
         self.assertIn("已就绪", app.service.get())
         self.assertIn("已就绪", app.service_log.get("1.0", "end"))
 
+    def test_navigation_and_table_headers_follow_the_page_layout(self):
+        app = AppleMusicApp(self.root, interactive=False)
+        self.assertEqual(set(app.nav_icons), set(app.pages))
+        for key, button in app.nav_buttons.items():
+            button.invoke()
+            self.assertEqual(app.current_page, key)
+            self.assertEqual(str(button["bg"]), str(app.nav_icons[key]["bg"]))
+        for table, alignments in (
+            (app.library.tree, {"title": "w", "duration": "e", "quality": "center"}),
+            (app.queue_tree, {"title": "w", "progress": "e", "status": "center"}),
+            (app.tree, {"file": "w", "preset": "center", "status": "center"}),
+            (app.cue_tree, {"number": "center", "start": "e", "duration": "e"}),
+        ):
+            for column, anchor in alignments.items():
+                with self.subTest(column=column):
+                    self.assertEqual(str(table.column(column, "anchor")), anchor)
+                    self.assertEqual(str(table.heading(column, "anchor")), anchor)
+
     def test_queue_context_retry_and_finder_reveal(self):
         app = AppleMusicApp(self.root, interactive=False)
         app.show_page("queue")
@@ -124,13 +142,45 @@ class MacWindowTests(unittest.TestCase):
         app.service_started_by_app = True
         app.service_session = receipt
         with patch("apple_music_ui.simpledialog.askstring", side_effect=["１２３４５６", "123456"]), \
+                patch("mac_service.pending_verification_prompt", return_value=(1, 2, 3)), \
+                patch("apple_music_ui.service_status", return_value={10020: False, 20020: False}), \
                 patch("apple_music_ui.messagebox.showerror") as error, patch("mac_service.send_verification_code") as send:
             app.quick_code()
             error.assert_called_once()
             send.assert_not_called()
             app.quick_code()
-            send.assert_called_once_with(receipt, "123456")
+            send.assert_called_once_with(receipt, "123456", expected_prompt=(1, 2, 3))
         self.assertNotIn("123456", app.service_log.get("1.0", "end"))
+
+    def test_owned_prompt_opens_once_and_cancel_leaves_terminal_running(self):
+        app = AppleMusicApp(self.root, interactive=False)
+        receipt = self.folder / "launch-test"
+        receipt.touch()
+        receipt.with_suffix(".command").touch()
+        app.service_started_by_app = True
+        app.service_session = receipt
+        with (patch.object(self.root, "after") as after, patch("mac_service.pending_verification_prompt") as prompt,
+              patch("apple_music_ui.service_status") as ports, patch("apple_music_ui.simpledialog.askstring", return_value=None) as ask,
+              patch("mac_service.send_verification_code") as send, patch("mac_service.stop_session") as stop):
+            prompt.return_value = None
+            app.watch_otp_prompt(receipt)
+            ports.assert_not_called()
+            prompt.return_value = (1, 2, 3)
+            ports.return_value = {10020: False, 20020: False}
+            app.watch_otp_prompt(receipt)
+            app.watch_otp_prompt(receipt)
+            ask.assert_called_once()
+            self.assertTrue(app.service_started_by_app)
+            prompt.return_value = (1, 3, 4)
+            ports.return_value = {10020: True, 20020: True}
+            app.watch_otp_prompt(receipt)
+            ask.assert_called_once()
+            send.assert_not_called()
+            stop.assert_not_called()
+            receipt.unlink()
+            after.reset_mock()
+            app.watch_otp_prompt(receipt)
+            after.assert_not_called()
 
 
 if __name__ == "__main__":

@@ -12,6 +12,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+import time
 import uuid
 import zipfile
 
@@ -21,7 +22,36 @@ from mac_docker_setup import docker_command, docker_env, find_cli
 WRAPPER_SHA = "8de5da67e375038ff5a08761c71ccaf90ac5ec711a6d0924ba7328b5e116e0a6"
 PREFIX = "musicworkbench-mac-"
 LABEL = "org.musicworkbench.owner"
-IMAGE = "musicworkbench-wrapper-arm64:" + WRAPPER_SHA[:12]
+LEGACY_IMAGE = "musicworkbench-wrapper-arm64:" + WRAPPER_SHA[:12]
+RUNTIME_LABEL = "org.musicworkbench.service-runtime"
+RUNTIME_VERSION = "oci-v1"
+IMAGE = LEGACY_IMAGE + "-" + RUNTIME_VERSION
+
+OTP_TYPE = r"(?:2fa|two[- ]?factor(?:\s+authentication)?|verification|security|one[- ]?time|otp)"
+OTP_PROMPT = re.compile(
+    rf"(?:^|[:：>])\s*(?:(?:please\s+)?enter\s+(?:your\s+)?{OTP_TYPE}"
+    rf"(?:\s*(?:code|password)(?:\s+(?:sent|from|to)\b[^:：>]*)?)?|"
+    r"please\s+enter\b[^:：>]*?\b(?:code|otp|2fa)\b[^:：>]*|"
+    r"(?:请输入|输入)[^:：>]*?验证码)\s*[:：>?？]?\s*$|"
+    rf"(?:\b{OTP_TYPE}\s*(?:code|password)|验证码)\s*[:：>]\s*$", re.I)
+OTP_LOG = re.compile(r"https?://|\[(?:MediaPlatform|SVStoreServices|\+|\*)\]|HTTPRequest|URLRequest|正在启动服务", re.I)
+OTP_PAUSE = 0.35
+MOUNT_DENIED = b"mount /dev/urandom failed: Operation not permitted"
+
+
+class ServiceTerminalError(RuntimeError):
+    """Expected attach exit, safe to display without a terminal transcript."""
+
+
+class VerificationPromptError(RuntimeError):
+    """A changed login prompt with a safe, user-facing message."""
+
+
+def is_otp_prompt(line):
+    if len(line) > 2048 or "\0" in line:
+        return False
+    line = re.sub(r"\x1b\[[0-?]*[ -/]*[@-~]", "", line)
+    return not OTP_LOG.search(line) and bool(OTP_PROMPT.search(line))
 
 
 def docker_binary():
@@ -144,27 +174,57 @@ def prepare(*, progress=None, cancel=None):
         return prepare_container(runtime, progress, cancel)
 
 
+def save_state(runtime, state):
+    staged = runtime / ("service-" + uuid.uuid4().hex + ".tmp")
+    try:
+        staged.write_text(json.dumps(state), encoding="utf-8")
+        staged.replace(runtime / "service.json")
+    finally:
+        staged.unlink(missing_ok=True)
+
+
 def prepare_container(runtime, progress, cancel):
     state = read_state()
     if state is None:
         identity = uuid.uuid4().hex
         state = {"id": identity, "name": PREFIX + identity[:12]}
-        staged = runtime / ("service-" + identity + ".tmp")
-        staged.write_text(json.dumps(state), encoding="utf-8")
-        staged.replace(runtime / "service.json")
+        save_state(runtime, state)
     existing = owned_container(state)
+    migration = False
     if existing is not None:
-        return state
+        config = existing["Config"]
+        if config.get("Labels", {}).get(RUNTIME_LABEL) == RUNTIME_VERSION and config.get("Image") == IMAGE:
+            return state
+        if config.get("Image") != LEGACY_IMAGE or config.get("Labels", {}).get(RUNTIME_LABEL):
+            raise ValueError("下载服务的镜像版本无法识别，已保留当前容器。")
+        if existing["State"]["Running"]:
+            raise RuntimeError("请先在工作台停止旧版下载服务，然后重新准备下载环境。")
+        if not (runtime / "account").is_dir():
+            raise RuntimeError("旧版账号目录不可用，请检查服务数据目录后重试。")
+        # Keep the stopped legacy container and its receipt until its replacement is
+        # ready. A deterministic ID recovers a completed docker create after interruption.
+        identity = uuid.uuid5(uuid.UUID(hex=state["id"]), RUNTIME_VERSION).hex
+        state = {"id": identity, "name": PREFIX + identity[:12]}
+        candidate = owned_container(state)
+        if candidate is not None:
+            config = candidate["Config"]
+            if config.get("Labels", {}).get(RUNTIME_LABEL) != RUNTIME_VERSION or config.get("Image") != IMAGE:
+                raise ValueError("升级容器的镜像版本不符，已保留现有服务。")
+            save_state(runtime, state)
+            return state
+        migration = True
+        progress("正在升级下载服务，复用本机已有的账号目录…")
     image = subprocess.run(docker_command(docker_binary(), "image", "inspect", IMAGE), env=docker_env(), capture_output=True, text=True)
     if image.returncode == 0:
         labels = json.loads(image.stdout)[0].get("Config", {}).get("Labels", {})
-        if labels.get("org.musicworkbench.wrapper-sha256") != WRAPPER_SHA:
+        if labels.get("org.musicworkbench.wrapper-sha256") != WRAPPER_SHA or labels.get(RUNTIME_LABEL) != RUNTIME_VERSION:
             raise ValueError("同名镜像来源不符，未覆盖")
     else:
         progress("首次构建 ARM64 下载服务镜像，正在联网获取 Debian 基础镜像…")
         with tempfile.TemporaryDirectory(prefix="build-", dir=runtime) as folder:
             unpack_wrapper(Path(folder))
             args = ("build", "--platform", "linux/arm64", "--label", "org.musicworkbench.wrapper-sha256=" + WRAPPER_SHA,
+                    "--label", RUNTIME_LABEL + "=" + RUNTIME_VERSION,
                     "-t", IMAGE, folder)
             if cancel is None:
                 call(*args, capture=False)
@@ -189,9 +249,12 @@ def prepare_container(runtime, progress, cancel):
     account.mkdir(exist_ok=True)
     account.chmod(0o700)
     call("create", "--platform", "linux/arm64", "-it", "--name", state["name"], "--label", LABEL + "=" + state["id"],
+         "--label", RUNTIME_LABEL + "=" + RUNTIME_VERSION, "--log-driver", "none",
          "-p", "127.0.0.1:10020:10020", "-p", "127.0.0.1:20020:20020",
-         "--mount", f"type=bind,source={account},target=/app/rootfs/data",
+         "--mount", f"type=bind,source={account},target=/data",
          "--entrypoint", "/app/workbench-login.sh", IMAGE)
+    if migration:
+        save_state(runtime, state)
     return state
 
 
@@ -224,7 +287,19 @@ def stop_session(path):
         return stopped
 
 
-def send_verification_code(session_path, code):
+def _fifo_identity(info):
+    if stat.S_ISFIFO(info.st_mode) and info.st_uid == os.getuid() and not info.st_mode & 0o077:
+        return info.st_dev, info.st_ino, info.st_ctime_ns
+
+
+def pending_verification_prompt(session):
+    try:
+        return _fifo_identity(session.with_suffix(".otp").lstat())
+    except FileNotFoundError:
+        return None
+
+
+def send_verification_code(session_path, code, *, expected_prompt=None):
     if not isinstance(code, str) or not re.fullmatch(r"[0-9]{6}", code):
         raise ValueError("请输入六位数字验证码。")
     if session_path is None:
@@ -239,14 +314,18 @@ def send_verification_code(session_path, code):
         data = owned_container(read_state())
         if not data or not data["State"]["Running"] or json.loads(receipt) != [data["Id"], data["State"]["StartedAt"]]:
             raise RuntimeError("当前服务会话已结束。")
+        if len(ports()) == 2:
+            raise VerificationPromptError("下载服务已就绪，无需输入验证码。")
         try:
             fd = os.open(path.with_suffix(".otp"), os.O_WRONLY | os.O_NONBLOCK | os.O_NOFOLLOW)
         except OSError:
             raise RuntimeError("请等待服务终端显示验证码提示，也可以直接在该终端输入。") from None
         try:
-            info = os.fstat(fd)
-            if not stat.S_ISFIFO(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077:
+            identity = _fifo_identity(os.fstat(fd))
+            if not identity:
                 raise RuntimeError("无效的会话输入通道。")
+            if expected_prompt is not None and identity != expected_prompt:
+                raise VerificationPromptError("验证码提示已更新，请按当前提示重新输入。")
             os.write(fd, code.encode("ascii") + b"\n")
         finally:
             os.close(fd)
@@ -259,7 +338,6 @@ def attach_with_terminal(session, container):
     import termios
     import tty
     from contextlib import ExitStack
-    prompt = re.compile(rb"verification\s*code|two[- ]factor.{0,28}code|security\s*code|one[- ]time\s*(?:code|password)|\bOTP\b|\b2FA\b|" + "验证码".encode(), re.I)
     channel = session.with_suffix(".otp")
     terminal = sys.stdin.fileno()
     master, slave = pty.openpty()
@@ -286,43 +364,84 @@ def attach_with_terminal(session, container):
         selector.register(master, selectors.EVENT_READ)
         selector.register(terminal, selectors.EVENT_READ)
         reader = None
-        tail = b""
+        pending_line = b""
+        ended_cr = False
+        line_number = 0
+        prompt_line = None
+        prompt_due = None
+        mount_tail = b""
+        mount_denied = False
         def close_prompt():
-            nonlocal reader, tail
-            tail = b""
+            nonlocal reader, prompt_due
+            prompt_due = None
             if reader is not None:
                 channel.unlink(missing_ok=True)
                 selector.unregister(reader)
                 os.close(reader)
                 reader = None
         stack.callback(close_prompt)
-        while proc.poll() is None:
-            for event, _ in selector.select(timeout=0.3):
+        while True:
+            exited = proc.poll() is not None
+            timeout = 0.3 if prompt_due is None else max(0, min(0.3, prompt_due - time.monotonic()))
+            events = selector.select(timeout=0 if exited else timeout)
+            if exited:
+                # The child may have written a final diagnostic immediately before exit.
+                events = [(key, mask) for key, mask in events if key.fd == master]
+                if not events:
+                    break
+            for event, _ in events:
                 if event.fd == master:
                     block = os.read(master, 4096)
                     if not block:
-                        return
+                        selector.unregister(master)
+                        proc.wait()
+                        break
                     sys.stdout.buffer.write(block)
                     sys.stdout.buffer.flush()
-                    tail = (tail + block)[-256:]
-                    if reader is None and prompt.search(tail):
-                        os.mkfifo(channel, 0o600)
-                        reader = os.open(channel, os.O_RDWR | os.O_NONBLOCK | os.O_NOFOLLOW)
-                        selector.register(reader, selectors.EVENT_READ)
+                    mount_chunk = mount_tail + block
+                    mount_denied |= MOUNT_DENIED in mount_chunk
+                    mount_tail = mount_chunk[-(len(MOUNT_DENIED) - 1):]
+                    if ended_cr:
+                        block = block.removeprefix(b"\n")
+                    if not block:
+                        continue
+                    ended_cr = block.endswith(b"\r")
+                    lines = re.split(rb"\r\n|[\r\n]", pending_line + block)
+                    line_number += len(lines) - 1
+                    pending_line = lines[-1]
+                    candidate = pending_line or (lines[-2] if len(lines) > 1 else b"")
+                    candidate_line = line_number if pending_line else line_number - 1
+                    matches = is_otp_prompt(candidate.decode("utf-8", "replace"))
+                    if not (matches and reader is not None and candidate_line == prompt_line):
+                        close_prompt()
+                        if matches:
+                            prompt_line = candidate_line
+                            prompt_due = time.monotonic() + OTP_PAUSE
+                    if len(pending_line) > 8192:
+                        pending_line = b"\0"  # Ignore the rest of an overlong diagnostic line.
                 elif event.fd == terminal:
                     block = os.read(terminal, 4096)
                     if not block:
                         return
-                    if reader is not None:
-                        close_prompt()
+                    close_prompt()
+                    pending_line = b""
                     os.write(master, block)
                 elif reader is not None and event.fd == reader:
                     message = os.read(reader, 64)
                     close_prompt()
-                    if re.fullmatch(rb"[0-9]{6}\n", message):
+                    pending_line = b""
+                    if re.fullmatch(rb"[0-9]{6}\n", message) and len(ports()) != 2:
                         os.write(master, message.rstrip() + b"\r")
+            if prompt_due is not None and time.monotonic() >= prompt_due and proc.poll() is None:
+                prompt_due = None
+                if len(ports()) != 2:
+                    os.mkfifo(channel, 0o600)
+                    reader = os.open(channel, os.O_RDWR | os.O_NONBLOCK | os.O_NOFOLLOW)
+                    selector.register(reader, selectors.EVENT_READ)
         if proc.returncode:
-            raise RuntimeError(f"服务终端已退出（{proc.returncode}）。")
+            if mount_denied:
+                raise ServiceTerminalError("下载服务启动失败。Docker 拒绝容器挂载 /dev/urandom。请回到工作台检查下载环境。")
+            raise ServiceTerminalError(f"下载服务已退出（退出码 {proc.returncode}）。请查看上方的终端提示。")
 
 
 def start(session=None):
@@ -351,7 +470,7 @@ def start(session=None):
             json.dump([data["Id"], data["State"]["StartedAt"]], stream)
             stream.flush()
         try:
-            if not manual and sys.stdin.isatty() and sys.stdout.isatty():
+            if sys.stdin.isatty() and sys.stdout.isatty():
                 attach_with_terminal(session, data["Id"])
             else:
                 call("attach", data["Id"], capture=False)
@@ -396,7 +515,7 @@ def main(argv=None):
         path = ROOT / "service-runtime" / args.session
         try:
             if path.exists():
-                start(path)
+                start_from_terminal(path)
         finally:
             # Preserve a running instance receipt if Terminal detached early.
             with locked_session(path) as stream:
@@ -408,7 +527,14 @@ def main(argv=None):
                         path.unlink()
             path.with_suffix(".command").unlink(missing_ok=True)
     else:
-        start()
+        start_from_terminal()
+
+
+def start_from_terminal(session=None):
+    try:
+        start(session)
+    except ServiceTerminalError as error:
+        raise SystemExit(str(error)) from None
 
 
 if __name__ == "__main__":

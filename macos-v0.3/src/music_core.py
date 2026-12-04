@@ -76,8 +76,12 @@ class Settings:
     dsp_bit_depth: str = "original"
     dsp_loudness: str = "none"
     folder_layout: str = "artist_album"
+    transcode_output: str = ""
 
     def __post_init__(self):
+        self.transcode_output = self.transcode_output.strip()
+        if self.transcode_output and not Path(self.transcode_output).is_absolute():
+            self.transcode_output = str((ROOT / self.transcode_output).resolve())
         if self.aac_encoder not in {"fdkaac", "coreaudio"}:
             raise ValueError("AAC 编码器须为 coreaudio 或 fdkaac")
         if self.folder_layout not in FOLDER_LAYOUT_LABELS:
@@ -100,6 +104,10 @@ class Settings:
     def service_script(self):
         return ROOT / "打开独立解密服务.command"
 
+    @property
+    def effective_transcode_output(self) -> Path:
+        return Path(self.transcode_output) if self.transcode_output.strip() else Path(self.output)
+
     @classmethod
     def load(cls):
         if not CONFIG.exists():
@@ -120,7 +128,7 @@ class Settings:
         data = dataclasses.asdict(self)
         if getattr(sys, "frozen", False) and Path(self.freac) == freac():
             data.pop("freac")
-        for key in ("amdl_root", "freac", "output", "musictag"):
+        for key in ("amdl_root", "freac", "output", "musictag", "transcode_output"):
             if not data.get(key):
                 continue
             path = Path(data[key]).resolve()
@@ -143,6 +151,10 @@ class Settings:
                 raise ValueError("AMDL 引擎旁缺少 config.yaml")
         if not str(self.output).strip() or not Path(self.output).is_absolute():
             raise ValueError("请选择音乐库的绝对路径")
+        if not download and self.transcode_output:
+            path = self.effective_transcode_output
+            if not path.is_absolute() or (path.exists() and not path.is_dir()):
+                raise ValueError(f"请选择有效的转码输出目录：{path}")
 
 
 def _darwin_rename_exclusive(source, destination):
@@ -685,7 +697,7 @@ class Pipeline:
                              and options.loudness != "ebu_r128")
                 if unchanged and pcm is None:
                     pcm = self.pcm_hash(source)
-                target = (download_stage or Path(self.settings.output)) / profile.folder / relative.with_suffix(profile.extension)
+                target = (download_stage or self.settings.effective_transcode_output) / profile.folder / relative.with_suffix(profile.extension)
                 result = self.encode(source, target, profile, options, prepared, metadata=metadata,
                                      result_id=label, source_pcm=pcm if unchanged else None)
             except Exception as exc:
@@ -781,7 +793,8 @@ class Pipeline:
             if verified:
                 self.downloads.append(dict(url=url, status="已跳过", audio_files=len(verified), folder=str(Path(verified[0]).parent)))
                 output = verified[0] if item["kind"] == "song" else str(Path(verified[0]).parent)
-                self.emit("queue_item", dict(item, status="已跳过", progress=100, detail=verified[0], output=output))
+                self.emit("queue_item", dict(item, status="已跳过", progress=100, detail=verified[0], output=output,
+                                             archived_files=verified))
                 self.log(f"已跳过曲库中校验通过的音频：{verified[0]}")
             else:
                 pending.append(item)
@@ -857,6 +870,7 @@ class Pipeline:
             row = dict(self.stream_rows.get(url, item), status=record["status"], detail="；".join(record["alerts"]))
             if record["status"] in ("完成", "已跳过"):
                 row["progress"] = 100
+                row["archived_files"] = [entry["path"] for entry in record["verified"]]
                 row["output"] = record["verified"][0]["path"] if item["kind"] == "song" else record["folder"]
             children = [r for key, r in self.stream_rows.items() if key != url]
             verified_names = {}

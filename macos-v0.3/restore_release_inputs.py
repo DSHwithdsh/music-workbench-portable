@@ -1,4 +1,4 @@
-"""Restore the hash-pinned native inputs also shipped in the v0.3.0 Mac BuildKit."""
+"""Restore the hash-pinned native inputs also shipped in the v0.3.1 Mac BuildKit."""
 import hashlib
 from pathlib import Path
 import shutil

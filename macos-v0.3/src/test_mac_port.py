@@ -59,6 +59,28 @@ class MacPortTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "不属于"):
                     service.read_state()
 
+    def test_service_upgrade_keeps_previous_receipt_on_failure_or_active_session(self):
+        with tempfile.TemporaryDirectory() as temp, patch.object(service, "ROOT", Path(temp)):
+            root = Path(temp) / "service-runtime"
+            (root / "account").mkdir(parents=True)
+            old = {"id": "a" * 32, "name": service.PREFIX + "a" * 12}
+            service.save_state(root, old)
+            old_container = {"Config": {"Image": service.LEGACY_IMAGE}, "State": {"Running": True}}
+            with patch.object(service, "owned_container", return_value=old_container), patch.object(service, "call") as docker:
+                with self.assertRaisesRegex(RuntimeError, "先.*停止"):
+                    service.prepare_container(root, lambda msg: None, None)
+                docker.assert_not_called()
+            old_container["State"]["Running"] = False
+            labels = {service.RUNTIME_LABEL: service.RUNTIME_VERSION, "org.musicworkbench.wrapper-sha256": service.WRAPPER_SHA}
+            image = SimpleNamespace(returncode=0, stdout=json.dumps([{"Config": {"Labels": labels}}]))
+            with (patch.object(service, "owned_container", side_effect=[old_container, None]),
+                  patch.object(service.subprocess, "run", return_value=image),
+                  patch.object(service, "call", side_effect=RuntimeError("could not create")) as docker):
+                with self.assertRaisesRegex(RuntimeError, "could not create"):
+                    service.prepare_container(root, lambda msg: None, None)
+                self.assertEqual(docker.call_args.args[0], "create")
+            self.assertEqual(service.read_state(), old)
+
     def test_foreign_container_label_cannot_be_operated(self):
         response = SimpleNamespace(returncode=0, stdout=json.dumps([{"Config": {"Labels": {service.LABEL: "other"}}}]))
         with patch.object(service.subprocess, "run", return_value=response):

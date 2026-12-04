@@ -32,21 +32,19 @@ class LibraryBrowser(ttk.Frame):
         self.query, self.artist, self.fmt = (tk.StringVar(self, value=v) for v in ("", "全部艺人", "全部格式"))
         self.view = tk.StringVar(self, value="专辑网格")
         self.note = tk.StringVar(self, value="选择刷新曲库以载入本地音乐")
-        head = ttk.Frame(self)
-        head.pack(fill="x")
-        ttk.Label(head, text="我的音乐库", style="Heading.TLabel").pack(side="left")
+        head = app.heading(self, "我的音乐库")
         ttk.Button(head, text="刷新曲库", command=self.refresh).pack(side="right")
-        ttk.Button(head, text="打开所在文件夹", command=self.reveal_selected).pack(side="right", padx=px(4))
+        ttk.Button(head, text="打开所在文件夹", command=self.reveal_selected).pack(side="right", padx=px(0, 6))
         for label in ("曲目列表", "专辑网格"):
-            ttk.Radiobutton(head, text=label, value=label, variable=self.view, command=self.render).pack(side="right", padx=px(4))
+            ttk.Radiobutton(head, text=label, value=label, variable=self.view, command=self.render).pack(side="right", padx=px(0, 6))
         bar = ttk.Frame(self)
-        bar.pack(fill="x", pady=px(8))
-        ttk.Label(bar, text="搜索").pack(side="left", padx=px(0, 7))
+        bar.pack(fill="x", pady=px(0, 8))
+        ttk.Label(bar, text="搜索").pack(side="left", padx=px(0, 6))
         ttk.Entry(bar, textvariable=self.query, width=12).pack(side="left", fill="x", expand=True)
         self.filters = []
         for var in (self.artist, self.fmt):
             box = ttk.Combobox(bar, textvariable=var, values=(var.get(),), state="readonly", width=12)
-            box.pack(side="left", padx=px(5, 0))
+            box.pack(side="left", padx=px(6, 0))
             self.filters.append(box)
         info = ttk.Frame(self)
         info.pack(fill="x", pady=px(0, 5))
@@ -72,8 +70,9 @@ class LibraryBrowser(ttk.Frame):
         self.tree = ttk.Treeview(self.body, columns=("title", "artist", "album", "quality", "duration"), show="headings")
         for key, label, width in (("title", "曲目", 210), ("artist", "艺人", 120), ("album", "专辑", 145),
                                   ("quality", "音质规格", 142), ("duration", "时长", 65)):
-            self.tree.heading(key, text=label, anchor="w")
-            self.tree.column(key, width=px(width), minwidth=px(45))
+            anchor = {"duration": "e", "quality": "center"}.get(key, "w")
+            self.tree.heading(key, text=label, anchor=anchor)
+            self.tree.column(key, anchor=anchor, width=px(width), minwidth=px(45))
         self.tree.bind("<Double-1>", lambda e: self.play_row(self.tree.identify_row(e.y)))
         self.tree.bind("<Return>", lambda _: self.play_row(self.tree.focus()))
         self.track_menu = bind_context_menu(self.tree, [
@@ -81,11 +80,14 @@ class LibraryBrowser(ttk.Frame):
             ("打开所在文件夹（定位文件）", self.reveal_selected), None,
             ("在「标签与歌词」中编辑", lambda: app.edit_local_files(self.selected_paths())),
             ("发送到「本地转码」", lambda: app.convert_local_files(self.selected_paths())), None,
-            ("复制文件路径", lambda: app.copy_lines(self.selected_paths())),
+            ("复制完整文件路径", lambda: app.copy_lines(self.selected_paths())),
+            ("复制所在文件夹路径", lambda: app.copy_folders(self.selected_paths())),
             ("复制歌名与艺人", lambda: app.copy_lines(f"{t['title']} - {t['artist']}" for t in self.selected_tracks())),
             None, ("删除本地文件…", self.delete_selected)])
         self.album_menu = bind_context_menu(self.canvas, [
             ("打开专辑目录", self.reveal_selected),
+            ("复制专辑文件夹路径", lambda: app.copy_folders(self.selected_paths())),
+            ("复制完整文件路径", lambda: app.copy_lines(self.selected_paths())),
             ("在「标签与歌词」中批量编辑整专", lambda: app.edit_local_files(self.selected_paths())),
             ("发送到「本地转码」", lambda: app.convert_local_files(self.selected_paths()))], select=self.select_card)
         for var in (self.query, self.artist, self.fmt):

@@ -47,6 +47,8 @@ class ProfileTests(unittest.TestCase):
             music_core.CONFIG.write_text('{"storefront":"jp","workers":2}', encoding="utf-8")
             settings = Settings.load()
             self.assertEqual(settings.active_transcode_preset, "aac_256")
+            self.assertEqual(settings.transcode_output, "")
+            self.assertEqual(settings.effective_transcode_output, Path(settings.output))
             dsp = engine.DspOptions("44100", "24", "replaygain")
             profile = engine.save_custom_preset(settings, "档案", "flac", compression=8, dsp=dsp)
             settings.dsp_sample_rate, settings.dsp_bit_depth, settings.dsp_loudness = "44100", "24", "replaygain"

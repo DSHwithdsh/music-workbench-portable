@@ -53,9 +53,7 @@ class TagPanel(ttk.Frame):
         self.plan_version = 0
         self.plan_running = False
         self.plan_data = None
-        header = ttk.Frame(self)
-        header.pack(fill="x", pady=px(0, 6))
-        ttk.Label(header, text="MusicTag Studio", style="Heading.TLabel").pack(side="left")
+        header = self.app.heading(self, "MusicTag Studio")
         self.button(header, "选择文件", self.pick_files).pack(side="right")
         self.button(header, "选择文件夹", self.pick_folder).pack(side="right", padx=px(6))
         ttk.Button(header, text="打开所在文件夹", command=self.reveal_selected).pack(side="right")
@@ -88,7 +86,8 @@ class TagPanel(ttk.Frame):
             ("试听此曲目", self.play_selected),
             ("自动匹配所选标签与歌词", self.match_selected),
             ("发送到「本地转码」", lambda: self.app.convert_local_files(self.selected_paths())), None,
-            ("复制文件路径", lambda: self.app.copy_lines(self.selected_paths())),
+            ("复制完整文件路径", lambda: self.app.copy_lines(self.selected_paths())),
+            ("复制所在文件夹路径", lambda: self.app.copy_folders(self.selected_paths())),
             ("从当前列表移除（不删文件）", self.remove_selected)])
         self.notebook = ttk.Notebook(self, style="Studio.TNotebook")
         self.notebook.pack(fill="both", expand=True, pady=px(6, 3))
@@ -116,15 +115,17 @@ class TagPanel(ttk.Frame):
         grid = ttk.Frame(tab)
         grid.pack(fill="x")
         self.field_vars = {}
+        for col in range(0, 8, 2):
+            grid.columnconfigure(col, minsize=px(64), uniform="tag_label")
+            grid.columnconfigure(col + 1, weight=1, uniform="tag_entry")
         for index, (key, label) in enumerate(LABELS.items()):
             row, col = divmod(index, 4)
             col *= 2
             var = self.field_vars[key] = tk.StringVar()
-            ttk.Label(grid, text=label).grid(row=row, column=col, sticky="w", padx=px(0, 4))
+            ttk.Label(grid, text=label).grid(row=row, column=col, sticky="w", padx=px(0, 6))
             entry = ttk.Entry(grid, textvariable=var, width=6)
-            entry.grid(row=row, column=col + 1, sticky="ew", padx=px(0, 8), pady=px(2),
+            entry.grid(row=row, column=col + 1, sticky="ew", padx=px(0, 6), pady=px(2),
                        columnspan=7 if key == "comment" else 1)
-            grid.columnconfigure(col + 1, weight=1)
             entry.bind("<FocusIn>", lambda e, v=var: v.set("") if v.get() == KEEP and len(self.selected()) > 1 else None)
             entry.bind("<FocusOut>", lambda e, v=var: v.set(KEEP) if not v.get() and len(self.selected()) > 1 else None)
         actions = ttk.Frame(tab)
@@ -132,7 +133,7 @@ class TagPanel(ttk.Frame):
         for label, cmd in (("保存标签", self.save_fields), ("自动匹配", self.match_selected),
                            ("候选与预览", self.choose_candidates), ("写入匹配", self.write_selected),
                            ("匹配选项", self.match_options), ("恢复备份", self.restore_backup)):
-            self.button(actions, label, cmd, accent=label == "保存标签").pack(side="left", padx=px(0, 4))
+            self.button(actions, label, cmd, accent=label == "保存标签").pack(side="left", padx=px(0, 6))
         self.clear_vars = {key: tk.BooleanVar() for key in LABELS}
         clear_button = ttk.Menubutton(note, text="清空字段")
         menu = tk.Menu(clear_button, tearoff=False)
@@ -154,8 +155,8 @@ class TagPanel(ttk.Frame):
         ttk.Label(tools, textvariable=self.cover_info, style="Muted.TLabel").pack(anchor="w")
         self.cover_query = tk.StringVar()
         search = ttk.Frame(tools)
-        search.pack(fill="x", pady=px(4, 0))
-        ttk.Label(search, text="检索词").pack(side="left", padx=px(0, 4))
+        search.pack(fill="x", pady=px(6, 0))
+        ttk.Label(search, text="检索词").pack(side="left", padx=px(0, 6))
         ttk.Entry(search, textvariable=self.cover_query, width=10).pack(side="left", fill="x", expand=True)
         self.limit_cover = tk.BooleanVar()
         ttk.Checkbutton(tools, text="限制尺寸 ≤ 1000px（车机兼容）", variable=self.limit_cover).pack(anchor="w", pady=px(6))
@@ -163,7 +164,7 @@ class TagPanel(ttk.Frame):
         bar.pack(anchor="w")
         for label, cmd in (("搜索 Apple Music 封面", self.search_cover), ("本地图片替换", self.import_cover),
                            ("导出封面", self.save_cover)):
-            self.button(bar, label, cmd).pack(side="left", padx=px(0, 4))
+            self.button(bar, label, cmd).pack(side="left", padx=px(0, 6))
 
     def build_lyrics(self, tab):
         px = self.app.px
@@ -171,10 +172,11 @@ class TagPanel(ttk.Frame):
         panes.pack(fill="both", expand=True)
         for col, label in enumerate(("内嵌歌词 · 编辑稿", "同目录 LRC")):
             panes.columnconfigure(col, weight=1, uniform="lyrics")
-            ttk.Label(panes, text=label, style="Muted.TLabel").grid(row=0, column=col, sticky="w")
+            gap = px(0, 3) if col == 0 else px(3, 0)
+            ttk.Label(panes, text=label, style="Muted.TLabel").grid(row=0, column=col, sticky="w", padx=gap)
             box = scrolledtext.ScrolledText(panes, width=10, height=3, wrap="word", font=("PingFang SC", 10),
                                             relief="flat", bg="#f5f5f7", padx=px(6), pady=px(3), undo=True)
-            box.grid(row=1, column=col, sticky="nsew", padx=px(0, 4))
+            box.grid(row=1, column=col, sticky="nsew", padx=gap)
             if col == 0:
                 self.lyrics_box = box
             else:
@@ -185,15 +187,15 @@ class TagPanel(ttk.Frame):
         bar.pack(fill="x", pady=px(4, 0))
         for label, cmd in (("加载同目录 LRC", self.load_lrc), ("在线搜索歌词", self.find_lyrics),
                            ("保存到内嵌标签", self.save_lyrics), ("导出内嵌为 .lrc", self.export_lrc)):
-            self.button(bar, label, cmd, accent=cmd == self.save_lyrics).pack(side="left", padx=px(0, 4))
+            self.button(bar, label, cmd, accent=cmd == self.save_lyrics).pack(side="left", padx=px(0, 6))
         shift = ttk.Frame(tab)
-        shift.pack(fill="x", pady=px(3, 0))
-        ttk.Label(shift, text="时间偏移").pack(side="left")
+        shift.pack(fill="x", pady=px(6, 0))
+        ttk.Label(shift, text="时间偏移").pack(side="left", padx=px(0, 6))
         for ms in (-500, 500):
-            self.button(shift, f"{ms:+} ms", lambda d=ms: self.shift_lyrics(d)).pack(side="left", padx=px(4))
+            self.button(shift, f"{ms:+} ms", lambda d=ms: self.shift_lyrics(d)).pack(side="left", padx=px(0, 6))
         self.delta = tk.StringVar(value="0")
         ttk.Entry(shift, width=7, textvariable=self.delta).pack(side="left")
-        ttk.Label(shift, text="ms").pack(side="left", padx=px(3))
+        ttk.Label(shift, text="ms").pack(side="left", padx=px(6))
         self.button(shift, "应用到预览", self.shift_lyrics).pack(side="left")
 
     def build_organizer(self, tab):
@@ -203,20 +205,19 @@ class TagPanel(ttk.Frame):
         self.org_base = tk.StringVar(value=self.folder.get())
         bar = ttk.Frame(tab)
         bar.pack(fill="x")
+        bar.columnconfigure(1, weight=1)
         ttk.Combobox(bar, textvariable=self.org_mode, values=("标签 → 路径", "路径 → 标签"),
-                     width=10, state="readonly").pack(side="left")
-        ttk.Combobox(bar, textvariable=self.template, values=TEMPLATES, width=12).pack(side="left", fill="x", expand=True, padx=px(5))
-        self.button(bar, "预览改动", self.queue_plan).pack(side="left")
-        self.button(bar, "确认执行", self.apply_plan, accent=True).pack(side="left", padx=px(4, 0))
-        base = ttk.Frame(tab)
-        base.pack(fill="x", pady=px(3))
-        ttk.Label(base, text="目标根目录").pack(side="left")
-        ttk.Entry(base, width=10, textvariable=self.org_base).pack(side="left", fill="x", expand=True, padx=px(5))
+                     width=10, state="readonly").grid(row=0, column=0)
+        ttk.Combobox(bar, textvariable=self.template, values=TEMPLATES, width=12).grid(row=0, column=1, sticky="ew", padx=px(6))
+        self.button(bar, "预览改动", self.queue_plan).grid(row=0, column=2)
+        self.button(bar, "确认执行", self.apply_plan, accent=True).grid(row=0, column=3, padx=px(6, 0))
+        ttk.Label(bar, text="目标根目录").grid(row=1, column=0, sticky="w")
+        ttk.Entry(bar, width=10, textvariable=self.org_base).grid(row=1, column=1, columnspan=2, sticky="ew", padx=px(6, 0), pady=px(6))
         def pick():
             value = filedialog.askdirectory(parent=self, title="选择整理后的根目录")
             if value:
                 self.org_base.set(value)
-        self.button(base, "浏览…", pick).pack(side="left")
+        self.button(bar, "浏览…", pick).grid(row=1, column=3, sticky="ew", padx=px(6, 0))
         table = ttk.Frame(tab)
         table.pack(fill="both", expand=True)
         self.plan_table = ttk.Treeview(table, columns=("source", "target", "result"), show="headings", height=2)

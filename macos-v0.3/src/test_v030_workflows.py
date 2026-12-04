@@ -117,11 +117,37 @@ class LocalWorkflowTests(unittest.TestCase):
         with patch("app_updater.urlopen", side_effect=TimeoutError) as fetch:
             app = self.offline_app()
             app.show_page("convert")
+            custom = self.base / "转码 输出"
+            custom.mkdir()
+            def click(label):
+                bar = next(w for w in app.pages["convert"].winfo_children()
+                           if any(b.winfo_class() == "TButton" and b["text"] == "选择目录…" for b in w.winfo_children()))
+                next(b for b in bar.winfo_children() if b.winfo_class() == "TButton" and b["text"] == label).invoke()
+            self.assertIn("(默认)", app.transcode_path_text.get())
+            with patch("apple_music_ui.filedialog.askdirectory", return_value=str(custom)):
+                click("选择目录…")
+            self.assertEqual(core.Settings.load().effective_transcode_output, custom)
+            self.assertEqual(json.loads(core.CONFIG.read_text(encoding="utf-8"))["transcode_output"], custom.name)
+            self.assertEqual(app.transcode_path_text.get(), str(custom))
+            with patch.object(app, "open_folder") as opened:
+                click("打开目录")
+                opened.assert_called_once_with(custom)
             app.source_mode.set("files")
             app.file_selection = [self.src]
             app.start_convert()
             self.wait(app, lambda: app.last_report and not app.busy)
             self.assertEqual(app.last_report["results"][0]["status"], "完成")
+            self.assertTrue(Path(app.last_report["results"][0]["output"]).is_relative_to(custom))
+            folder = self.base / "inputs"
+            folder.mkdir()
+            shutil.copyfile(self.src, folder / "Folder track.m4a")
+            app.source_mode.set("folder")
+            app.source_folder.set(str(folder))
+            app.start_convert()
+            self.wait(app, lambda: not app.busy)
+            completed, = app.last_report["results"]
+            self.assertEqual(completed["status"], "完成", completed)
+            self.assertTrue(Path(completed["output"]).is_relative_to(custom))
             cue = self.base / "disc.cue"
             cue.write_text('TITLE "Record"\nFILE "Original.m4a" WAVE\nTRACK 01 AUDIO\nTITLE "Part"\nINDEX 01 00:00:00', encoding="utf-8")
             app.cue_sheet = freac_engine.parse_cue(cue, self.pipe.probe)
@@ -130,6 +156,16 @@ class LocalWorkflowTests(unittest.TestCase):
             self.wait(app, lambda: not app.busy)
             self.assertEqual(app.last_report["results"][0]["status"], "完成")
             target = Path(app.last_report["results"][0]["output"])
+            self.assertTrue(target.is_relative_to(custom))
+            self.assertEqual(target.parent.name, cue.stem)
+            click("恢复默认")
+            restored = core.Settings.load()
+            self.assertEqual(restored.transcode_output, "")
+            self.assertEqual(restored.effective_transcode_output, Path(self.settings.output))
+            with patch.object(app, "open_folder") as opened:
+                click("打开目录")
+                opened.assert_called_once_with(restored.effective_transcode_output)
+            self.assertIn("(默认)", app.transcode_path_text.get())
             writer = music_tags.TagWriter(self.settings)
             music_tags.apply_batch_edits([target], {"album": "Offline", "artist": "Artist"}, writer=writer)
             music_tags.replace_cover([target], self.cover, writer=writer)
@@ -148,6 +184,7 @@ class LocalWorkflowTests(unittest.TestCase):
             self.assertEqual(app_updater.check_latest_release()["status"], "error")
 
     def test_end_to_end_post_download_and_verified_skip(self):
+        self.settings.transcode_output = str(self.base / "local-only")
         self.settings.auto_tag_after_download = True
         self.settings.auto_organize_after_download = True
         self.settings.auto_embed_lyrics_after_download = True
@@ -250,6 +287,8 @@ class LocalWorkflowTests(unittest.TestCase):
         self.wait(app, lambda: len(lib.tracks) == 2)
         reveals = self.enterContext(patch.object(app, "reveal_in_explorer"))
         self.right_click(app, lib.canvas, lib.album_menu)
+        lib.album_menu.invoke("复制专辑文件夹路径")
+        self.assertEqual(app.root.clipboard_get(), str(root))
         lib.album_menu.invoke("打开专辑目录")
         reveals.assert_called_once_with(root)
         lib.album_menu.invoke("在「标签与歌词」中批量编辑整专")
@@ -261,7 +300,9 @@ class LocalWorkflowTests(unittest.TestCase):
         self.assertEqual(tags.selected(), [rows[1]])
         tags.track_menu.invoke("打开所在文件夹（定位文件）")
         reveals.assert_called_with(str(files[1]))
-        tags.track_menu.invoke("复制文件路径")
+        tags.track_menu.invoke("复制所在文件夹路径")
+        self.assertEqual(app.root.clipboard_get(), str(root))
+        tags.track_menu.invoke("复制完整文件路径")
         self.assertEqual(app.root.clipboard_get(), str(files[1]))
         player = Mock()
         player.poll.return_value = None
@@ -311,7 +352,9 @@ class LocalWorkflowTests(unittest.TestCase):
         player.send_signal.assert_called_with(signal.SIGCONT)
         lib.track_menu.invoke("复制歌名与艺人")
         self.assertEqual(app.root.clipboard_get(), "One - Artist")
-        lib.track_menu.invoke("复制文件路径")
+        lib.track_menu.invoke("复制所在文件夹路径")
+        self.assertEqual(app.root.clipboard_get(), str(root))
+        lib.track_menu.invoke("复制完整文件路径")
         self.assertEqual(app.root.clipboard_get(), str(files[1]))
         lib.track_menu.invoke("在「标签与歌词」中编辑")
         self.wait(app, lambda: not tags.busy)
@@ -370,6 +413,47 @@ class LocalWorkflowTests(unittest.TestCase):
             retry.assert_called_once_with([TWO], retry=True)
             app.queue_menu.invoke("复制任务链接")
             self.assertEqual(app.root.clipboard_get(), TWO)
+
+    def test_archived_album_and_results_paths_offline(self):
+        app = self.offline_app()
+        app.show_page("queue")
+        app.update_queue_row(dict(url=ALBUM, status="已跳过", source="album-A", output=str(self.base / "gone")))
+        app.queue_tree.selection_set(ALBUM)
+        def result(source, path):
+            key = app.tree.insert("", "end", values=(path.name, "FLAC", "完成", "已归档"))
+            app.row_results[key] = dict(source=source, output=str(path), status="完成")
+            return key
+        other = result("album-B", self.cover)
+        result("album-A", self.base / "gone.flac")
+        selected = result("album-A", self.src)
+        with patch.object(app, "reveal_in_explorer") as reveal, patch.object(app, "open_output") as fallback:
+            app.queue_tabs.select(0)
+            app.queue_menu.invoke("打开所在文件夹（定位文件）")
+            reveal.assert_called_once_with(str(self.src))
+            app.queue_menu.invoke("复制完整文件路径")
+            self.assertEqual(app.root.clipboard_get(), str(self.src))
+            app.queue_rows[ALBUM]["archived_files"] = [str(self.base / "moved.flac")]
+            app.queue_menu.invoke("复制所在文件夹路径")
+            self.assertEqual(app.root.clipboard_get(), str(self.base))
+            app.queue_tabs.select(1)
+            app.tree.selection_set((other, selected))
+            app.tree.focus(selected)
+            app.result_menu.invoke("复制完整文件路径")
+            self.assertEqual(app.root.clipboard_get().splitlines(), [str(self.src), str(self.cover)])
+            app.result_menu.invoke("复制所在文件夹路径")
+            self.assertEqual(app.root.clipboard_get(), str(self.base))
+            app.result_menu.invoke("打开所在文件夹（定位文件）")
+            reveal.assert_called_with(str(self.src))
+            fallback.assert_not_called()
+            app.queue_tabs.select(0)
+            del app.queue_rows[ALBUM]["archived_files"]
+            del app.queue_rows[ALBUM]["source"]
+            app.reveal_queue_selection()
+            fallback.assert_called_once()
+            reveal.assert_called_with(str(self.src))
+            app.row_results.clear()
+            app.reveal_queue_selection()
+            self.assertEqual(fallback.call_count, 2)
 
     def test_offline_settings_cleanup_preview_cancel_apply_and_refresh(self):
         app = self.offline_app()

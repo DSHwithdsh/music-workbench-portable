@@ -175,7 +175,7 @@ def main():
     app = BASE / "dist" / (APP_NAME + ".app")
     plist_path = app / "Contents/Info.plist"
     info = plistlib.loads(plist_path.read_bytes())
-    info.update(CFBundleVersion="300", CFBundleShortVersionString="0.3.0", MusicWorkbenchRuntimeID=str(uuid.uuid4()),
+    info.update(CFBundleVersion="301", CFBundleShortVersionString="0.3.1", MusicWorkbenchRuntimeID=str(uuid.uuid4()),
                 NSHighResolutionCapable=True)
     plist_path.write_bytes(plistlib.dumps(info))
     helpers = app / "Contents/Helpers"
@@ -218,8 +218,8 @@ def main():
         (stage / "Applications").symlink_to("/Applications", target_is_directory=True)
     shutil.copy2(BASE / "Mac安装说明.txt", stage / "Mac安装说明.txt")
     shutil.copy2(BASE / "Mac使用说明.txt", stage / "Mac使用说明.txt")
-    disk = BASE / "dist/MusicWorkbench-0.3.0-arm64.dmg"
-    run(["hdiutil", "create", "-volname", "MusicWorkbench v0.3.0", "-srcfolder", stage, "-ov", "-format", "UDZO", disk])
+    disk = BASE / "dist/MusicWorkbench-0.3.1-arm64.dmg"
+    run(["hdiutil", "create", "-volname", "MusicWorkbench v0.3.1", "-srcfolder", stage, "-ov", "-format", "UDZO", disk])
     mount = BASE / "build" / ("mounted-" + uuid.uuid4().hex[:10])
     mount.mkdir()
     run(["hdiutil", "attach", "-readonly", "-nobrowse", "-mountpoint", mount, disk])

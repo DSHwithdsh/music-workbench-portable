@@ -1,8 +1,7 @@
-FROM --platform=linux/arm64 debian:13.2
+FROM debian:13.2
 WORKDIR /app
-COPY wrapper /app/wrapper
-COPY rootfs /app/rootfs
+COPY rootfs/system /system
 COPY login.sh /app/workbench-login.sh
-RUN chmod +x /app/wrapper /app/workbench-login.sh
+RUN chmod 0755 /system/bin/linker64 /system/bin/main /app/workbench-login.sh
 EXPOSE 10020 20020
 ENTRYPOINT ["/app/workbench-login.sh"]

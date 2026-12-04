@@ -1,4 +1,4 @@
-name: Build MusicWorkbench 0.3.0 for Apple Silicon
+name: Build MusicWorkbench 0.3.1 for Apple Silicon
 on:
   workflow_dispatch:
     inputs:
@@ -14,10 +14,40 @@ on:
         description: Run only the native filesystem diagnostic
         type: boolean
         default: false
+      service_only:
+        description: Run only the native ARM Docker service regression
+        type: boolean
+        default: false
 permissions:
   contents: read
 jobs:
+  service-arm64:
+    if: ${{ !inputs.storage_probe }}
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: candidate
+      - uses: actions/checkout@v4
+        with:
+          ref: 401c433ba3f32d86286c79986c07af34ce7977e0
+          path: installed-030
+          sparse-checkout: macos-v0.3
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.14'
+      - name: Restore pinned ARM64 resources
+        run: python candidate/macos-v0.3/restore_release_inputs.py
+      - name: Exercise the installed service and upgrade with synthetic offline input
+        run: python candidate/macos-v0.3/verify_service_arm64.py installed-030/macos-v0.3 "$RUNNER_TEMP/service-startup.json"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: MusicWorkbench-0.3.1-service-arm64
+          path: ${{ runner.temp }}/service-startup.json
   filesystem-probe:
+    if: ${{ !inputs.service_only }}
     runs-on: xcode-27
     timeout-minutes: 10
     steps:
@@ -45,7 +75,7 @@ jobs:
             ${{ runner.temp }}/probe.jsonl
             ${{ runner.temp }}/probe-tests.log
   apple-silicon:
-    if: ${{ !inputs.storage_probe }}
+    if: ${{ !inputs.storage_probe && !inputs.service_only }}
     runs-on: ${{ inputs.runner }}
     timeout-minutes: 45
     steps:
@@ -66,7 +96,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: MusicWorkbench-0.3.0-macOS-arm64
+          name: MusicWorkbench-0.3.1-macOS-arm64
           path: |
             macos-v0.3/dist/*.dmg
             macos-v0.3/dist/*.sha256
@@ -85,7 +115,7 @@ jobs:
           path: source
       - uses: actions/download-artifact@v4
         with:
-          name: MusicWorkbench-0.3.0-macOS-arm64
+          name: MusicWorkbench-0.3.1-macOS-arm64
       - name: Install the DMG on the system disk and exFAT, then test all four library locations
         shell: bash
         run: |
@@ -93,7 +123,7 @@ jobs:
           test "$(uname -m)" = arm64
           test "$(sw_vers -productVersion | cut -d. -f1)" = 27
           cd dist
-          shasum -a 256 -c MusicWorkbench-0.3.0-arm64.dmg.sha256
+          shasum -a 256 -c MusicWorkbench-0.3.1-arm64.dmg.sha256
           mount="$RUNNER_TEMP/MusicWorkbench-volume"
           mkdir -p "$mount" "$GITHUB_WORKSPACE/mac27"
           volume="/Volumes/MWEXFAT"
@@ -118,7 +148,7 @@ jobs:
           mkdir "$folder"
           app="$folder/MusicWorkbench.app"
           echo "WORKBENCH_TEST_APP=$app" >> "$GITHUB_ENV"
-          hdiutil attach -nobrowse -readonly -mountpoint "$mount" MusicWorkbench-0.3.0-arm64.dmg
+          hdiutil attach -nobrowse -readonly -mountpoint "$mount" MusicWorkbench-0.3.1-arm64.dmg
           test -z "$(find "$mount/MusicWorkbench.app" -type l -print)"
           ditto "$mount/MusicWorkbench.app" "$app"
           system_app="$HOME/Applications/MusicWorkbench.app"
@@ -148,5 +178,5 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: MusicWorkbench-0.3.0-macOS27-checks
+          name: MusicWorkbench-0.3.1-macOS27-checks
           path: mac27/*.json

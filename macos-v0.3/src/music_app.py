@@ -16,6 +16,11 @@ from music_core import SERVICE_OPTIONS, ROOT, Pipeline, Settings, parse_links, s
 from freac_engine import DspOptions, resolve_profile, split_cue
 
 
+def containing_folders(paths) -> list[str]:
+    folders = (p if p.is_dir() else p.parent for p in map(Path, paths))
+    return [str(folder) for folder in dict.fromkeys(folders)]
+
+
 def open_folder(path):
     folder = Path(path).expanduser().resolve()
     folder.mkdir(parents=True, exist_ok=True)
@@ -646,14 +651,14 @@ class MusicApp:
                 if sheet is None:
                     raise ValueError("请先选择 CUE 文件并检查音轨预览")
                 profile = presets[0]
-                folder = Path(settings.output) / profile.folder / sheet.path.stem
+                folder = settings.effective_transcode_output / profile.folder / sheet.path.stem
                 def work(pipe):
                     split_cue(sheet, folder, profile, pipeline=pipe)
             elif self.source_mode.get() == "folder":
                 source_root = Path(self.source_folder.get().strip()).resolve()
                 # Scanning can be expensive; perform it in the worker below.
                 def work(pipe):
-                    files = scan_folder(source_root, settings.output)
+                    files = scan_folder(source_root, settings.effective_transcode_output)
                     pipe.log(f"扫描完成：{len(files)} 个音频文件")
                     pipe.convert(files, source_root, presets)
             else:
@@ -699,7 +704,8 @@ class MusicApp:
         self.phase.set("正在下载；停止将在当前链接完成后生效" if downloading else "正在扫描并校验源音频…")
         self.set_controls(False)
         self.stop_button.configure(state="normal", text="当前链接完成后停止" if downloading else "完成当前曲目后停止")
-        self.append_log(f"任务 {self.pipeline.id} 开始。输出目录：{settings.output}")
+        destination = settings.output if downloading else settings.effective_transcode_output
+        self.append_log(f"任务 {self.pipeline.id} 开始。输出目录：{destination}")
 
         def worker():
             fatal = ""
@@ -824,11 +830,17 @@ class MusicApp:
         except OSError as exc:
             messagebox.showerror("打开所在文件夹", str(exc), parent=self.root)
 
-    def copy_lines(self, lines):
+    def copy_lines(self, lines, notice="已复制到剪贴板"):
         text = "\n".join(map(str, lines))
         if text:
             self.root.clipboard_clear()
             self.root.clipboard_append(text)
+            self.root.update_idletasks()
+            if notice:
+                self.phase.set(notice)
+
+    def copy_folders(self, paths):
+        self.copy_lines(containing_folders(paths), "已复制所在文件夹路径")
 
     def open_output(self):
         value = self.vars["output"].get().strip()

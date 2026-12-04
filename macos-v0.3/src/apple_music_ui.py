@@ -143,6 +143,8 @@ def resolve_download_items(urls, cached, country, retry, settings=None):
 class AppleMusicApp(MusicApp):
     def __init__(self, root, *, interactive=True):
         self.preparing_download = False
+        self.seen_otp_prompt = None
+        self.otp_dialog_open = False
         self.download_request = None
         self.queue_rows = {}
         self.catalog_by_url = {}
@@ -214,27 +216,35 @@ class AppleMusicApp(MusicApp):
         tk.Label(brand, text="Music", font=("PingFang SC", 24, "bold"), fg=INK, bg=SIDE).pack(side="left", padx=px(5))
         self.nav_buttons = {}
         self.nav_markers = {}
+        self.nav_icons = {}
         groups = (
-            ("探索", (("discover", "⌕   搜索发现"),)),
-            ("资料库", (("library", "♫   我的音乐库"), ("tags", "✎   标签与歌词"))),
-            ("工作台", (("queue", "↓   下载与任务"), ("convert", "⇄   本地转码"), ("settings", "⚙   设置"))),
+            ("探索", (("discover", "⌕", "搜索发现"),)),
+            ("资料库", (("library", "♫", "我的音乐库"), ("tags", "✎", "标签与歌词"))),
+            ("工作台", (("queue", "↓", "下载与任务"), ("convert", "⇄", "本地转码"), ("settings", "⚙", "设置"))),
         )
         for group, items in groups:
             tk.Label(sidebar, text=group, bg=SIDE, fg=SECONDARY, font=(FONT, 9)).pack(anchor="w", padx=px(22), pady=px(9, 3))
-            for key, text in items:
+            for key, symbol, text in items:
                 row = Pill(sidebar, SIDE, SIDE, SIDE, px)
                 row.pack(fill="x", padx=px(10), pady=px(1))
                 marker = tk.Frame(row, width=px(3), bg=SIDE)
                 marker.place(x=px(4), rely=0.5, anchor="w", width=px(3), relheight=0.52)
                 button = tk.Button(row, text=text, anchor="w", relief="flat", borderwidth=0,
                                    bg=SIDE, fg=INK, activebackground=SELECTED, activeforeground=RED,
-                                   font=(FONT, 11), padx=px(10), pady=px(5), cursor="hand2",
+                                   font=(FONT, 11), padx=0, pady=px(5), highlightthickness=0, cursor="hand2",
                                    command=lambda k=key: self.show_page(k))
-                button.pack(fill="x", padx=px(10), pady=px(2))
-                button.bind("<Enter>", lambda e, k=key: self.paint_nav(k, hover=True))
-                button.bind("<Leave>", lambda e, k=key: self.paint_nav(k))
+                button.pack(fill="x", padx=px(42, 8), pady=px(2))
+                icon = tk.Label(row, text=symbol, bg=SIDE, fg=INK, font=("Apple Symbols", 12),
+                                cursor="hand2", borderwidth=0, padx=0, pady=0)
+                icon.place(x=px(12), rely=0.5, anchor="w", width=px(24))
+                for target in (row, marker, icon):
+                    target.bind("<Button-1>", lambda e, b=button: b.invoke())
+                for target in (row, marker, icon, button):
+                    target.bind("<Enter>", lambda e, k=key: self.paint_nav(k, hover=True))
+                    target.bind("<Leave>", lambda e, k=key: self.paint_nav(k))
                 self.nav_buttons[key] = button
                 self.nav_markers[key] = marker
+                self.nav_icons[key] = icon
         service_box = card(sidebar, highlightthickness=px(1), padx=px(10), pady=px(10))
         service_box.pack(side="bottom", fill="x", padx=px(10), pady=px(12))
         title = tk.Frame(service_box, bg=CARD)
@@ -337,9 +347,12 @@ class AppleMusicApp(MusicApp):
 
     def heading(self, parent, text, subtitle=""):
         px = self.px
-        ttk.Label(parent, text=text, style="Heading.TLabel").pack(anchor="w")
+        row = ttk.Frame(parent)
+        row.pack(fill="x", pady=px(0, 2 if subtitle else 8))
+        ttk.Label(row, text=text, style="Heading.TLabel").pack(side="left")
         if subtitle:
-            ttk.Label(parent, text=subtitle, style="Muted.TLabel").pack(anchor="w", pady=px(6, 18))
+            ttk.Label(parent, text=subtitle, style="Muted.TLabel").pack(anchor="w", pady=px(0, 8))
+        return row
 
     def build_discover(self, page):
         px = self.px
@@ -402,10 +415,10 @@ class AppleMusicApp(MusicApp):
         self.download_button = ttk.Button(row, text="↓ 开始下载并处理", style="Accent.TButton", command=self.start_download)
         self.download_button.pack(side="left")
         self.retry_button = ttk.Button(row, text="仅重试失败项", command=self.retry_failed, state="disabled")
-        self.retry_button.pack(side="left", padx=px(5))
+        self.retry_button.pack(side="left", padx=px(6, 0))
         self.tag_results_button = ttk.Button(row, text="本次成品自动匹配", command=self.open_tag_results)
-        self.tag_results_button.pack(side="left", padx=px(9))
-        ttk.Button(row, text="打开所在文件夹", command=self.reveal_queue_selection).pack(side="left")
+        self.tag_results_button.pack(side="left", padx=px(6, 0))
+        ttk.Button(row, text="打开所在文件夹", command=self.reveal_queue_selection).pack(side="left", padx=px(6, 0))
         ttk.Button(row, text="查看日志和报告", command=lambda: self.open_folder(ROOT / "logs")).pack(side="right")
         self.links.bind("<<Modified>>", self.preview_links)
         logs = ttk.Frame(page)
@@ -427,8 +440,9 @@ class AppleMusicApp(MusicApp):
         self.queue_tabs.add(frame, text="转码与成品")
         self.queue_tree = ttk.Treeview(downloads, columns=("title", "quality", "progress", "status"), show="headings", height=3)
         for key, title, width in (("title", "曲目/链接", 330), ("quality", "音质规格", 165), ("progress", "进度", 75), ("status", "状态", 100)):
-            self.queue_tree.heading(key, text=title, anchor="w")
-            self.queue_tree.column(key, width=px(width), minwidth=px(45), stretch=key == "title")
+            anchor = {"progress": "e", "status": "center"}.get(key, "w")
+            self.queue_tree.heading(key, text=title, anchor=anchor)
+            self.queue_tree.column(key, anchor=anchor, width=px(width), minwidth=px(45), stretch=key == "title")
         scrollbar = ttk.Scrollbar(downloads, command=self.queue_tree.yview)
         scrollbar.pack(side="right", fill="y")
         self.queue_tree.configure(yscrollcommand=scrollbar.set)
@@ -436,15 +450,20 @@ class AppleMusicApp(MusicApp):
         self.queue_tree.tag_configure("失败", foreground="#c51c35")
         self.queue_tree.tag_configure("已跳过", foreground=SECONDARY)
         self.queue_tree.bind("<Double-1>", self.queue_detail)
+        path_commands = [
+            ("复制完整文件路径", lambda: self.copy_lines(self.queue_selection_paths(files_only=True))),
+            ("复制所在文件夹路径", lambda: self.copy_folders(self.queue_selection_paths())),
+        ]
         self.queue_menu = bind_context_menu(self.queue_tree, [
             ("打开所在文件夹（定位文件）", self.reveal_queue_selection),
             ("仅重试此失败项", self.retry_selected),
-            ("复制任务链接", lambda: self.copy_lines(focused_selection(self.queue_tree)))],
+            *path_commands, ("复制任务链接", lambda: self.copy_lines(focused_selection(self.queue_tree)))],
             prepare=lambda menu: menu.entryconfigure(1, state="normal" if self.retryable_selection() else "disabled"))
         self.tree = ResultTable(frame, columns=("file", "preset", "status", "detail"), show="headings", height=4)
         for key, text, width in (("file", "曲目", 260), ("preset", "格式", 70), ("status", "状态", 120), ("detail", "校验 / 说明", 300)):
-            self.tree.heading(key, text=text)
-            self.tree.column(key, width=px(width), minwidth=px(50))
+            anchor = "center" if key in ("preset", "status") else "w"
+            self.tree.heading(key, text=text, anchor=anchor)
+            self.tree.column(key, anchor=anchor, width=px(width), minwidth=px(50))
         scroll = ttk.Scrollbar(frame, orient="vertical", command=self.tree.yview)
         scroll.pack(side="right", fill="y")
         self.tree.pack(side="left", fill="both", expand=True)
@@ -453,20 +472,44 @@ class AppleMusicApp(MusicApp):
         self.tree.tag_configure("ok", foreground="#248a3d")
         self.tree.tag_configure("skipped", foreground=SECONDARY)
         self.tree.bind("<Double-1>", self.show_result)
-        self.result_menu = bind_context_menu(self.tree, [("打开所在文件夹（定位文件）", self.reveal_queue_selection)])
+        self.result_menu = bind_context_menu(self.tree, [("打开所在文件夹（定位文件）", self.reveal_queue_selection),
+                                                        *path_commands])
         self.row_results = {}
 
-    def reveal_queue_selection(self):
+    def queue_selection_paths(self, *, files_only=False, first=False):
         results = self.queue_tabs.index("current") == 1
         rows = focused_selection(self.tree if results else self.queue_tree)
-        if not rows:
-            self.open_output()
-            return
-        item = (self.row_results if results else self.queue_rows)[rows[0]]
-        if item.get("output") and item["status"] in ("完成", "已跳过", "已验证并跳过"):
-            self.reveal_in_explorer(item["output"])
+        paths = []
+        for key in (rows[:1] if first else rows):
+            item = (self.row_results if results else self.queue_rows).get(key, {})
+            output = item.get("output")
+            target = Path(output) if output else None
+            if target and target.exists() and (not files_only or target.is_file()):
+                paths.append(output)
+                if first or target.is_file() or not item.get("archived_files"):
+                    continue
+            if item.get("status") not in ("完成", "已跳过", "已验证并跳过"):
+                continue
+            archived = [p for p in item.get("archived_files", ()) if p and Path(p).is_file()]
+            if not archived:
+                # Old queue records may only identify their source or archived folder.
+                sources = {s for s in (item.get("source"), item.get("url")) if s}
+                candidates = [r for r in self.row_results.values()
+                              if r.get("output") and Path(r["output"]).is_file()]
+                matches = [r for r in candidates if r.get("source") in sources]
+                if matches:
+                    archived = [r["output"] for r in matches]
+                elif target and target.is_dir():
+                    archived = [r["output"] for r in candidates if Path(r["output"]).is_relative_to(target)]
+            paths.extend(archived)
+        return list(dict.fromkeys(paths))
+
+    def reveal_queue_selection(self):
+        paths = self.queue_selection_paths(first=True)
+        if paths:
+            self.reveal_in_explorer(paths[0])
         else:
-            self.phase.set("所选任务尚无已归档的成品。")
+            self.open_output()
 
     def retryable_selection(self):
         row = self.queue_rows.get(self.queue_tree.focus())
@@ -530,21 +573,57 @@ class AppleMusicApp(MusicApp):
             self.service_log.pack(fill="x")
             self.log_toggle.configure(text="▾ 服务日志面板")
 
-    def quick_code(self):
+    def open_service(self, *, require_confirmation=False):
+        previous = self.service_session
+        opened = super().open_service(require_confirmation=require_confirmation)
+        session = self.service_session
+        if opened and self.service_started_by_app and session is not None and session != previous:
+            self.root.after(400, self.watch_otp_prompt, session)
+        return opened
+
+    def watch_otp_prompt(self, session):
+        if (self.closing or self.service_session != session or not self.service_started_by_app
+                or not session.is_file() or not session.with_suffix(".command").is_file()):
+            return
+        from mac_service import pending_verification_prompt
+        identity = pending_verification_prompt(session)
+        if identity is not None and self.seen_otp_prompt != (session, identity) and not self.otp_dialog_open:
+            self.quick_code(automatic=True)
+        if not self.closing:
+            self.root.after(400, self.watch_otp_prompt, session)
+
+    def quick_code(self, *, automatic=False):
+        from mac_service import VerificationPromptError, pending_verification_prompt, send_verification_code
         session = self.service_session
         if not self.service_started_by_app or session is None or not session.is_file():
-            messagebox.showinfo("发送验证码", "请在启动该服务的终端窗口输入验证码。", parent=self.root)
+            if not automatic:
+                messagebox.showinfo("发送验证码", "请在启动该服务的终端窗口输入验证码。", parent=self.root)
             return
-        code = simpledialog.askstring("双重认证", "请输入 6 位 Apple 验证码", show="●", parent=self.root)
+        identity = pending_verification_prompt(session)
+        if identity is None or self.otp_dialog_open:
+            if not automatic and not self.otp_dialog_open:
+                messagebox.showinfo("发送验证码", "当前登录会话没有等待验证码。", parent=self.root)
+            return
+        self.seen_otp_prompt = (session, identity)
+        if all(service_status().values()):
+            if not automatic:
+                self.phase.set("服务已就绪，无需输入验证码")
+            return
+        self.otp_dialog_open = True
+        try:
+            code = simpledialog.askstring("双重认证", "请输入 6 位 Apple 验证码", show="●", parent=self.root)
+        finally:
+            self.otp_dialog_open = False
         if code is None:
             return
         code = code.strip()
         if not re.fullmatch(r"[0-9]{6}", code):
             messagebox.showerror("发送验证码", "请输入 6 位数字。", parent=self.root)
             return
-        from mac_service import send_verification_code
         try:
-            send_verification_code(session, code)
+            send_verification_code(session, code, expected_prompt=identity)
+        except VerificationPromptError as error:
+            messagebox.showinfo("发送验证码", str(error), parent=self.root)
         except (OSError, RuntimeError, ValueError):
             messagebox.showerror("发送验证码", "请在启动该服务的终端窗口输入验证码。", parent=self.root)
         else:
@@ -561,46 +640,57 @@ class AppleMusicApp(MusicApp):
 
     def build_convert(self, page):
         px = self.px
-        top = ttk.Frame(page)
-        top.pack(fill="x", pady=px(0, 8))
-        ttk.Label(top, text="本地转码", style="Heading.TLabel").pack(side="left")
+        top = self.heading(page, "本地转码")
         self.studio_mode = tk.StringVar(value="batch")
         for text, value in (("整轨 CUE 自动分轨", "cue"), ("文件 / 文件夹批量转码", "batch")):
             ttk.Radiobutton(top, text=text, variable=self.studio_mode, value=value,
-                            command=self.switch_studio_mode).pack(side="right", padx=px(5))
+                            command=self.switch_studio_mode).pack(side="right", padx=px(6, 0))
 
-        panel = card(page, highlightthickness=px(1), padx=px(14), pady=px(9))
+        panel = card(page, highlightthickness=px(1), padx=px(14), pady=px(8))
         panel.pack(fill="x")
         tk.Label(panel, text="编码与质量", font=(FONT, 11, "bold"), fg=INK, bg=CARD).pack(anchor="w")
         row = tk.Frame(panel, bg=CARD)
-        row.pack(fill="x", pady=px(5, 0))
+        row.pack(fill="x", pady=px(6, 0))
         self.profile_box = ttk.Combobox(row, state="readonly", width=16)
         self.profile_box.pack(side="left")
         self.profile_box.bind("<<ComboboxSelected>>", self.select_profile)
         self.quality_label = tk.Label(row, bg=SELECTED, fg="#ac1832", font=(FONT, 9), padx=px(7))
-        self.quality_label.pack(side="left", padx=px(8))
+        self.quality_label.pack(side="left", padx=px(6))
         self.delete_preset_button = ttk.Button(row, text="删除自定义预设", command=self.remove_preset)
         self.delete_preset_button.pack(side="right")
         ttk.Button(row, text="保存为自定义预设", command=self.preset_dialog).pack(side="right", padx=px(6))
 
         dsp = card(page, highlightthickness=px(1), padx=px(14), pady=px(8))
-        dsp.pack(fill="x", pady=px(7, 8))
+        dsp.pack(fill="x", pady=px(8))
         tk.Label(dsp, text="Hi-Res DSP", bg=CARD, fg=INK, font=(FONT, 11, "bold")).pack(anchor="w")
         row = tk.Frame(dsp, bg=CARD)
-        row.pack(fill="x", pady=px(4, 2))
+        row.pack(fill="x", pady=px(6, 2))
         self.dsp_inputs = {}
         for key, title, choices in (
             ("sample_rate", "采样率", {"original": "保持原样", "48000": "48 kHz", "44100": "44.1 kHz"}),
             ("bit_depth", "位深", {"original": "保持原样", "24": "24-bit", "16": "16-bit"}),
             ("loudness", "响度", {"none": "关闭", "replaygain": "ReplayGain", "ebu_r128": "EBU R128"}),
         ):
-            tk.Label(row, text=title, bg=CARD, fg=SECONDARY).pack(side="left", padx=px(0, 4))
+            tk.Label(row, text=title, bg=CARD, fg=SECONDARY, font=(FONT, 10)).pack(side="left", padx=px(0, 6))
             box = ttk.Combobox(row, state="readonly", values=list(choices.values()), width=10)
-            box.pack(side="left", padx=px(0, 13))
+            box.pack(side="left", padx=px(0, 12))
             self.dsp_inputs[key] = (box, choices)
             box.bind("<<ComboboxSelected>>", self.select_dsp)
         tk.Label(dsp, text="位深作用于编码前的 PCM。Opus 固定 48 kHz；ReplayGain 写入播放增益标签。",
                  font=(FONT, 9), fg=SECONDARY, bg=CARD).pack(anchor="w")
+
+        output_bar = ttk.Frame(page)
+        output_bar.pack(fill="x", pady=px(0, 8))
+        ttk.Label(output_bar, text="转码输出目录").pack(side="left", padx=px(0, 6))
+        self.transcode_path_text = tk.StringVar(self.root)
+        ttk.Entry(output_bar, textvariable=self.transcode_path_text, state="readonly", width=1).pack(
+            side="left", fill="x", expand=True)
+        for text, command in (("选择目录…", self.choose_transcode_output),
+                              ("恢复默认", lambda: self.set_transcode_output("")),
+                              ("打开目录", lambda: self.open_folder(self.convert_destination()))):
+            ttk.Button(output_bar, text=text, command=command).pack(side="left", padx=px(6, 0))
+        self.vars["output"].trace_add("write", lambda *_: self.refresh_transcode_path())
+        self.refresh_transcode_path()
 
         actions = ttk.Frame(page)
         actions.pack(fill="x", pady=px(0, 6))
@@ -629,14 +719,32 @@ class AppleMusicApp(MusicApp):
                                      show="headings", height=2)
         for key, label, width in (("number", "音轨", 58), ("title", "曲名", 225), ("artist", "艺人", 150),
                                   ("start", "起始", 88), ("duration", "时长", 88)):
-            self.cue_tree.heading(key, text=label, anchor="w")
-            self.cue_tree.column(key, width=px(width), minwidth=px(45), stretch=key in ("title", "artist"))
+            anchor = {"number": "center", "start": "e", "duration": "e"}.get(key, "w")
+            self.cue_tree.heading(key, text=label, anchor=anchor)
+            self.cue_tree.column(key, anchor=anchor, width=px(width), minwidth=px(45), stretch=key in ("title", "artist"))
         scroll = ttk.Scrollbar(frame, orient="vertical", command=self.cue_tree.yview)
         scroll.pack(side="right", fill="y")
         self.cue_tree.configure(yscrollcommand=scroll.set)
         self.cue_tree.pack(fill="both", expand=True)
         self.refresh_profiles()
         self.switch_studio_mode()
+
+    def convert_destination(self):
+        return Path(self.settings.transcode_output or self.vars["output"].get().strip())
+
+    def refresh_transcode_path(self):
+        hint = "" if self.settings.transcode_output else "(默认) "
+        self.transcode_path_text.set(hint + str(self.convert_destination()))
+
+    def choose_transcode_output(self):
+        path = filedialog.askdirectory(parent=self.root, title="选择转码输出目录",
+                                       initialdir=str(self.convert_destination()))
+        if path:
+            self.set_transcode_output(path)
+
+    def set_transcode_output(self, path):
+        self.persist_studio(dataclasses.replace(self.settings, transcode_output=str(path)))
+        self.refresh_transcode_path()
 
     def update_source_view(self):
         if self.source_mode.get() == "files":
@@ -775,22 +883,28 @@ class AppleMusicApp(MusicApp):
         canvas.bind("<Configure>", lambda event: canvas.itemconfigure(window, width=event.width))
         content.bind("<Configure>", lambda event: canvas.configure(scrollregion=canvas.bbox("all")))
 
-        def section(title):
-            panel = card(content, highlightthickness=px(1), padx=px(14), pady=px(3))
-            panel.pack(fill="x", pady=px(0, 5))
-            tk.Label(panel, text=title, bg=CARD, fg=INK, font=(FONT, 12, "bold")).pack(anchor="w", pady=px(0, 3))
+        def section(title, *, inline=False):
+            panel = card(content, highlightthickness=px(1), padx=px(14), pady=px(2))
+            panel.pack(fill="x", pady=px(0, 4))
+            label = tk.Label(panel, text=title, bg=CARD, fg=INK, font=(FONT, 12, "bold"))
             body = tk.Frame(panel, bg=CARD)
-            body.pack(fill="x")
+            if inline:
+                label.pack(side="left", padx=px(0, 14))
+                body.pack(side="left", fill="x", expand=True)
+            else:
+                label.pack(anchor="w", pady=px(0, 2))
+                body.pack(fill="x")
             return body
 
         grid = section("路径与工具")
+        grid.columnconfigure(0, minsize=px(116))
         grid.columnconfigure(1, weight=1)
         for index, (name, key) in enumerate((("AMDL 安装目录", "amdl_root"), ("freaccmd", "freac"), ("音乐库位置", "output"))):
-            tk.Label(grid, text=name, bg=CARD, fg=SECONDARY, font=(FONT, 10)).grid(row=index, column=0, sticky="w", padx=px(0, 15), pady=px(1))
-            ttk.Entry(grid, textvariable=self.vars[key]).grid(row=index, column=1, sticky="ew", pady=px(1))
-            ttk.Button(grid, text="浏览…", command=lambda k=key: self.browse_setting(k)).grid(row=index, column=2, padx=px(10, 0))
-        ttk.Button(grid, text="打开所在文件夹", command=self.open_output).grid(row=2, column=3, padx=px(5, 0))
-        row = section("下载与地区")
+            tk.Label(grid, text=name, bg=CARD, fg=SECONDARY, font=(FONT, 10)).grid(row=index, column=0, sticky="w", padx=px(0, 6))
+            ttk.Entry(grid, textvariable=self.vars[key], width=1).grid(row=index, column=1, sticky="ew", pady=px(1))
+            ttk.Button(grid, text="浏览…", command=lambda k=key: self.browse_setting(k)).grid(row=index, column=2, padx=px(6, 0))
+        ttk.Button(grid, text="打开所在文件夹", command=self.open_output).grid(row=2, column=3, padx=px(6, 0))
+        row = section("下载与地区", inline=True)
         tk.Label(row, bg=CARD, fg=SECONDARY, font=(FONT, 10), text="并行曲目数").pack(side="left")
         ttk.Spinbox(row, from_=1, to=10, width=4, textvariable=self.vars["workers"]).pack(side="left", padx=px(10, 24))
         tk.Label(row, bg=CARD, fg=SECONDARY, font=(FONT, 10), text="AMDL 商店地区").pack(side="left")
@@ -803,29 +917,32 @@ class AppleMusicApp(MusicApp):
                  bg=CARD, fg=SECONDARY, font=(FONT, 9)).pack(anchor="w")
         ttk.Button(automation, text="准备环境并打开登录服务", command=self.open_service).pack(anchor="w")
         pipeline = section("下载后自动流水线")
+        pipeline.columnconfigure((0, 1), weight=1, uniform="pipeline_options")
         self.automation_vars = {}
         for index, (key, title) in enumerate(AUTOMATION_OPTIONS.items()):
             var = self.automation_vars[key] = tk.BooleanVar(self.root, value=getattr(self.settings, key))
             ttk.Checkbutton(pipeline, text=title, variable=var, style="Card.TCheckbutton").grid(
-                row=index // 2, column=index % 2, sticky="w", padx=px(0, 15))
-        tk.Label(pipeline, text="整理模板（简洁布局取文件名）", bg=CARD, fg=SECONDARY).grid(row=2, column=0, sticky="w")
+                row=index // 2, column=index % 2, sticky="w")
+        fields = tk.Frame(pipeline, bg=CARD)
+        fields.grid(row=2, column=0, columnspan=2, sticky="ew", pady=px(2, 0))
+        fields.columnconfigure(1, weight=1)
+        for row, title in enumerate(("整理模板（简洁布局取文件名）", "下载目录层级")):
+            tk.Label(fields, text=title, bg=CARD, fg=SECONDARY, font=(FONT, 10)).grid(
+                row=row, column=0, sticky="w", padx=px(0, 6))
         self.vars["organize_template"] = tk.StringVar(value=self.settings.organize_template)
-        ttk.Entry(pipeline, textvariable=self.vars["organize_template"]).grid(row=2, column=1, sticky="ew")
-        pipeline.columnconfigure(1, weight=1)
-        layout_row = tk.Frame(pipeline, bg=CARD)
-        layout_row.grid(row=3, column=0, columnspan=2, sticky="ew", pady=px(3))
-        tk.Label(layout_row, text="下载目录层级", bg=CARD, fg=SECONDARY).pack(side="left", padx=px(0, 10))
-        self.layout_box = ttk.Combobox(layout_row, values=tuple(FOLDER_LAYOUT_LABELS.values()),
+        ttk.Entry(fields, textvariable=self.vars["organize_template"]).grid(row=0, column=1, columnspan=2, sticky="ew", pady=px(0, 4))
+        self.layout_box = ttk.Combobox(fields, values=tuple(FOLDER_LAYOUT_LABELS.values()),
                                        state="readonly", width=22)
         self.layout_box.set(FOLDER_LAYOUT_LABELS[self.settings.folder_layout])
-        self.layout_box.pack(side="left")
+        self.layout_box.grid(row=1, column=1, sticky="ew")
         self.layout_box.bind("<<ComboboxSelected>>", self.save_folder_layout)
-        ttk.Button(layout_row, text="整理已有杂乱目录", command=self.flatten_legacy).pack(side="left", padx=px(5))
-        update = section("软件更新")
+        ttk.Button(fields, text="整理已有杂乱目录", command=self.flatten_legacy).grid(row=1, column=2, padx=px(6, 0))
+        update = section("软件更新", inline=True)
         self.update_note = tk.StringVar(value=f"当前版本 {app_updater.APP_VERSION}")
         self.check_button = ttk.Button(update, text="检查更新", command=self.check_updates)
         self.check_button.pack(side="right")
-        tk.Label(update, textvariable=self.update_note, bg=CARD, fg=SECONDARY).pack(side="left")
+        tk.Label(update, textvariable=self.update_note, bg=CARD, fg=SECONDARY, font=(FONT, 10),
+                 anchor="w", justify="left").pack(side="left", fill="x", expand=True, padx=px(0, 6))
         ttk.Label(content, text="搜索栏地区只影响目录检索；实际下载权限由账号决定。\n配置保存在用户的 Application Support 目录，下载服务使用本机 Docker。", style="Muted.TLabel").pack(anchor="w", pady=px(15))
         ttk.Label(content, text="当前音乐库", font=("PingFang SC", 12, "bold")).pack(anchor="w", pady=px(2, 4))
         ttk.Label(content, textvariable=self.vars["output"], style="Muted.TLabel").pack(anchor="w")
@@ -918,6 +1035,7 @@ class AppleMusicApp(MusicApp):
         active = self.current_page == key
         background = SELECTED if active else ("#ebebf0" if hover else SIDE)
         self.nav_buttons[key].configure(bg=background, fg=RED if active else INK)
+        self.nav_icons[key].configure(bg=background, fg=RED if active else INK)
         marker = self.nav_markers[key]
         marker.configure(bg=RED if active else background)
         marker.master.itemconfigure(marker.master.shape, fill=background, outline=background)

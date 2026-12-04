@@ -1,4 +1,4 @@
-Music 工作台 0.3.0 · Apple Silicon
+Music 工作台 0.3.1 · Apple Silicon
 
 打开 DMG，把 MusicWorkbench 拖入「应用程序」或外置硬盘上的工作台文件夹，然后从该位置打开。
 音乐库可以单独选择位置。在「设置」中选择输出目录，可以把应用放在系统盘、音乐存在外置盘，也可以把应用放在外置盘、音乐存在系统盘。使用外置音乐库前请先接好硬盘。
@@ -6,6 +6,7 @@ exFAT 外置盘可以直接存放新版 MusicWorkbench.app。请复制整个应�
 升级时先退出旧版，再替换应用。个人设置、任务记录和标签备份保存在
 ~/Library/Application Support/MusicWorkbenchMac-v0.2，默认音乐目录为 ~/Music/MusicWorkbench。
 如果旧版曾提示找不到 docker-credential-desktop，请打开原位置的新版工作台，再点「一键准备下载环境」。已有的 Docker Desktop 可以继续使用。
+如果旧版登录终端显示 mount /dev/urandom failed，请关闭该终端，升级应用并点「一键准备下载环境」。工作台会创建新版下载服务，沿用原账号目录。终端提示后再登录。
 
 本地转码、标签和歌词编辑可直接使用。搜索曲目、匹配标签和在线歌词需要联网。
 音乐库、试听、CUE 分轨、封面和目录整理也可直接使用。若你只处理本地音乐，打开工作台即可开始。
