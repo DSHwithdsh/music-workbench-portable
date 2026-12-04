@@ -231,6 +231,8 @@ def main():
         (stage / "Applications").symlink_to("/Applications", target_is_directory=True)
     shutil.copy2(BASE / "Mac安装说明.txt", stage / "Mac安装说明.txt")
     shutil.copy2(BASE / "Mac使用说明.txt", stage / "Mac使用说明.txt")
+    changelog = BASE.parent / "CHANGELOG-v0.3.2.md"
+    shutil.copy2(changelog, stage / "更新日志.md")
     disk = BASE / "dist/MusicWorkbench-0.3.2-arm64.dmg"
     run(["hdiutil", "create", "-volname", "MusicWorkbench v0.3.2", "-srcfolder", stage, "-ov", "-format", "UDZO", disk])
     mount = BASE / "build" / ("mounted-" + uuid.uuid4().hex[:10])
@@ -238,6 +240,7 @@ def main():
     run(["hdiutil", "attach", "-readonly", "-nobrowse", "-mountpoint", mount, disk])
     try:
         installed = mount / app.name
+        assert (mount / "更新日志.md").read_bytes() == changelog.read_bytes()
         run(["codesign", "--verify", "--deep", "--strict", installed])
         entry = installed / "Contents/MacOS" / APP_NAME
         run(["lipo", entry, "-verify_arch", "arm64"])

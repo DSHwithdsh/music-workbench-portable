@@ -105,6 +105,9 @@ def write_package(source, payload, output, version):
     for path in sorted(source.glob("*.py")):
         shutil.copy2(path, packaged_sources)
     shutil.copy2(ROOT / "使用说明.md", payload / "使用说明.md")
+    notes = ROOT / f"CHANGELOG-v{version}.md"
+    if notes.is_file():
+        shutil.copy2(notes, payload / "更新日志.md")
     info = {
         "version": version,
         "platform": "Windows x64",
