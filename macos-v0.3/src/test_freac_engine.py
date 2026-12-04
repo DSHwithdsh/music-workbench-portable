@@ -10,6 +10,7 @@ from unittest.mock import patch
 
 import freac_engine as engine
 import music_core
+from mac_files import remove_private_tree
 from music_core import Pipeline, Settings
 from music_tags import mutagen
 from mutagen.id3 import APIC, COMM, TALB, TCOM, TIT2, TPE1, TXXX, USLT
@@ -68,9 +69,8 @@ class ProfileTests(unittest.TestCase):
 class NativeCodecTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.temp = tempfile.TemporaryDirectory(dir=os.environ.get("MUSIC_WORKBENCH_TEST_OUTPUT"))
-        cls.addClassCleanup(cls.temp.cleanup)
-        cls.base = Path(cls.temp.name)
+        cls.base = Path(tempfile.mkdtemp(dir=os.environ.get("MUSIC_WORKBENCH_TEST_OUTPUT")))
+        cls.addClassCleanup(remove_private_tree, cls.base)
         root_patch = patch.object(music_core, "ROOT", cls.base)
         root_patch.start()
         cls.addClassCleanup(root_patch.stop)

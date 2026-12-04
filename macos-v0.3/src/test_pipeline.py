@@ -7,12 +7,69 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import unicodedata
 import unittest
 from pathlib import Path
 from unittest.mock import patch
 
 from music_core import FOLDER_LAYOUT_LABELS, Pipeline, Settings, download_command, parse_links, rename_new, scan_folder
 from music_library import scan_music_library
+from mac_files import remove_entry, remove_private_tree
+
+
+class UnicodeFilesystemTests(unittest.TestCase):
+    @unittest.skipUnless(sys.platform == "darwin", "APFS symlink safety")
+    def test_private_cleanup_leaves_linked_library_untouched(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            private, library = base / "private-staging", base / "library"
+            private.mkdir()
+            library.mkdir()
+            audio = library / "original.flac"
+            audio.write_bytes(b"keep")
+            (private / "linked-library").symlink_to(library, target_is_directory=True)
+            remove_private_tree(private)
+            self.assertFalse(private.exists())
+            self.assertEqual(audio.read_bytes(), b"keep")
+
+    def test_cleanup_handles_listed_spellings_of_accented_names(self):
+        with tempfile.TemporaryDirectory(dir=os.environ.get("MUSIC_WORKBENCH_TEST_OUTPUT")) as tmp:
+            root = Path(tmp) / "private-staging"
+            root.mkdir()
+            for form, name in (("NFC", "Été"), ("NFD", "Noël")):
+                album = root / unicodedata.normalize(form, name)
+                album.mkdir()
+                (album / unicodedata.normalize(form, "Café.flac")).write_bytes(b"music")
+                listed, = (p for p in album.iterdir() if not p.name.startswith("."))
+                remove_entry(listed)
+                self.assertFalse(any(not p.name.startswith(".") for p in album.iterdir()))
+                (album / unicodedata.normalize(form, "Déjà.cue")).touch()
+            remove_private_tree(root)
+            self.assertFalse(root.exists())
+
+    def test_spelling_retry_checks_identity_and_rejects_ambiguous_siblings(self):
+        folder = Path("library")
+        created = folder / "Café.flac"
+        listed = created.with_name(unicodedata.normalize("NFD", created.name))
+        first = os.stat_result((0, 11, 3, 1, 0, 0, 1, 0, 0, 0))
+        other = os.stat_result((0, 12, 3, 1, 0, 0, 1, 0, 0, 0))
+        for alternative, entries, owned, succeeds in (
+                (first, [listed.name], first, True),
+                (other, [listed.name, created.name], first, False),
+                (first, [listed.name, listed.name], first, False),
+                (first, [listed.name], other, False)):
+            with self.subTest(entries=entries, inode=alternative.st_ino, expected=owned.st_ino):
+                with (patch("mac_files.sys.platform", "darwin"),
+                      patch("mac_files.os.stat", side_effect=[first, alternative]),
+                      patch("mac_files.os.listdir", return_value=entries),
+                      patch("mac_files.os.unlink", side_effect=[FileNotFoundError(), None]) as unlink):
+                    if succeeds:
+                        remove_entry(listed, expected=owned)
+                        self.assertEqual([args[0][0] for args in unlink.call_args_list], [listed, created])
+                    else:
+                        with self.assertRaises(OSError):
+                            remove_entry(listed, expected=owned)
+                        unlink.assert_called_once_with(listed)
 
 
 class PublicationTests(unittest.TestCase):

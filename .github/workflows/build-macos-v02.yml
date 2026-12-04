@@ -18,7 +18,6 @@ permissions:
   contents: read
 jobs:
   filesystem-probe:
-    if: inputs.storage_probe
     runs-on: xcode-27
     timeout-minutes: 10
     steps:
@@ -35,14 +34,16 @@ jobs:
           hdiutil attach -nobrowse -mountpoint "$mount" "$RUNNER_TEMP/probe.dmg"
           trap 'hdiutil detach "$mount"' EXIT
           python macos-v0.3/evidence/probe_darwin_volume.py "$RUNNER_TEMP" "$mount" | tee "$RUNNER_TEMP/probe.jsonl"
-          python -m pip install 'mutagen==1.47.0' 'pyyaml>=6,<7'
+          python -m pip install 'mutagen==1.48.1'
           export PYTHONPATH="$GITHUB_WORKSPACE/macos-v0.3/src"
-          MUSIC_WORKBENCH_TEST_OUTPUT="$mount" python -m unittest -v test_pipeline.PublicationTests
+          MUSIC_WORKBENCH_TEST_OUTPUT="$mount" python -m unittest -v test_pipeline.PublicationTests test_pipeline.UnicodeFilesystemTests 2>&1 | tee "$RUNNER_TEMP/probe-tests.log"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: macOS27-filesystem-probe
-          path: ${{ runner.temp }}/probe.jsonl
+          path: |
+            ${{ runner.temp }}/probe.jsonl
+            ${{ runner.temp }}/probe-tests.log
   apple-silicon:
     if: ${{ !inputs.storage_probe }}
     runs-on: ${{ inputs.runner }}

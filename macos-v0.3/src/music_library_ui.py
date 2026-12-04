@@ -4,6 +4,7 @@ import threading
 import tkinter as tk
 from pathlib import Path
 from tkinter import font, messagebox, ttk
+from mac_files import remove_entry
 
 from music_app import bind_context_menu, focused_selection
 from music_library import AudioPreviewPlayer, filter_tracks, group_by_album, scan_music_library
@@ -199,7 +200,7 @@ class LibraryBrowser(ttk.Frame):
             try:
                 if self.now and Path(self.now["path"]) == path:
                     self.stop()
-                path.unlink()
+                remove_entry(path)
             except OSError as exc:
                 errors.append(str(exc))
         self.refresh()

@@ -16,6 +16,7 @@ import uuid
 
 from music_core import ROOT, Settings, Pipeline, atomic_json, file_hash, rename_new, source_identity
 from music_matching import Matcher, lyric_text, is_synced
+from mac_files import remove_entry
 
 try:
     import mutagen
@@ -499,7 +500,7 @@ class TagWriter:
                     else:
                         os.replace(temp, target)
                 else:
-                    target.unlink()
+                    remove_entry(target)
                 applied.append(target)
             result.update(id=self.id, path=str(path), status="完成" if changes else "无变化",
                           originals=originals, after_sha256=expected, backup=str(backup))
@@ -515,7 +516,7 @@ class TagWriter:
                     shutil.copy2(saved, restore)
                     os.replace(restore, target)
                 else:
-                    target.unlink()
+                    remove_entry(target)
             raise
 
     def restore(self, track_path, manifest_path):

@@ -14,6 +14,7 @@ from string import Formatter
 import uuid
 
 from freac_engine import BUILTIN_PROFILES
+from mac_files import remove_entry
 from music_core import AUDIO_EXTENSIONS, FOLDER_LAYOUT_LABELS, Settings, file_hash, rename_new as _rename_new
 from music_tags import TagWriter, apply_batch_edits, mutagen, read_audio_fields, read_track, track_lock
 
@@ -299,7 +300,7 @@ def apply_legacy_plan(plan):
             summary["errors"].append(f"{item.source} · {result.reason}")
     for path in sorted(emptied, key=lambda p: len(p.parts), reverse=True):
         try:
-            path.rmdir()
+            remove_entry(path, directory=True)
         except OSError as exc:
             if exc.errno not in (errno.ENOTEMPTY, errno.EEXIST, errno.ENOENT):
                 summary["errors"].append(f"{path} · {exc}")
@@ -325,9 +326,9 @@ def _move_new(source, dest):
             raise OSError("跨卷复制校验失败，保留原文件")
         _rename_new(stage, dest)
         try:
-            source.unlink()
+            remove_entry(source)
         except OSError:
-            dest.unlink()
+            remove_entry(dest)
             raise
     finally:
         stage.unlink(missing_ok=True)
