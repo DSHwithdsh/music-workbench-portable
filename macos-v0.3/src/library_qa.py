@@ -1,5 +1,6 @@
 """Isolated AppKit content smoke run on the Apple Silicon QA branch."""
 import faulthandler
+from collections import deque
 import json
 from pathlib import Path
 import tkinter as tk
@@ -10,9 +11,10 @@ from mac_ui_acceptance import wait_for
 
 faulthandler.enable()
 original = MacGlass._action
+queued = deque()
 def action(self, raw):
     if raw and raw.startswith(b"libraryEvent:"):
-        self.root.after_idle(self.library.receive, json.loads(raw.partition(b":")[2]))
+        queued.append(raw.partition(b":")[2])
     else:
         original(self, raw)
 MacGlass._action = action
@@ -24,6 +26,11 @@ wait_for(root, lambda: app.native_glass is not None, "AppKit did not attach")
 bridge = app.native_glass
 bridge.library = NativeLibrary.attach(bridge)
 assert bridge.library
+def pump():
+    while queued:
+        bridge.library.receive(json.loads(queued.popleft()))
+    root.after(16, pump)
+root.after(16, pump)
 report = Path("build/reports/preview.json")
 report.parent.mkdir(parents=True, exist_ok=True)
 expect = verify_native_library(app, report)
