@@ -10,10 +10,41 @@ on:
         options:
           - macos-26
           - macos-15
+      storage_probe:
+        description: Run only the native filesystem diagnostic
+        type: boolean
+        default: false
 permissions:
   contents: read
 jobs:
+  filesystem-probe:
+    if: inputs.storage_probe
+    runs-on: xcode-27
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.14'
+      - name: Inspect file identities and Unicode names on APFS and exFAT
+        run: |
+          set -euo pipefail
+          mount="$RUNNER_TEMP/probe-volume"
+          mkdir "$mount"
+          hdiutil create -size 96m -fs ExFAT -volname MWPROBE "$RUNNER_TEMP/probe.dmg"
+          hdiutil attach -nobrowse -mountpoint "$mount" "$RUNNER_TEMP/probe.dmg"
+          trap 'hdiutil detach "$mount"' EXIT
+          python macos-v0.3/evidence/probe_darwin_volume.py "$RUNNER_TEMP" "$mount" | tee "$RUNNER_TEMP/probe.jsonl"
+          python -m pip install 'mutagen==1.47.0' 'pyyaml>=6,<7'
+          export PYTHONPATH="$GITHUB_WORKSPACE/macos-v0.3/src"
+          MUSIC_WORKBENCH_TEST_OUTPUT="$mount" python -m unittest -v test_pipeline.PublicationTests
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: macOS27-filesystem-probe
+          path: ${{ runner.temp }}/probe.jsonl
   apple-silicon:
+    if: ${{ !inputs.storage_probe }}
     runs-on: ${{ inputs.runner }}
     timeout-minutes: 45
     steps:

@@ -65,12 +65,35 @@ class PublicationTests(unittest.TestCase):
 
     def test_unsupported_rename_removes_only_its_own_failed_copy(self):
         self.force_unsupported_rename()
+        observations = []
+        def identity(st):
+            return st.st_dev, st.st_ino, st.st_size, st.st_nlink
         def fail(src, dst):
+            observations.append(("empty", identity(os.fstat(dst.fileno())), identity(os.lstat(self.target))))
             dst.write(b"partial")
+            observations.append(("written", identity(os.fstat(dst.fileno())), identity(os.lstat(self.target))))
             raise OSError(errno.ENOSPC, "disk full")
-        with patch("music_core._darwin_copy_file", side_effect=fail), self.assertRaises(OSError):
+        with patch("music_core._darwin_copy_file", side_effect=fail), self.assertRaises(OSError) as raised:
             rename_new(self.source, self.target)
-        self.assertFalse(self.target.exists())
+        self.assertEqual(raised.exception.errno, errno.ENOSPC, repr(raised.exception))
+        if self.target.exists():
+            observations.append(("closed", identity(os.lstat(self.target))))
+            self.fail(f"Partial output remains: {observations}, {getattr(raised.exception, '__notes__', [])}")
+        self.assertEqual(self.source.read_bytes(), b"new")
+
+    @unittest.skipIf(os.name == "nt", "requires rename of an open file")
+    def test_failed_copy_keeps_competing_replacement_while_descriptor_is_open(self):
+        self.force_unsupported_rename()
+        rival = self.root / "rival.wav"
+        rival.write_bytes(b"other output")
+        def replace_and_fail(src, dst):
+            dst.write(b"partial")
+            os.replace(rival, self.target)
+            raise OSError(errno.ENOSPC, "disk full")
+        with patch("music_core._darwin_copy_file", side_effect=replace_and_fail), self.assertRaises(OSError) as raised:
+            rename_new(self.source, self.target)
+        self.assertEqual(raised.exception.errno, errno.ENOSPC)
+        self.assertEqual(self.target.read_bytes(), b"other output")
         self.assertEqual(self.source.read_bytes(), b"new")
 
     def test_unsupported_rename_detects_competing_replacement(self):

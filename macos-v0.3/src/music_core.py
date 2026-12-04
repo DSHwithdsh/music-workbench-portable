@@ -23,6 +23,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 import freac_engine as engine
+from mac_files import remove_entry, remove_private_tree
 
 from mac_runtime import ROOT, tool, freac, process_env
 CONFIG = ROOT / "settings.json"
@@ -169,10 +170,19 @@ def _darwin_copy_file(src, dst):
         raise OSError(error, os.strerror(error), dst.name)
 
 
-def _unlink_if_owned(path, owned):
-    with suppress(FileNotFoundError):
-        if os.path.samestat(os.lstat(path), owned):
-            os.unlink(path)
+def _unlink_if_owned(path, owned, *, failure=None):
+    try:
+        actual = os.lstat(path)
+        if not os.path.samestat(actual, owned):
+            if failure is not None:
+                failure.add_note(f"保留身份不同的目标文件 {path}；打开文件 "
+                                 f"dev={owned.st_dev} ino={owned.st_ino} size={owned.st_size}，路径 "
+                                 f"dev={actual.st_dev} ino={actual.st_ino} size={actual.st_size}")
+            return False
+        remove_entry(path, expected=owned)
+    except FileNotFoundError:
+        pass
+    return True
 
 
 def _copy_new_on_volume(source, destination, before):
@@ -191,7 +201,20 @@ def _copy_new_on_volume(source, destination, before):
                 try:
                     _darwin_copy_file(src, dst)
                     os.fsync(dst.fileno())
-                finally:
+                except BaseException as error:
+                    # FSKit can renumber an exFAT file when a dirty first cluster is committed.
+                    # Check the live descriptor before closing it. A full disk can also reject fsync.
+                    if os.name != "nt":
+                        if not _unlink_if_owned(destination, os.fstat(dst.fileno())):
+                            try:
+                                os.fsync(dst.fileno())
+                            except OSError as sync_error:
+                                error.add_note(f"同步未完成的文件时出错：{sync_error}")
+                            _unlink_if_owned(destination, os.fstat(dst.fileno()), failure=error)
+                    else:
+                        owned = os.fstat(dst.fileno())
+                    raise
+                else:
                     owned = os.fstat(dst.fileno())
         current = os.lstat(source)
         if (not os.path.samestat(current, before) or current.st_mtime_ns != before.st_mtime_ns
@@ -199,11 +222,11 @@ def _copy_new_on_volume(source, destination, before):
             raise OSError(errno.EBUSY, "文件在移动期间发生变化", source)
         if not os.path.samestat(os.lstat(destination), owned):
             raise FileExistsError(errno.EEXIST, "目标文件已更换", destination)
-        os.unlink(source)
+        remove_entry(source, expected=before)
         return owned
-    except BaseException:
+    except BaseException as error:
         if owned is not None:
-            _unlink_if_owned(destination, owned)
+            _unlink_if_owned(destination, owned, failure=error)
         raise
 
 
@@ -627,7 +650,7 @@ class Pipeline:
             return Result(str(source), preset, "完成", str(target),
                           f"{target.name} · {encoded.rate} Hz / {encoded.layout}；音频已校验")
         finally:
-            shutil.rmtree(stage_dir)
+            remove_private_tree(stage_dir)
 
     def convert_one(self, source, relative, presets, dsp=None, *, download_stage=None):
         plans = []
@@ -862,13 +885,13 @@ class Pipeline:
             if record["status"] in ("完成", "已跳过"):
                 # This directory was created exclusively for this download.
                 try:
-                    shutil.rmtree(work_dir)
+                    remove_private_tree(work_dir)
                 except OSError as exc:
                     self.log(f"成品已归档，暂存目录清理失败：{exc}")
             else:
                 for current, _, _ in os.walk(work_dir, topdown=False):
                     with suppress(OSError):
-                        Path(current).rmdir()
+                        remove_entry(current, directory=True)
                 if work_dir.exists():
                     self.log(f"未完成的下载保留于：{work_dir}")
         for directory in (task_root, task_root.parent):
