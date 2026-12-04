@@ -359,8 +359,10 @@
         shown[key] = @(!self.outer.hidden && !v.hiddenOrHasHiddenAncestor);
         if ([v isKindOfClass:MWTagTable.class]) {
             MWTagTable *t = (MWTagTable *)v;
+            NSMutableArray *actions = [NSMutableArray new];
+            for (NSArray *item in t.menuItems) [actions addObject:item[1]];
             tables[key] = @{@"count":@(t.numberOfRows), @"selection":t.selectedIDs, @"columns":@(t.tableColumns.count),
-                            @"first":t.entries.firstObject ?: @{}, @"menu":[t.menuItems valueForKey:@"lastObject"] ?: @[]};
+                            @"first":t.entries.firstObject ?: @{}, @"menu":actions};
         }
     }
     NSMutableDictionary *values = [self.values mutableCopy];
