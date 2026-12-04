@@ -1,16 +1,16 @@
 {
-  "release": "0.3.1",
-  "build_commit": "7b9468739ab4d9f01c018a79d8c257134759f8b4",
-  "sha256": "7977c088348d9defbcefb712e1cd180c8c35df32ac2fdd7a77d405326f096142",
-  "bytes": 139078757,
-  "actions_run": "https://github.com/DSHwithdsh/music-workbench-portable/actions/runs/47332641468",
+  "release": "0.3.2",
+  "build_commit": "700a3df6bf276a1ee8ae73c8c5f07b5d49679234",
+  "sha256": "911d7f0efd118513bc787738d29b6a642b2c37697f13171afbfcb2411b67b071",
+  "bytes": 139949985,
+  "actions_run": "https://github.com/DSHwithdsh/music-workbench-portable/actions/runs/47348299459",
   "variant": "Liquid Glass r2 for Apple Silicon",
-  "CFBundleVersion": "301.3",
-  "disk_image": "MusicWorkbench-0.3.1-LiquidGlass-r2-arm64.dmg",
+  "CFBundleVersion": "302.1",
+  "disk_image": "MusicWorkbench-0.3.2-arm64.dmg",
   "build_host": {
     "macOS": "26.7.2",
     "architecture": "arm64",
-    "tests": 183,
+    "tests": 184,
     "native_glass": {
       "status": "passed",
       "material": "NSGlassEffectView",
@@ -107,7 +107,7 @@
             "content": 654
           },
           "content_luma": 244.2,
-          "sha256": "3c270e76b488894ea4f9b1b6d1e13403c7583b5f8f89a4d36aa129e4e615d11b",
+          "sha256": "72c9ee7843480386fb2c369ba0168cc612806b2df2dada29d925b7804a4ee268",
           "service_badge": {
             "state": "ready",
             "text": "下载服务已就绪",
@@ -381,7 +381,7 @@
             "content": 643
           },
           "content_luma": 42.3,
-          "sha256": "de1c29b432829ef937981328d192d7d714d2d4af2d1c7e5f50d3b5382e0a5dcb",
+          "sha256": "4d0f0b3b67022d2d2dd5b72a0a56c8ed6e6c201dcdf3c26f2e656c11eeae89a8",
           "service_badge": {
             "state": "ready",
             "text": "下载服务已就绪",
@@ -655,7 +655,7 @@
             "content": 781
           },
           "content_luma": 244.2,
-          "sha256": "1e95d5b60f4b71d813403f9011c79f16a3d612c4b7c4025e4a6deb0813bee092",
+          "sha256": "0e7f051d44c594b1181139440cc4ad18e326d8fcfd8c918b875a1e4a32960473",
           "service_badge": {
             "state": "ready",
             "text": "下载服务已就绪",
@@ -1950,7 +1950,7 @@
             "content": 618
           },
           "content_luma": 255.0,
-          "sha256": "e0e4c612681cf9b3b2c1efd499a414b05b00455a58f435ae642caa76b4893d59",
+          "sha256": "4f992b360a241d2eab5a7cdac6087e13e70e6415db2e4029ff5edcef8b063cd1",
           "service_badge": {
             "state": "ready",
             "text": "下载服务已就绪",
@@ -2255,7 +2255,7 @@
             "content": 630
           },
           "content_luma": 30.0,
-          "sha256": "ee55b77b932fc3e7ef983bbc628998fb111ee49a8a76564b48271caca61d42c6",
+          "sha256": "6a222b353ece13d6c3240c353454193aab79a1e310865ecc0e7fcaf05cd4837d",
           "service_badge": {
             "state": "ready",
             "text": "下载服务已就绪",
@@ -2677,7 +2677,7 @@
         "light": {
           "discover": {
             "file": "mounted-gui-light.png",
-            "sha256": "3c270e76b488894ea4f9b1b6d1e13403c7583b5f8f89a4d36aa129e4e615d11b",
+            "sha256": "72c9ee7843480386fb2c369ba0168cc612806b2df2dada29d925b7804a4ee268",
             "button_edges": [
               {
                 "label": "下载整张专辑",
@@ -2885,7 +2885,7 @@
           },
           "library": {
             "file": "mounted-gui-library-light.png",
-            "sha256": "9ab9b93b18ebbb2e884054a495e19b63f6402e2ea420d237e8ed87f0e030c1ea",
+            "sha256": "453fbbf7c7e59ac37611f66577a00ac5842555b7cebd22153fb1c751dfd10d03",
             "button_edges": [
               {
                 "label": "刷新曲库",
@@ -3055,7 +3055,7 @@
           },
           "tags": {
             "file": "mounted-gui-tags-light.png",
-            "sha256": "945dcbed7c7665472168fb8c02c7c8bd75b2331dfcc66804b65a2200cf6b1461",
+            "sha256": "9eef8fee9b98a3937c74ae4efe5f5e6b8481f103988fd71482a382026407c07f",
             "button_edges": [
               {
                 "label": "选择文件",
@@ -3225,7 +3225,7 @@
           },
           "convert": {
             "file": "mounted-gui-convert-light.png",
-            "sha256": "39048b690d05beeeb31786388e77a1977f6ad7f343d6d3e268f1edfc82d0251f",
+            "sha256": "5a2332b440ae85c71184bf7f5d298eecf545ef21c472f504cef8ba00ee6e3dac",
             "button_edges": [
               {
                 "label": "保存为自定义预设",
@@ -3467,7 +3467,7 @@
           },
           "settings": {
             "file": "mounted-gui-settings-light.png",
-            "sha256": "b24c5743a5d76f6577cff936eb0460324c479ab712511d640d348c9288ae645b",
+            "sha256": "edeee8bd10cf378aa4a8433be5572f0610e1c3edd80704b787572694c79052c9",
             "button_edges": [
               {
                 "label": "浏览…",
@@ -3709,7 +3709,7 @@
           },
           "queue": {
             "file": "mounted-gui-queue-light.png",
-            "sha256": "e0e4c612681cf9b3b2c1efd499a414b05b00455a58f435ae642caa76b4893d59",
+            "sha256": "4f992b360a241d2eab5a7cdac6087e13e70e6415db2e4029ff5edcef8b063cd1",
             "native_button_alignment": [
               {
                 "label": "开始下载并处理",
@@ -3785,7 +3785,7 @@
         "dark": {
           "discover": {
             "file": "mounted-gui-dark.png",
-            "sha256": "de1c29b432829ef937981328d192d7d714d2d4af2d1c7e5f50d3b5382e0a5dcb",
+            "sha256": "4d0f0b3b67022d2d2dd5b72a0a56c8ed6e6c201dcdf3c26f2e656c11eeae89a8",
             "button_edges": [
               {
                 "label": "下载整张专辑",
@@ -3993,7 +3993,7 @@
           },
           "library": {
             "file": "mounted-gui-library-dark.png",
-            "sha256": "f647279c51e1a9c4de333ff8b68b302cdded56ed775001a3e8bb7435a354cbe3",
+            "sha256": "428f12fc390063bceae72008834b59dfc6541385a358676eb2862dd01cd9356a",
             "button_edges": [
               {
                 "label": "刷新曲库",
@@ -4163,7 +4163,7 @@
           },
           "tags": {
             "file": "mounted-gui-tags-dark.png",
-            "sha256": "7652f7a51985334ef2935acc96a00af4fb4508fb3482d25cf1d1620afdd31174",
+            "sha256": "3ef09cec6de77666711b1542016aa421fdbdd1219357bd58b64db5caa600054c",
             "button_edges": [
               {
                 "label": "选择文件",
@@ -4333,7 +4333,7 @@
           },
           "convert": {
             "file": "mounted-gui-convert-dark.png",
-            "sha256": "147be67dc1c810a33030bcebd36d939be7e93e64a095ca3e03d591278d8711e5",
+            "sha256": "07e6df386c029115d061abf848387ea53a0921ae0a097a550234b3ce63ab6de8",
             "button_edges": [
               {
                 "label": "保存为自定义预设",
@@ -4575,7 +4575,7 @@
           },
           "settings": {
             "file": "mounted-gui-settings-dark.png",
-            "sha256": "8b7b91571f7262665233b8de9ad908ad11e38b33c58d131ff24d16fcb2ea3b46",
+            "sha256": "7a7a2bf3e3dfbc5e45b975b5f0d0180964adb419c097f7eddc38eccba0d0dcae",
             "button_edges": [
               {
                 "label": "浏览…",
@@ -4817,7 +4817,7 @@
           },
           "queue": {
             "file": "mounted-gui-queue-dark.png",
-            "sha256": "ee55b77b932fc3e7ef983bbc628998fb111ee49a8a76564b48271caca61d42c6",
+            "sha256": "6a222b353ece13d6c3240c353454193aab79a1e310865ecc0e7fcaf05cd4837d",
             "native_button_alignment": [
               {
                 "label": "开始下载并处理",
@@ -4915,7 +4915,7 @@
         "screenshots": {
           "light": {
             "file": "mounted-gui-queue-light.png",
-            "sha256": "e0e4c612681cf9b3b2c1efd499a414b05b00455a58f435ae642caa76b4893d59",
+            "sha256": "4f992b360a241d2eab5a7cdac6087e13e70e6415db2e4029ff5edcef8b063cd1",
             "class": "NSTextView",
             "scroll_class": "NSScrollView",
             "frame": [
@@ -4981,7 +4981,7 @@
           },
           "dark": {
             "file": "mounted-gui-queue-dark.png",
-            "sha256": "ee55b77b932fc3e7ef983bbc628998fb111ee49a8a76564b48271caca61d42c6",
+            "sha256": "6a222b353ece13d6c3240c353454193aab79a1e310865ecc0e7fcaf05cd4837d",
             "class": "NSTextView",
             "scroll_class": "NSScrollView",
             "frame": [
@@ -5067,6 +5067,7 @@
       "MP4Box"
     ],
     "verified_workflows": [
+      "test_close_mute_and_reenable_across_versions",
       "test_all_native_profiles_and_encoder_routes",
       "test_cue_frames_tags_art_and_pcm_boundaries",
       "test_replaygain_loudnorm_and_lossy_dsp",
@@ -5098,7 +5099,7 @@
   "installed_app_host": {
     "macOS": "27.0.1",
     "architecture": "arm64",
-    "tests": 183,
+    "tests": 184,
     "native_glass": {
       "status": "passed",
       "material": "NSGlassEffectView",
@@ -8555,7 +8556,7 @@
           },
           "settings": {
             "file": "gui-smoke-settings-light.png",
-            "sha256": "58bd746acb98ca8e45234c61be0cb9e5b1586244b8d83d24381e1bd35d9c4088",
+            "sha256": "735a489ab3c69deeca3d6f5e4f22e37820cd51826d526286a1a4473cb8cebdf6",
             "button_edges": [
               {
                 "label": "浏览…",
@@ -9663,7 +9664,7 @@
           },
           "settings": {
             "file": "gui-smoke-settings-dark.png",
-            "sha256": "b572c27a276d81124c6bc6c808281dd26c4a8d60b08d925768a8d001cd9e6f34",
+            "sha256": "0d3144d46d5949d17fad64b8d957093954b34b31578fbf34b5476bd2102a2ca0",
             "button_edges": [
               {
                 "label": "浏览…",
@@ -10155,6 +10156,7 @@
       "MP4Box"
     ],
     "verified_workflows": [
+      "test_close_mute_and_reenable_across_versions",
       "test_all_native_profiles_and_encoder_routes",
       "test_cue_frames_tags_art_and_pcm_boundaries",
       "test_replaygain_loudnorm_and_lossy_dsp",
@@ -10189,7 +10191,7 @@
       "app": "/Volumes/MWEXFAT/应用程序 External/MusicWorkbench.app",
       "library_filesystem": "exfat",
       "library": "/Volumes/MWEXFAT/应用程序 External/离线音乐库",
-      "tests": 183,
+      "tests": 184,
       "report": "self-test.json",
       "skipped": [],
       "native_material": "NSGlassEffectView",
@@ -10200,7 +10202,7 @@
       "app": "/Volumes/MWEXFAT/应用程序 External/MusicWorkbench.app",
       "library_filesystem": "apfs",
       "library": "/Users/runner/Music/工作台 验证音乐库",
-      "tests": 183,
+      "tests": 184,
       "report": "exfat-to-apfs.json",
       "skipped": [],
       "native_material": "NSGlassEffectView",
@@ -10211,7 +10213,7 @@
       "app": "/Users/runner/Applications/MusicWorkbench.app",
       "library_filesystem": "exfat",
       "library": "/Volumes/MWEXFAT/应用程序 External/离线音乐库",
-      "tests": 183,
+      "tests": 184,
       "report": "apfs-to-exfat.json",
       "skipped": [],
       "native_material": "NSGlassEffectView",
@@ -10222,7 +10224,7 @@
       "app": "/Users/runner/Applications/MusicWorkbench.app",
       "library_filesystem": "apfs",
       "library": "/Users/runner/Music/工作台 验证音乐库",
-      "tests": 183,
+      "tests": 184,
       "report": "system-self-test.json",
       "skipped": [],
       "native_material": "NSGlassEffectView",
@@ -10233,30 +10235,30 @@
     "exfat": {
       "route": "WM_DELETE_WINDOW",
       "window_destroyed": true,
-      "gui_pid": 3671,
-      "launcher_pid": 3671,
-      "monitor_pid": 3691,
-      "runtime_mount": "/private/var/folders/5n/5t77mfb93jd7q8v9s6f0dn0m0000gn/T/MusicWorkbench-mounts/30EFC960-E4D7-4806-A4D5-036D18788BB2-1000015-13/volume",
+      "gui_pid": 1755,
+      "launcher_pid": 1755,
+      "monitor_pid": 1792,
+      "runtime_mount": "/private/var/folders/5n/5t77mfb93jd7q8v9s6f0dn0m0000gn/T/MusicWorkbench-mounts/34896F72-1D21-44EB-8727-37F12EB4F452-1000015-13/volume",
       "app_exited": true,
       "monitor_exited": true,
       "runtime_unmounted": true,
       "runtime_image_detached": true,
       "app_volume_available": true,
-      "cleanup_wait_seconds": 0.36
+      "cleanup_wait_seconds": 0.41
     },
     "apfs": {
       "route": "WM_DELETE_WINDOW",
       "window_destroyed": true,
-      "gui_pid": 18919,
-      "launcher_pid": 18919,
-      "monitor_pid": 18948,
-      "runtime_mount": "/private/var/folders/5n/5t77mfb93jd7q8v9s6f0dn0m0000gn/T/MusicWorkbench-mounts/30EFC960-E4D7-4806-A4D5-036D18788BB2-100000b-1f834e/volume",
+      "gui_pid": 16439,
+      "launcher_pid": 16439,
+      "monitor_pid": 16501,
+      "runtime_mount": "/private/var/folders/5n/5t77mfb93jd7q8v9s6f0dn0m0000gn/T/MusicWorkbench-mounts/34896F72-1D21-44EB-8727-37F12EB4F452-100000f-1f7e9f/volume",
       "app_exited": true,
       "monitor_exited": true,
       "runtime_unmounted": true,
       "runtime_image_detached": true,
       "app_volume_available": true,
-      "cleanup_wait_seconds": 0.79
+      "cleanup_wait_seconds": 0.47
     }
   },
   "docker_install": {
