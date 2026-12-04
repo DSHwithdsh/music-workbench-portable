@@ -2,17 +2,17 @@
   "release": "0.3.2",
   "archives": {
     "MusicWorkbench-0.3.2-Setup-x64.exe": {
-      "bytes": 207874038,
-      "sha256": "4313b984b1ca26ee433a0f5988ba00e64c8674d66a06dc594eb9be883172c2c5"
+      "bytes": 207870288,
+      "sha256": "fa7ff4697167b9a47054301c01fc117c0534c38ff636bf25aac8760d71493f53"
     },
     "MusicWorkbench-0.3.2-Portable-Windows-x64.zip": {
-      "bytes": 248122025,
-      "sha256": "d5cf55a68a081aa00c9bc43cf5671d49e4897dc84d3acfc0f63ba1c00d08a73c"
+      "bytes": 248135136,
+      "sha256": "6418605e88e5e314c2a1d9a9db74a598fb1cd2eca78d736354948ea944532ee0"
     }
   },
   "variants": {
     "portable": {
-      "manifest_entries": 727,
+      "manifest_entries": 729,
       "gui_pages": [
         "discover",
         "library",
@@ -22,11 +22,11 @@
         "settings"
       ],
       "changelog": true,
-      "tests": 90,
+      "tests": 91,
       "codec_test": "passed",
       "frozen_login": {
-        "label": "final032-portable",
-        "binary_sha256": "6eff646fb8daf296b0e95d30ec17948818feabb47c00777c1557946501bf65bd",
+        "label": "publish032-portable",
+        "binary_sha256": "c6b4dc20f98e6b75a2b65120884f073d3aedd2d3e575c3ce2e9d463155717b30",
         "tests": [
           {
             "fixture": "challenge",
@@ -52,7 +52,7 @@
       }
     },
     "installer": {
-      "manifest_entries": 728,
+      "manifest_entries": 730,
       "gui_pages": [
         "discover",
         "library",
@@ -62,11 +62,11 @@
         "settings"
       ],
       "changelog": true,
-      "tests": 90,
+      "tests": 91,
       "codec_test": "passed",
       "frozen_login": {
-        "label": "final032-installer",
-        "binary_sha256": "6eff646fb8daf296b0e95d30ec17948818feabb47c00777c1557946501bf65bd",
+        "label": "publish032-installer",
+        "binary_sha256": "c6b4dc20f98e6b75a2b65120884f073d3aedd2d3e575c3ce2e9d463155717b30",
         "tests": [
           {
             "fixture": "challenge",
@@ -96,8 +96,8 @@
   "upgrade_settings_and_service_state_preserved": true,
   "real_apple_login": false,
   "source_tests": {
-    "tests": 158,
-    "passed": 157,
+    "tests": 159,
+    "passed": 158,
     "skipped": 1,
     "reason": "Real WSL transport test requires an explicitly selected distribution"
   },
@@ -135,6 +135,12 @@
       "exit": 0
     }
   ],
+  "release_notice": {
+    "normal_start_visible": true,
+    "window_close": true,
+    "second_start_suppressed": true,
+    "version": "0.3.2"
+  },
   "baseline": {
     "manager_sha256": "02ecdfc8be3596a2313dbf366d82c858519d1a02a03e1ac1ac0da31769e1fee7",
     "tests": [
