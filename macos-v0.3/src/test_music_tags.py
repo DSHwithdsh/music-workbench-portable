@@ -1,6 +1,7 @@
 import dataclasses
 import tempfile
 import json
+import os
 from pathlib import Path
 import shutil
 import subprocess
@@ -20,10 +21,26 @@ def fixture_settings(output):
     return dataclasses.replace(Settings(), output=str(output))
 
 
+class ReceiptScanTests(unittest.TestCase):
+    def test_update_active_receipts_and_skip_trash_and_appledouble(self):
+        with tempfile.TemporaryDirectory(dir=os.environ.get("MUSIC_WORKBENCH_TEST_OUTPUT")) as tmp:
+            folder = Path(tmp).resolve()
+            source = folder / "歌曲.flac"
+            source.touch()
+            active = [folder / "Track.flac.amdl.json", folder / ".staging" / "encoded" / "Track.flac.amdl.json"]
+            hidden = [folder / "._Track.flac.amdl.json", folder / ".Trashes" / "Track.flac.amdl.json"]
+            for receipt in active + hidden:
+                receipt.parent.mkdir(parents=True, exist_ok=True)
+                receipt.write_text(json.dumps({"source": {"path": str(source), "sha256": "old"}}), encoding="utf-8")
+            writer = TagWriter(fixture_settings(folder))
+            updates = writer.receipts(source, {"sha256": "old"}, "new", source.stat(), "", [])
+            self.assertEqual(set(updates), set(active))
+
+
 class TagTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        tmp = tempfile.TemporaryDirectory()
+        tmp = tempfile.TemporaryDirectory(dir=os.environ.get("MUSIC_WORKBENCH_TEST_OUTPUT"))
         cls.addClassCleanup(tmp.cleanup)
         cls.base = Path(tmp.name)
         core_root = patch("music_core.ROOT", cls.base)
@@ -281,6 +298,24 @@ class TagTests(unittest.TestCase):
         self.assertEqual(file_hash(path), track["identity"]["sha256"])
         self.assertEqual(receipt.read_bytes(), receipt_original)
         self.assertFalse(path.with_suffix(".lrc").exists())
+
+    def test_new_sidecar_conflict_rolls_back_metadata_and_preserves_other_writer(self):
+        import music_tags
+        path = self.source("flac")
+        before = path.read_bytes()
+        lrc = path.with_suffix(".lrc")
+        publish = music_tags.rename_new
+
+        def concurrent_write(staged, target):
+            if target == lrc.resolve():
+                lrc.write_bytes(b"concurrent lyrics")
+            return publish(staged, target)
+
+        with patch.object(music_tags, "rename_new", side_effect=concurrent_write):
+            with self.assertRaises(FileExistsError):
+                self.writer().write(read_track(path), {"title": "new"}, "[00:01.00]song", "同步 LRC")
+        self.assertEqual(path.read_bytes(), before)
+        self.assertEqual(lrc.read_bytes(), b"concurrent lyrics")
 
     def test_wrong_version_and_ambiguous_results_require_review(self):
         local = {"title": "Song", "artist": "Artist", "album": "", "duration": 180}

@@ -1,8 +1,11 @@
 """Real local codec tests. No network, account access, or music-library changes."""
 import dataclasses
+import errno
 import json
+import os
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -13,19 +16,88 @@ from music_library import scan_music_library
 
 
 class PublicationTests(unittest.TestCase):
+    def setUp(self):
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory(
+            dir=os.environ.get("MUSIC_WORKBENCH_TEST_OUTPUT")))).resolve()
+        self.source = self.root / "待归档.wav"
+        self.target = self.root / "输出.wav"
+        self.source.write_bytes(b"new")
+
+    def force_unsupported_rename(self):
+        if sys.platform != "darwin":
+            self.enterContext(patch("music_core._darwin_copy_file", side_effect=shutil.copyfileobj))
+            self.enterContext(patch("music_core.sys.platform", "darwin"))
+        self.enterContext(patch("music_core._darwin_rename_exclusive",
+                                side_effect=OSError(errno.ENOTSUP, "exclusive rename unsupported")))
+
     def test_existing_destination_survives_exclusive_publication(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            source, target = (Path(tmp) / name for name in ("待归档.wav", "输出.wav"))
-            source.write_bytes(b"new")
-            target.write_bytes(b"original")
-            with self.assertRaises(FileExistsError):
-                rename_new(source, target)
-            self.assertEqual(target.read_bytes(), b"original")
-            self.assertEqual(source.read_bytes(), b"new")
-            target.unlink()
-            rename_new(source, target)
-            self.assertEqual(target.read_bytes(), b"new")
-            self.assertFalse(source.exists())
+        self.target.write_bytes(b"original")
+        with self.assertRaises(FileExistsError):
+            rename_new(self.source, self.target)
+        self.assertEqual(self.target.read_bytes(), b"original")
+        self.assertEqual(self.source.read_bytes(), b"new")
+        self.target.unlink()
+        published = rename_new(self.source, self.target)
+        self.assertTrue(os.path.samestat(published, self.target.stat()))
+        self.assertEqual(self.target.read_bytes(), b"new")
+        self.assertFalse(self.source.exists())
+
+    def test_unsupported_rename_preserves_metadata_and_returns_target_identity(self):
+        native_mac = sys.platform == "darwin"
+        if native_mac:
+            subprocess.run(["/usr/bin/xattr", "-w", "com.musicworkbench.test", "marker", self.source], check=True)
+        os.utime(self.source, (1_700_000_000, 1_700_000_000))
+        self.force_unsupported_rename()
+        self.target.write_bytes(b"other")
+        with self.assertRaises(FileExistsError):
+            rename_new(self.source, self.target)
+        self.assertEqual(self.target.read_bytes(), b"other")
+        self.target.unlink()
+        source_time = self.source.stat().st_mtime_ns
+        published = rename_new(self.source, self.target)
+        self.assertTrue(os.path.samestat(published, self.target.stat()))
+        self.assertEqual(self.target.read_bytes(), b"new")
+        self.assertFalse(self.source.exists())
+        if native_mac:
+            self.assertEqual(self.target.stat().st_mtime_ns, source_time)
+            self.assertEqual(subprocess.check_output(["/usr/bin/xattr", "-p", "com.musicworkbench.test",
+                                                      self.target]).strip(), b"marker")
+
+    def test_unsupported_rename_removes_only_its_own_failed_copy(self):
+        self.force_unsupported_rename()
+        def fail(src, dst):
+            dst.write(b"partial")
+            raise OSError(errno.ENOSPC, "disk full")
+        with patch("music_core._darwin_copy_file", side_effect=fail), self.assertRaises(OSError):
+            rename_new(self.source, self.target)
+        self.assertFalse(self.target.exists())
+        self.assertEqual(self.source.read_bytes(), b"new")
+
+    def test_unsupported_rename_detects_competing_replacement(self):
+        self.force_unsupported_rename()
+        rival = self.root / "rival.wav"
+        rival.write_bytes(b"somebody else's file")
+        original_lstat = os.lstat
+        def replace_before_commit(path, *args, **kwargs):
+            if path == self.target and rival.exists():
+                os.replace(rival, self.target)
+            return original_lstat(path, *args, **kwargs)
+        with patch("music_core.os.lstat", side_effect=replace_before_commit), self.assertRaises(FileExistsError):
+            rename_new(self.source, self.target)
+        self.assertEqual(self.target.read_bytes(), b"somebody else's file")
+        self.assertEqual(self.source.read_bytes(), b"new")
+
+    def test_unsupported_rename_rolls_back_if_source_cannot_be_removed(self):
+        self.force_unsupported_rename()
+        original_unlink = os.unlink
+        def prevent_source_removal(path, *args, **kwargs):
+            if path == self.source:
+                raise PermissionError(errno.EACCES, "source in use")
+            return original_unlink(path, *args, **kwargs)
+        with patch("music_core.os.unlink", side_effect=prevent_source_removal), self.assertRaises(PermissionError):
+            rename_new(self.source, self.target)
+        self.assertFalse(self.target.exists())
+        self.assertEqual(self.source.read_bytes(), b"new")
 
 
 class IntegrationTests(unittest.TestCase):
@@ -164,6 +236,9 @@ class IntegrationTests(unittest.TestCase):
         output = Path(pipe.settings.output)
         (output / "FLAC").mkdir(parents=True)
         (output / "FLAC" / "generated.flac").write_bytes(b"x")
+        (output / "._Track.flac").touch()
+        (output / ".Trashes").mkdir()
+        (output / ".Trashes" / "Track.flac").touch()
         self.assertFalse(scan_folder(output, output))
 
     def staged_download(self, pipe, presets, source=None, observe=None):
@@ -176,6 +251,7 @@ class IntegrationTests(unittest.TestCase):
             dest = folder / "Disc 1" / self.track.name
             dest.parent.mkdir()
             shutil.copyfile(source or self.track, dest)
+            dest.with_name("._" + dest.name).write_bytes(b"AppleDouble")
             shutil.copyfile(self.track.with_suffix(".lrc"), dest.with_suffix(".lrc"))
             if observe:
                 observe()

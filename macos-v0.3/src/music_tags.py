@@ -14,7 +14,7 @@ import struct
 import subprocess
 import uuid
 
-from music_core import ROOT, Settings, Pipeline, atomic_json, file_hash, source_identity
+from music_core import ROOT, Settings, Pipeline, atomic_json, file_hash, rename_new, source_identity
 from music_matching import Matcher, lyric_text, is_synced
 
 try:
@@ -367,14 +367,22 @@ class TagWriter:
             self._receipt_sources = {}
             library = Path(self.settings.output).resolve()
             if library.is_dir():
-                for receipt in library.rglob("*.amdl.json"):
-                    try:
-                        data = json.loads(receipt.read_text(encoding="utf-8"))
-                        source = data.get("source", {}).get("path")
-                        if source:
-                            self._receipt_sources.setdefault(Path(source).resolve(), set()).add(receipt)
-                    except (ValueError, OSError, TypeError):
-                        continue
+                for folder, dirs, names in os.walk(library, followlinks=False):
+                    # In-flight AMDL receipts may refer to this track as their source.
+                    dirs[:] = [d for d in dirs if not d.startswith(".") or d == ".staging"]
+                    for name in names:
+                        if name.startswith(".") or not name.endswith(".amdl.json"):
+                            continue
+                        receipt = Path(folder, name)
+                        if receipt.is_symlink():
+                            continue
+                        try:
+                            data = json.loads(receipt.read_text(encoding="utf-8"))
+                            source = data.get("source", {}).get("path")
+                            if source:
+                                self._receipt_sources.setdefault(Path(source).resolve(), set()).add(receipt)
+                        except (ValueError, OSError, TypeError):
+                            continue
         candidates.update(self._receipt_sources.get(path, set()))
         updates = {}
         identity_after = {"path": str(path), "size": after_stat.st_size, "mtime_ns": after_stat.st_mtime_ns, "sha256": after_hash}
@@ -486,7 +494,10 @@ class TagWriter:
                 if _existing_hash(target) != originals[str(target)]["sha256"]:
                     raise ValueError("待写入文件被其他程序修改，已停止")
                 if temp:
-                    os.replace(temp, target)
+                    if originals[str(target)]["sha256"] is None:
+                        rename_new(temp, target)
+                    else:
+                        os.replace(temp, target)
                 else:
                     target.unlink()
                 applied.append(target)

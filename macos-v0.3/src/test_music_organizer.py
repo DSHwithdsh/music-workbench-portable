@@ -1,6 +1,7 @@
 ﻿"""Integration tests for both directions of the filename organizer."""
 import shutil
 import errno
+import os
 import subprocess
 import tempfile
 import unittest
@@ -17,7 +18,7 @@ from test_music_tags import fixture_settings
 class OrganizerTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        tmp = tempfile.TemporaryDirectory()
+        tmp = tempfile.TemporaryDirectory(dir=os.environ.get("MUSIC_WORKBENCH_TEST_OUTPUT"))
         cls.addClassCleanup(tmp.cleanup)
         cls.base = Path(tmp.name)
         cls.settings = fixture_settings(cls.base / "library")
@@ -107,6 +108,49 @@ class OrganizerTests(unittest.TestCase):
         self.assertEqual(plan_rename([self.source], self.dest, "copy")[0].status, "conflict")
         self.assertEqual(result.destination.read_bytes(), original)
 
+    def test_system_and_library_volume_roundtrip(self):
+        # Native CI points self.directory at the selected music volume and
+        # leaves tempfile's default on the system disk.
+        with tempfile.TemporaryDirectory() as temporary:
+            system = Path(temporary).resolve()
+            library = self.directory.resolve()
+            cross_device = system.stat().st_dev != library.stat().st_dev
+            if os.environ.get("MUSIC_WORKBENCH_TEST_CROSS_DEVICE") == "1":
+                self.assertTrue(cross_device, "Expected the library and system temp to be on separate volumes")
+            source = system / "01. 往返.flac"
+            shutil.copy2(self.fixture, source)
+            audio = source.read_bytes()
+            lyrics = "[00:01.00]跨盘歌词\r\n".encode()
+            source.with_suffix(".lrc").write_bytes(lyrics)
+            for folder, stem in ((library, "外置保存"), (system, "系统恢复")):
+                with self.subTest(folder=folder, cross_device=cross_device):
+                    plan = plan_rename([source], folder, stem)
+                    self.assertEqual(plan[0].status, "ready", plan[0].reason)
+                    target = folder / (stem + ".flac")
+                    other = target.with_suffix(".lrc")
+                    other.write_bytes(b"keep existing lyrics")
+                    blocked, = execute_rename(plan)
+                    self.assertEqual(blocked.status, "conflict", blocked.reason)
+                    self.assertEqual(other.read_bytes(), b"keep existing lyrics")
+                    self.assertFalse(target.exists())
+                    self.assertEqual(source.read_bytes(), audio)
+                    self.assertEqual(source.with_suffix(".lrc").read_bytes(), lyrics)
+                    other.unlink()
+                    # A spy preserves real filesystem operations and proves
+                    # the cross-volume staging path actually copied both files.
+                    with patch("music_organizer.shutil.copy2", wraps=shutil.copy2) as copied:
+                        moved, = execute_rename(plan)
+                    self.assertEqual(moved.status, "moved", moved.reason)
+                    if cross_device:
+                        self.assertEqual({call.args[0] for call in copied.call_args_list},
+                                         {source, source.with_suffix(".lrc")})
+                    self.assertEqual(target.stat().st_dev, folder.stat().st_dev)
+                    self.assertEqual(target.read_bytes(), audio)
+                    self.assertEqual(other.read_bytes(), lyrics)
+                    self.assertFalse(source.exists())
+                    self.assertFalse(source.with_suffix(".lrc").exists())
+                    source = target
+
     def test_rejects_traversal_and_stale_sources(self):
         for template in ("../{title}", "/{title}", "C:/{title}", "{title.__class__}", "{track:>200d}"):
             with self.subTest(template=template), self.assertRaises(ValueError):
@@ -116,11 +160,27 @@ class OrganizerTests(unittest.TestCase):
         self.assertEqual(execute_rename(plan)[0].status, "conflict")
         self.assertFalse(self.dest.exists())
 
+    def test_sidecar_edit_with_same_coarse_timestamp_is_a_conflict(self):
+        sidecar = self.source.with_suffix(".lrc")
+        sidecar.write_bytes(b"aaaa")
+        timestamp = 1_750_000_000_000_000_000
+        os.utime(sidecar, ns=(timestamp, timestamp))
+        plan = plan_rename([self.source], self.dest, "renamed")
+        self.assertEqual(plan[0].status, "ready")
+        sidecar.write_bytes(b"bbbb")
+        os.utime(sidecar, ns=(timestamp, timestamp))
+        result, = execute_rename(plan)
+        self.assertEqual(result.status, "conflict")
+        self.assertEqual(sidecar.read_bytes(), b"bbbb")
+        self.assertTrue(self.source.is_file())
+
     def test_directory_alias_and_leaf_links(self):
         alias = self.directory / "source alias"
         try:
             alias.symlink_to(self.directory.resolve(), target_is_directory=True)
         except OSError as exc:
+            if exc.errno not in (errno.EPERM, errno.EACCES, errno.ENOTSUP, errno.EOPNOTSUPP) and getattr(exc, "winerror", None) != 1314:
+                raise
             self.skipTest("Directory symlinks unavailable: " + str(exc))
         self.addCleanup(alias.unlink)
         linked_audio = self.directory / "linked.flac"

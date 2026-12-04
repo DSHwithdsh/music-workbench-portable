@@ -54,7 +54,7 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: MusicWorkbench-0.3.0-macOS-arm64
-      - name: Run the copied application directly from exFAT on macOS 27
+      - name: Install the DMG on the system disk and exFAT, then test all four library locations
         shell: bash
         run: |
           set -euo pipefail
@@ -89,22 +89,16 @@ jobs:
           hdiutil attach -nobrowse -readonly -mountpoint "$mount" MusicWorkbench-0.3.0-arm64.dmg
           test -z "$(find "$mount/MusicWorkbench.app" -type l -print)"
           ditto "$mount/MusicWorkbench.app" "$app"
+          system_app="$HOME/Applications/MusicWorkbench.app"
+          mkdir -p "$HOME/Applications"
+          test ! -e "$system_app"
+          ditto "$mount/MusicWorkbench.app" "$system_app"
+          echo "WORKBENCH_SYSTEM_APP=$system_app" >> "$GITHUB_ENV"
           hdiutil detach "$mount"
           test ! -e "$mount/MusicWorkbench.app"
           test -z "$(find "$app" -type l -print)"
-          codesign --verify --deep --strict "$app"
-          exe="$app/Contents/MacOS/MusicWorkbench"
-          lipo "$exe" -verify_arch arm64
-          export PATH=/usr/bin:/bin:/usr/sbin:/sbin
-          export MUSIC_WORKBENCH_ROOT="$RUNNER_TEMP/用户 测试"
-          export MUSIC_WORKBENCH_TEST_OUTPUT="$folder/离线音乐库"
-          mkdir -p "$MUSIC_WORKBENCH_TEST_OUTPUT"
-          open -n -W -a "$app" --env "PATH=$PATH" --env "MUSIC_WORKBENCH_ROOT=$MUSIC_WORKBENCH_ROOT" \
-            --args --gui-smoke "$GITHUB_WORKSPACE/mac27/gui-smoke.json"
-          test -s "$GITHUB_WORKSPACE/mac27/gui-smoke.json"
-          for mode in doctor self-test; do
-            "$exe" "--$mode" "$GITHUB_WORKSPACE/mac27/$mode.json"
-          done
+          WORKBENCH_TEST_APP="$app" WORKBENCH_SYSTEM_APP="$system_app" \
+            python3 "$GITHUB_WORKSPACE/source/macos-v0.3/verify_mac_storage.py" "$GITHUB_WORKSPACE/mac27"
       - uses: actions/setup-python@v5
         with:
           python-version: '3.14'

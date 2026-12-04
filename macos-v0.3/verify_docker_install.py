@@ -98,6 +98,15 @@ def verify():
                   launchservices_gui_smoke="passed")
     with tempfile.TemporaryDirectory(prefix="凭据助手 验证-") as folder:
         report.update(verify_registry_tools(app, cli, entry, Path(folder)))
+    system_entry = Path(os.environ["WORKBENCH_SYSTEM_APP"]) / "Contents/MacOS/MusicWorkbench"
+    with tempfile.TemporaryDirectory(prefix="系统盘凭据助手 验证-") as folder:
+        system_doctor = Path(folder) / "doctor.json"
+        subprocess.run([system_entry, "--doctor", system_doctor], check=True, timeout=240,
+                       env={**os.environ, "MUSIC_WORKBENCH_ROOT": folder, "PATH": FINDER_PATH})
+        system_probe = json.loads(system_doctor.read_text(encoding="utf-8"))
+        assert Path(system_probe["launch_executable"]).resolve() == system_entry.resolve()
+        assert system_probe["docker_credential_helper"]["status"] == "passed"
+        report["system_app_frozen_helper_verified"] = True
     setup._open_desktop(app)
     report["desktop_open_requested"] = True
     for _ in range(15):

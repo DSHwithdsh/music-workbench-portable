@@ -76,7 +76,11 @@ class RenamePlanItem:
 
 def _stamp(path):
     st = path.stat()
-    return st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns
+    # exFAT modification times can be shared by two same-length edits.
+    # Use a content stamp on low-resolution timestamps or missing file IDs.
+    identity = (file_hash(path) if not st.st_ino or st.st_mtime_ns % 10_000_000 == 0
+                else st.st_ino)
+    return st.st_dev, identity, st.st_size, st.st_mtime_ns
 
 
 def _companions(src, dst):

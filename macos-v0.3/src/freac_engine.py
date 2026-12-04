@@ -458,7 +458,8 @@ def _cue_audio(cue, reference, selected):
         def stem(path):
             return re.sub(r"[\W_]+", "", path.stem.casefold())
         names = {stem(named), stem(cue)} - {""}
-        files = [p for p in cue.parent.iterdir() if p.suffix.lower() in extensions and p.is_file()]
+        files = [p for p in cue.parent.iterdir()
+                 if not p.name.startswith(".") and p.suffix.lower() in extensions and p.is_file()]
         matches = [p for p in files if stem(p) in names]
         if not matches:
             matches = [p for p in files if stem(p) and any(n in stem(p) or stem(p) in n for n in names)]

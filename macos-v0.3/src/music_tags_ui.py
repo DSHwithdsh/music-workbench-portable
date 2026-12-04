@@ -291,7 +291,9 @@ class TagPanel(ttk.Frame):
                     items = []
                     for current, directories, files in os.walk(folder, followlinks=False):
                         directories[:] = [d for d in directories if not d.startswith(".") and d not in ("backups", "tag-backups", "portable-build", "_vendor") and not (Path(current) / d).is_symlink()]
-                        items.extend(Path(current) / f for f in files if Path(f).suffix.lower() in SUPPORTED)
+                        items.extend(Path(current) / name for name in files
+                                     if not name.startswith(".") and Path(name).suffix.lower() in SUPPORTED
+                                     and not (Path(current) / name).is_symlink())
                 for path in sorted({Path(p).absolute() for p in items if Path(p).suffix.lower() in SUPPORTED}):
                     if self.stop.is_set():
                         break

@@ -1,5 +1,6 @@
 """Regression checks for the native v0.3 GUI and its explicit download actions."""
 from pathlib import Path
+import queue
 import tempfile
 import tkinter as tk
 import unittest
@@ -7,6 +8,29 @@ from unittest.mock import Mock, patch
 
 from apple_music_ui import AppleMusicApp
 from music_core import AUTOMATION_OPTIONS, Settings
+from music_tags_ui import TagPanel
+
+
+class TagFolderTests(unittest.TestCase):
+    def test_skip_hidden_folder_entries_but_respect_user_selected_paths(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            song, sidecar = folder / "歌曲.flac", folder / "._歌曲.flac"
+            song.touch()
+            sidecar.touch()
+            trash = folder / ".Trashes"
+            trash.mkdir()
+            (trash / "旧歌.flac").touch()
+            panel = Mock(events=queue.Queue())
+            panel.stop.is_set.return_value = False
+            with patch("music_tags_ui.read_track", side_effect=lambda p: p) as read:
+                TagPanel.load_paths(panel, [], folder=folder)
+                kind, (paths, errors, _) = panel.events.get(timeout=10)
+                self.assertEqual((kind, paths, errors), ("loaded", [song], []))
+                read.assert_called_once_with(song)
+                TagPanel.load_paths(panel, [sidecar])
+                kind, (paths, errors, _) = panel.events.get(timeout=10)
+                self.assertEqual((kind, paths, errors), ("loaded", [sidecar], []))
 
 
 class MacWindowTests(unittest.TestCase):

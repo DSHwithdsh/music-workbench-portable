@@ -14,6 +14,14 @@ from mutagen.id3 import APIC, COMM, TALB, TCOM, TIT2, TPE1, TXXX, USLT
 
 
 class ProfileTests(unittest.TestCase):
+    def test_cue_ignores_appledouble_during_automatic_file_selection(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            audio, sidecar = root / "整轨.flac", root / "._整轨.flac"
+            audio.touch()
+            sidecar.touch()
+            self.assertEqual(engine._cue_audio(root / "整轨.cue", "original.wav", None), audio)
+
     def test_windows_relative_cue_reference_keeps_subfolder(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

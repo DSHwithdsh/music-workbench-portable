@@ -4,12 +4,14 @@ from __future__ import annotations
 import concurrent.futures
 from contextlib import suppress
 import dataclasses
+import errno
 import hashlib
 import json
 import os
 import re
 import shutil
 import socket
+import stat
 import subprocess
 import sys
 import threading
@@ -142,17 +144,79 @@ class Settings:
             raise ValueError("请选择音乐库的绝对路径")
 
 
+def _darwin_rename_exclusive(source, destination):
+    import ctypes
+    rename = ctypes.CDLL(None, use_errno=True).renamex_np
+    rename.argtypes = (ctypes.c_char_p, ctypes.c_char_p, ctypes.c_uint)
+    rename.restype = ctypes.c_int
+    if rename(os.fsencode(source), os.fsencode(destination), 0x4):  # RENAME_EXCL
+        error = ctypes.get_errno()
+        raise OSError(error, os.strerror(error), destination)
+
+
+def _darwin_copy_file(src, dst):
+    import ctypes
+    libc = ctypes.CDLL(None, use_errno=True)
+    check = libc.copyfile
+    check.argtypes = (ctypes.c_char_p, ctypes.c_char_p, ctypes.c_void_p, ctypes.c_uint32)
+    copy = libc.fcopyfile
+    copy.argtypes = (ctypes.c_int, ctypes.c_int, ctypes.c_void_p, ctypes.c_uint32)
+    # Request an ACL or extended attributes (including Finder metadata) only when present.
+    acl, stat_info, xattrs, data, check_only = 1, 2, 4, 8, 1 << 16
+    metadata = check(os.fsencode(src.name), None, None, check_only | acl | xattrs)
+    if metadata < 0 or copy(src.fileno(), dst.fileno(), None, data | stat_info | metadata):
+        error = ctypes.get_errno()
+        raise OSError(error, os.strerror(error), dst.name)
+
+
+def _unlink_if_owned(path, owned):
+    with suppress(FileNotFoundError):
+        if os.path.samestat(os.lstat(path), owned):
+            os.unlink(path)
+
+
+def _copy_new_on_volume(source, destination, before):
+    if not stat.S_ISREG(before.st_mode):
+        raise OSError(errno.ENOTSUP, "此卷仅支持移动普通文件", source)
+    if before.st_dev != os.stat(Path(destination).parent).st_dev:
+        raise OSError(errno.EXDEV, os.strerror(errno.EXDEV), destination)
+    owned = None
+    try:
+        with open(source, "rb", buffering=0) as src:
+            if not os.path.samestat(os.fstat(src.fileno()), before):
+                raise OSError(errno.EBUSY, "源文件已更换", source)
+            # On exFAT, write only through the descriptor this process exclusively created.
+            # A competing rename must never redirect our writes to somebody else's file.
+            with open(destination, "xb", buffering=0) as dst:
+                try:
+                    _darwin_copy_file(src, dst)
+                    os.fsync(dst.fileno())
+                finally:
+                    owned = os.fstat(dst.fileno())
+        current = os.lstat(source)
+        if (not os.path.samestat(current, before) or current.st_mtime_ns != before.st_mtime_ns
+                or current.st_size != before.st_size or owned.st_size != before.st_size):
+            raise OSError(errno.EBUSY, "文件在移动期间发生变化", source)
+        if not os.path.samestat(os.lstat(destination), owned):
+            raise FileExistsError(errno.EEXIST, "目标文件已更换", destination)
+        os.unlink(source)
+        return owned
+    except BaseException:
+        if owned is not None:
+            _unlink_if_owned(destination, owned)
+        raise
+
+
 def rename_new(source, destination):
-    """Publish a same-volume file without replacing an existing destination."""
+    """Publish a same-volume file exclusively and return its published identity."""
+    identity = os.lstat(source)
     if sys.platform == "darwin":
-        import ctypes
-        rename = ctypes.CDLL(None, use_errno=True).renamex_np
-        rename.argtypes = (ctypes.c_char_p, ctypes.c_char_p, ctypes.c_uint)
-        rename.restype = ctypes.c_int
-        # RENAME_EXCL publishes without relying on hard-link support.
-        if rename(os.fsencode(source), os.fsencode(destination), 0x4):
-            error = ctypes.get_errno()
-            raise OSError(error, os.strerror(error), destination)
+        try:
+            _darwin_rename_exclusive(source, destination)
+        except OSError as exc:
+            if exc.errno not in (errno.ENOTSUP, errno.EOPNOTSUPP, errno.ENOSYS):
+                raise
+            return _copy_new_on_volume(source, destination, identity)
     elif os.name == "nt":
         os.rename(source, destination)
     else:
@@ -160,8 +224,9 @@ def rename_new(source, destination):
         try:
             os.unlink(source)
         except OSError:
-            os.unlink(destination)
+            _unlink_if_owned(destination, identity)
             raise
+    return identity
 
 
 def atomic_json(path: Path, data):
@@ -543,13 +608,11 @@ class Pipeline:
                 raise ValueError("转码期间源文件发生变化，结果未提交")
             record = {"source": identity, "spec": spec, "audio": dataclasses.asdict(encoded),
                       "sha256": file_hash(staged), "created": datetime.now().isoformat()}
-            published = staged.stat()
-            rename_new(staged, target)
+            published = rename_new(staged, target)
             try:
                 atomic_json(receipt, record)
             except OSError:
-                if target.is_file() and os.path.samestat(target.stat(), published):
-                    target.unlink()
+                _unlink_if_owned(target, published)
                 raise
             if not segment:
                 for suffix in (".lrc", ".txt"):
@@ -732,8 +795,8 @@ class Pipeline:
                     self.active_download = None
                 alerts = [redact(line) for line in output.splitlines() if ERROR_LINE.search(line)]
                 alerts.extend(row["detail"] for row in self.stream_rows.values() if row.get("status") == "失败" and row.get("detail"))
-                files = sorted(p for p in folder.rglob("*") if p.suffix.lower() in AUDIO_EXTENSIONS
-                               and p.is_file() and p.resolve() == p)
+                files = [p for p in scan_folder(folder, output_root)
+                         if p.is_relative_to(folder) and p.resolve() == p]
                 record.update(exit_code=code, alerts=alerts, audio_files=len(files))
                 if not files:
                     raise ValueError(alerts[-1] if alerts else f"未产出音频（退出码 {code}）")
@@ -876,11 +939,11 @@ def scan_folder(folder, output):
     for current, directories, names in os.walk(folder, followlinks=False):
         directory = Path(current)
         directories[:] = [name for name in directories
-                          if name != ".staging" and not name.startswith(".amdl-stage-") and not (directory / name).is_symlink()
+                          if not name.startswith(".") and not (directory / name).is_symlink()
                           and (directory / name).resolve() != output
                           and not (directory == output and (name.casefold() in generated or name.startswith("custom_")))]
         for name in names:
             path = directory / name
-            if path.suffix.lower() in AUDIO_EXTENSIONS and not path.is_symlink():
+            if not name.startswith(".") and path.suffix.lower() in AUDIO_EXTENSIONS and not path.is_symlink() and path.is_file():
                 files.append(path)
     return sorted(files)
