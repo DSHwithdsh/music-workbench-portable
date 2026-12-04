@@ -17,7 +17,7 @@ class ReleaseNoticeTests(unittest.TestCase):
             notice = ReleaseNotice(root, state, "9.0.1")
             self.assertIn("修复登录", notice.show(automatic=True).get("1.0", "end"))
             def click(name):
-                row = next(child for child in notice.text.master.winfo_children() if isinstance(child, ttk.Frame))
+                row = next(child for child in notice.text.frame.master.winfo_children() if isinstance(child, ttk.Frame))
                 row.nametowidget(name).invoke()
             click("close")
             self.assertFalse(notice.dialog.winfo_exists())
