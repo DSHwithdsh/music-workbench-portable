@@ -248,6 +248,7 @@ def check_native(app, report):
         badge = state["service_badge"]
         assert badge["state"] == "ready" and badge["symbol"] == "checkmark.circle.fill" and badge["icon_visible"], badge
         assert badge["text"] == "下载服务已就绪"
+        assert badge["label_width"] >= badge["text_width"] + 4, badge
         check_controls(state["buttons"], (*PAGES, "prepare", "refresh"), state["frame"])
         search = state["search"]
         check_controls(search["controls"], ("query", "type", "country", "search"), search["frame"])

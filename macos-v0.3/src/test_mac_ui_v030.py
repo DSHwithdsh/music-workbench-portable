@@ -143,6 +143,51 @@ class MacWindowTests(unittest.TestCase):
         self.assertIs(app.pipeline, pipeline)
         pipeline.stop.set.assert_not_called()
 
+    def test_download_wait_updates_the_sidebar_only_after_confirmed_readiness(self):
+        app = AppleMusicApp(self.root, interactive=False)
+        item = {"url": "https://music.apple.com/gb/album/example/100?i=101"}
+        for ready in (False, True):
+            with self.subTest(ready=ready):
+                app.show_service_ports({10020: False, 20020: False})
+                pipe = Mock(settings=self.settings)
+                pipe.wait_for_service.return_value = ready
+                app.download_request = pipe, (), [item]
+                with patch.object(app, "start") as start, patch("music_app.service_status") as probe:
+                    app.download_ready(wait=True)
+                    work = start.call_args.args[1]
+                    work(pipe)
+                    self.assertEqual(app.service_state, "offline")
+                    app.poll()
+                    probe.assert_not_called()
+                if ready:
+                    pipe.download.assert_called_once_with([item], (), prepared=True)
+                    self.assertEqual(app.service_state, "ready")
+                    self.assertEqual(app.service_dot.cget("text"), "✓")
+                else:
+                    pipe.download.assert_not_called()
+                    self.assertEqual(app.service_state, "offline")
+
+    def test_only_a_confirmed_owned_service_stop_turns_the_sidebar_offline(self):
+        app = AppleMusicApp(self.root, interactive=False)
+        pipe = Mock()
+        for owned, stopped in ((False, False), (True, False), (True, True)):
+            with self.subTest(owned=owned, stopped=stopped):
+                app.show_service_ports({10020: True, 20020: True})
+                app.service_started_by_app = owned
+                session = self.folder / "session" if owned else None
+                app.service_session = session
+                with patch("mac_service.stop_session", return_value=stopped) as stop, patch("music_app.service_status") as probe:
+                    app.close_download_service(pipe)
+                    self.assertEqual(app.service_state, "ready")
+                    app.poll()
+                    probe.assert_not_called()
+                if owned:
+                    stop.assert_called_once_with(session)
+                else:
+                    stop.assert_not_called()
+                self.assertEqual(app.service_state, "offline" if stopped else "ready")
+                self.assertEqual(app.service_dot.cget("text"), "○" if stopped else "✓")
+
     def test_compact_catalog_duration_and_output_presets_remain_visible(self):
         app = AppleMusicApp(self.root, interactive=False)
         tree = app.catalog_tree

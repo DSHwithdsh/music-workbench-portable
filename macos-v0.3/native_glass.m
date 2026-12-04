@@ -384,8 +384,9 @@ static NSView *MWGlass(NSView *content, CGFloat radius) {
     bottom += 7;
     self.headings[3].frame = NSMakeRect(17, bottom, rowWidth - 10, 16);
     bottom += 17;
-    CGFloat badgeWidth = MIN(MAX(0, width - 24), ceil(self.serviceBadge.label.intrinsicContentSize.width) + 38);
+    CGFloat badgeWidth = MAX(0, width - 24);
     self.serviceBadge.frame = NSMakeRect(12, bottom + 1, badgeWidth, statusHeight - 3);
+    self.serviceBadge.needsLayout = YES;
     [self.serviceBadge layoutSubtreeIfNeeded];
     bottom += statusHeight;
     for (NSString *key in @[@"prepare", @"refresh", @"update"]) {
@@ -607,6 +608,8 @@ static NSDictionary *MWBadgeInfo(MWServiceBadge *badge) {
     NSRect frame = [badge convertRect:badge.bounds toView:root];
     CGFloat y = root.isFlipped ? NSMinY(frame) - NSMinY(root.bounds) : NSMaxY(root.bounds) - NSMaxY(frame);
     return @{@"state":badge.state, @"symbol":badge.symbol, @"text":badge.label.stringValue,
+             @"label_width":@(NSWidth(badge.label.bounds)),
+             @"text_width":@(ceil(badge.label.attributedStringValue.size.width)),
              @"icon_visible":@(badge.icon.image != nil && !badge.icon.isHiddenOrHasHiddenAncestor),
              @"foreground":MWRGB(badge.label.textColor), @"background":MWRGB(badge.fill),
              @"accessibility_label":badge.accessibilityLabel ?: @"",
