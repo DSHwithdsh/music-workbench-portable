@@ -1,6 +1,7 @@
 Music 工作台 0.3.0 · Apple Silicon
 
 打开 DMG，把 MusicWorkbench 拖入「应用程序」或外置硬盘上的工作台文件夹，然后从该位置打开。
+音乐库可以单独选择位置。在「设置」中选择输出目录，可以把应用放在系统盘、音乐存在外置盘，也可以把应用放在外置盘、音乐存在系统盘。使用外置音乐库前请先接好硬盘。
 exFAT 外置盘可以直接存放新版 MusicWorkbench.app。请复制整个应用。运行时工作台会自动挂载内置的只读镜像，退出工作台和服务终端后即可推出外置盘。
 升级时先退出旧版，再替换应用。个人设置、任务记录和标签备份保存在
 ~/Library/Application Support/MusicWorkbenchMac-v0.2，默认音乐目录为 ~/Music/MusicWorkbench。

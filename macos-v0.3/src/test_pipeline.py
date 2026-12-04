@@ -103,7 +103,8 @@ class PublicationTests(unittest.TestCase):
 class IntegrationTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.base = Path(cls.enterClassContext(tempfile.TemporaryDirectory())).resolve()
+        cls.base = Path(cls.enterClassContext(tempfile.TemporaryDirectory(
+            dir=os.environ.get("MUSIC_WORKBENCH_TEST_OUTPUT")))).resolve()
         cls.enterClassContext(patch("music_core.ROOT", cls.base))
         cls.source = cls.base / "inputs" / "测试艺人" / "测试专辑"
         cls.source.mkdir(parents=True, exist_ok=True)

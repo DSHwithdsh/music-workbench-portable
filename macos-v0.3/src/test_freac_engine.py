@@ -1,6 +1,8 @@
 """Offline integration tests using the shipped encoders and real tag containers."""
 import dataclasses
 import json
+import os
+import shutil
 import tempfile
 import unittest
 from pathlib import Path
@@ -66,7 +68,7 @@ class ProfileTests(unittest.TestCase):
 class NativeCodecTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.temp = tempfile.TemporaryDirectory()
+        cls.temp = tempfile.TemporaryDirectory(dir=os.environ.get("MUSIC_WORKBENCH_TEST_OUTPUT"))
         cls.addClassCleanup(cls.temp.cleanup)
         cls.base = Path(cls.temp.name)
         root_patch = patch.object(music_core, "ROOT", cls.base)
@@ -162,7 +164,7 @@ class NativeCodecTests(unittest.TestCase):
 
     def test_cue_frames_tags_art_and_pcm_boundaries(self):
         cue = self.cue("gbk")
-        cue.with_suffix(".wav").hardlink_to(self.source)  # exact stem, different extension from FILE
+        shutil.copyfile(self.source, cue.with_suffix(".wav"))  # exact stem, different extension from FILE
         cover = cue.parent / "folder.jpg"
         code, output = self.pipe.run_process([self.settings.ffmpeg, "-v", "error", "-i", self.cover, cover])
         self.assertEqual(code, 0, output)
