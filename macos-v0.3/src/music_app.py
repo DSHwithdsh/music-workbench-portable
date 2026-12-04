@@ -281,6 +281,11 @@ class MusicApp:
         self.service_started_by_app = False
         self.service_session = None
         self.setup_dialog = None
+        self.service_state = "unknown"
+        self.service_port_state = None
+        self.controls_enabled = True
+        self.service_action_text = tk.StringVar(root)
+        self.set_service_environment_prepared(self.has_existing_service())
         try:
             self.settings = Settings.load()
         except Exception as exc:
@@ -354,7 +359,7 @@ class MusicApp:
         service_row = ttk.Frame(outer)
         service_row.pack(fill="x", pady=px(10, 12))
         ttk.Label(service_row, textvariable=self.service).pack(side="left")
-        self.service_button = ttk.Button(service_row, text="打开解密服务窗口", command=self.open_service)
+        self.service_button = ttk.Button(service_row, textvariable=self.service_action_text, command=self.service_action)
         self.service_button.pack(side="right")
         ttk.Button(service_row, text="刷新状态", command=self.refresh_service).pack(side="right", padx=px(7))
 
@@ -503,16 +508,53 @@ class MusicApp:
             self.show_service_ports(service_status())
             self.log_service(self.service.get())
 
-    def show_service_ports(self, ports):
-        if all(ports.values()):
-            detail, color = "下载服务已就绪", "#248a3d"
-        elif any(ports.values()):
-            detail, color = "仅一个端口已就绪", "#b77900"
+    @staticmethod
+    def has_existing_service():
+        # Read installation hints only. Opening a local page must never contact Docker.
+        from mac_docker_setup import find_cli
+        from mac_service import read_state
+        try:
+            return bool(read_state() and (ROOT / "service-runtime/account").is_dir() and find_cli())
+        except (OSError, ValueError, TypeError, AttributeError):
+            return False
+
+    def set_service_environment_prepared(self, prepared):
+        self.service_environment_prepared = prepared
+        if self.service_state in ("ready", "partial"):
+            label = "查看服务状态"
         else:
-            detail, color = "下载服务尚未启动", "#86868b"
+            label = "打开解密服务" if prepared else "一键准备下载环境"
+        self.service_action_text.set(label)
+        self.update_service_button_state()
+
+    def update_service_button_state(self):
+        can_open = self.controls_enabled or self.service_state in ("ready", "partial")
+        for name in ("service_button", "settings_service_button"):
+            button = getattr(self, name, None)
+            if button is not None:
+                button.configure(state="normal" if can_open else "disabled")
+
+    def service_action(self):
+        if self.service_state in ("ready", "partial"):
+            from mac_service_window import show_status
+            show_status(self.root, port_state=self.service_port_state)
+        elif self.controls_enabled:
+            self.open_service()
+
+    def show_service_ports(self, ports):
+        self.service_port_state = dict(ports)
+        if ports and all(ports.values()):
+            state, detail, symbol, style = "ready", "下载服务已就绪", "✓", "Ready.Service.TLabel"
+        elif any(ports.values()):
+            state, detail, symbol, style = "partial", "仅一个端口已就绪", "!", "Partial.Service.TLabel"
+        else:
+            state, detail, symbol, style = "offline", "下载服务尚未启动", "○", "Idle.Service.TLabel"
+        self.service_state = state
         self.service.set(detail)
         if hasattr(self, "service_dot"):
-            self.service_dot.configure(fg=color)
+            self.service_dot.configure(text=symbol, style=style)
+            self.service_status_label.configure(style=style)
+        self.set_service_environment_prepared(state == "ready" or self.has_existing_service())
 
     def log_service(self, text):
         getattr(self, "append_service_log", self.append_log)(text)
@@ -533,8 +575,8 @@ class MusicApp:
 
         def exercise():
             try:
-                if self.service_button.cget("text") != "一键准备下载环境" or dialog.primary.instate(["disabled"]):
-                    raise RuntimeError("未显示一键准备入口或准备按钮不可用")
+                if self.service_button.cget("text") != self.service_action_text.get() or dialog.primary.instate(["disabled"]):
+                    raise RuntimeError("服务入口状态异常或准备按钮不可用")
                 dialog.copy_button.invoke()
                 if self.root.clipboard_get() != copy_command():
                     raise RuntimeError("在线安装命令复制失败")
@@ -629,12 +671,17 @@ class MusicApp:
             settings = self.read_settings()
             settings.check(download=True)
             presets = self.get_presets()
-            wait = not all(service_status().values())
+            ports = service_status()
+            self.show_service_ports(ports)
+            wait = not all(ports.values())
             if wait and not self.open_service(require_confirmation=not settings.auto_open_service_before_download):
                 return
             def work(pipe):
-                if not wait or pipe.wait_for_service():
-                    pipe.download(links, presets)
+                if wait:
+                    if not pipe.wait_for_service():
+                        return
+                    self.events.put(("service_ports", {10020: True, 20020: True}))
+                pipe.download(links, presets)
             self.start(settings, work, downloading=True)
         except Exception as exc:
             messagebox.showerror("下载任务", str(exc), parent=self.root)
@@ -686,6 +733,8 @@ class MusicApp:
         self.service_started_by_app = False
         self.service_session = None
         detail = "已按设置自动关闭独立解密服务" if stopped else external
+        if stopped:
+            self.events.put(("service_ports", {10020: False, 20020: False}))
         pipe.log(detail)
         self.events.put(("service_log", detail))
 
@@ -728,9 +777,11 @@ class MusicApp:
         threading.Thread(target=worker, daemon=False).start()
 
     def set_controls(self, enabled):
+        self.controls_enabled = enabled
         state = "normal" if enabled else "disabled"
-        for widget in (self.download_button, self.convert_button, self.save_button, self.service_button, *self.service_checkboxes, *self.preset_buttons):
+        for widget in (self.download_button, self.convert_button, self.save_button, *self.service_checkboxes, *self.preset_buttons):
             widget.configure(state=state)
+        self.update_service_button_state()
         # Settings widgets remain readable; edits apply only to the next task.
 
     def request_stop(self):
@@ -755,6 +806,8 @@ class MusicApp:
                     self.append_log(value)
                 elif kind == "service_log":
                     getattr(self, "append_service_log", self.append_log)(value)
+                elif kind == "service_ports":
+                    self.show_service_ports(value)
                 elif kind == "queue_item" and hasattr(self, "update_queue_row"):
                     self.update_queue_row(value)
                 elif kind == "result_updated":

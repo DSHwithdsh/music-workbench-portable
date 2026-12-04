@@ -20,7 +20,7 @@ def _load_library():
         "attach": (handle, (string, _Action)),
         "layout": (None, (handle,) + (number,) * 6),
         "search_layout": (None, (handle,) + (number,) * 6),
-        "state": (None, (handle, string, string, integer, string)),
+        "sidebar_state": (None, (handle, string, string, string, string, string, integer, string)),
         "search_state": (None, (handle, string, string, string, string, integer)),
         "search_value": (string, (handle, string)),
         "dark": (integer, (handle,)),
@@ -132,11 +132,17 @@ class MacGlass:
             return
         app = self.app
         update = str(app.release_button["text"]) if app.update_badge.winfo_manager() else ""
-        state = (app.current_page, app.service.get(), not app.service_button.instate(["disabled"]), update)
+        service_button = app.service_button
+        service_symbol = "terminal" if app.service_environment_prepared else "shippingbox"
+        if app.service_state in ("ready", "partial"):
+            service_symbol = "info.circle"
+        state = (app.current_page, app.service.get(), app.service_state, app.service_action_text.get(), service_symbol,
+                 not service_button.instate(["disabled"]), update)
         if self.sidebar_state != state:
             self.sidebar_state = state
-            page, service, enabled, update = state
-            self.lib.mw_glass_state(self.handle, page.encode(), service.encode(), enabled, update.encode())
+            page, service, status, title, symbol, enabled, update = state
+            self.lib.mw_glass_sidebar_state(self.handle, page.encode(), service.encode(), status.encode(),
+                                            title.encode(), symbol.encode(), enabled, update.encode())
         self._sync_search()
         appearance = bool(self.lib.mw_glass_dark(self.handle)), bool(self.lib.mw_glass_contrast(self.handle))
         if appearance != self.appearance:
@@ -185,7 +191,7 @@ class MacGlass:
             self._read_search()
             app.search_catalog()
         elif action == "prepare" and not app.service_button.instate(["disabled"]):
-            app.open_service()
+            app.service_action()
         elif action == "refresh":
             app.refresh_service()
         elif action == "update" and app.release_url:

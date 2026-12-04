@@ -8,6 +8,7 @@ from unittest.mock import Mock, patch
 
 from apple_music_ui import AppleMusicApp
 from freac_engine import save_custom_preset
+from mac_theme import apply_appearance
 from music_core import AUTOMATION_OPTIONS, Settings
 from music_tags_ui import TagPanel
 
@@ -93,6 +94,55 @@ class MacWindowTests(unittest.TestCase):
                     self.assertEqual(str(table.column(column, "anchor")), anchor)
                     self.assertEqual(str(table.heading(column, "anchor")), anchor)
 
+    def test_service_status_text_and_symbol_follow_each_state_and_appearance(self):
+        app = AppleMusicApp(self.root, interactive=False)
+        self.assertEqual(app.service_state, "unknown")
+        self.assertIn("等待检查", app.service.get())
+        self.assertEqual(str(app.service_status_label["textvariable"]), str(app.service))
+        for readings, state, words, symbol, role in (
+            ((False, False), "offline", "尚未启动", "○", "muted"),
+            ((True, False), "partial", "一个端口", "!", "warning"),
+            ((False, True), "partial", "一个端口", "!", "warning"),
+            ((True, True), "ready", "已就绪", "✓", "success"),
+            ((False, False), "offline", "尚未启动", "○", "muted"),
+        ):
+            ports = dict(zip((10020, 20020), readings))
+            app.show_service_ports(ports)
+            with self.subTest(state=state, ports=readings):
+                self.assertEqual(app.service_state, state)
+                self.assertEqual(app.service_port_state, ports)
+                self.assertIn(words, app.service.get())
+                self.assertEqual(app.service_dot.cget("text"), symbol)
+                for dark, contrast in ((False, False), (True, False), (True, True), (False, True)):
+                    apply_appearance(app, dark, contrast)
+                    app.show_page("queue")
+                    app.show_page("discover")
+                    self.root.update_idletasks()
+                    for widget in (app.service_dot, app.service_status_label):
+                        style = widget.cget("style")
+                        actual = widget.cget("foreground") or app.content_style.lookup(style, "foreground")
+                        self.assertEqual(self.root.winfo_rgb(actual), self.root.winfo_rgb(app.ui_colors[role]))
+
+    def test_ready_status_during_download_can_be_viewed_without_touching_the_task(self):
+        app = AppleMusicApp(self.root)
+        ports = {10020: True, 20020: True}
+        app.show_service_ports(ports)
+        pipeline = app.pipeline = Mock()
+        app.busy = True
+        app.set_controls(False)
+        self.assertTrue(app.download_button.instate(["disabled"]))
+        self.assertFalse(app.service_button.instate(["disabled"]))
+        self.assertIn("状态", app.service_button.cget("text"))
+        with (patch("mac_service_window.show_status") as show, patch("music_app.service_status") as probe,
+              patch("mac_service.prepare") as prepare, patch("mac_runtime.launch_service") as launch):
+            app.service_button.invoke()
+            show.assert_called_once_with(self.root, port_state=ports)
+            for guard in (probe, prepare, launch):
+                guard.assert_not_called()
+        self.assertTrue(app.busy)
+        self.assertIs(app.pipeline, pipeline)
+        pipeline.stop.set.assert_not_called()
+
     def test_compact_catalog_duration_and_output_presets_remain_visible(self):
         app = AppleMusicApp(self.root, interactive=False)
         tree = app.catalog_tree
@@ -159,9 +209,12 @@ class MacWindowTests(unittest.TestCase):
         self.assertFalse(app.preparing_download)
         self.assertIsNone(app.download_request)
         self.assertEqual(app.queue_rows[url]["status"], "已取消")
-        with patch("apple_music_ui.service_status", return_value=dict.fromkeys(missing, True)), \
+        with patch("apple_music_ui.service_status", return_value=dict.fromkeys(missing, True)) as checked, \
                 patch.object(app, "open_service") as opened, patch.object(app, "start") as start:
             app.prepared_download((pipe, (), [item], [item], [url]))
+            checked.assert_called_once()
+            self.assertEqual(app.service_state, "ready")
+            self.assertEqual(app.service_dot.cget("text"), "✓")
             opened.assert_not_called()
             work = start.call_args.args[1]
             work(pipe)

@@ -227,12 +227,15 @@ class AppleMusicApp(MusicApp):
         service_box.pack(side="bottom", fill="x", padx=px(10), pady=px(12))
         title = tk.Frame(service_box, bg=CARD)
         title.pack(fill="x")
-        self.service_dot = tk.Label(title, text="●", bg=CARD, fg="#b77900")
-        self.service_dot.pack(side="left")
         tk.Label(title, text="解密服务", font=(FONT, 10, "bold"), bg=CARD, fg=INK).pack(side="left")
-        tk.Label(service_box, textvariable=self.service, wraplength=px(155), justify="left",
-                 bg=CARD, fg=SECONDARY, font=(FONT, 9)).pack(anchor="w", pady=px(3, 7))
-        self.service_button = ttk.Button(service_box, text="一键准备下载环境", command=self.open_service)
+        status_row = ttk.Frame(service_box, style="Card.TFrame")
+        status_row.pack(fill="x", pady=px(3, 7))
+        self.service_dot = ttk.Label(status_row, text="○", style="Idle.Service.TLabel")
+        self.service_dot.pack(side="left", anchor="n", padx=px(0, 4))
+        self.service_status_label = ttk.Label(status_row, textvariable=self.service, style="Idle.Service.TLabel",
+                                             wraplength=px(132), justify="left")
+        self.service_status_label.pack(side="left", anchor="n")
+        self.service_button = ttk.Button(service_box, textvariable=self.service_action_text, command=self.service_action)
         self.service_button.pack(fill="x", pady=px(0, 4))
         ttk.Button(service_box, text="刷新服务状态", command=self.refresh_service).pack(fill="x")
 
@@ -607,6 +610,7 @@ class AppleMusicApp(MusicApp):
         opened = super().open_service(require_confirmation=require_confirmation)
         session = self.service_session
         if opened and self.service_started_by_app and session is not None and session != previous:
+            self.set_service_environment_prepared(True)
             self.root.after(400, self.watch_otp_prompt, session)
         return opened
 
@@ -945,7 +949,8 @@ class AppleMusicApp(MusicApp):
         self.service_options(automation, card=True).pack(anchor="w")
         tk.Label(automation, text="请在下载服务的终端窗口登录 Apple Music。登录会话保存在本机。",
                  bg=CARD, fg=SECONDARY, font=(FONT, 9)).pack(anchor="w")
-        ttk.Button(automation, text="准备环境并打开登录服务", command=self.open_service).pack(anchor="w")
+        self.settings_service_button = ttk.Button(automation, textvariable=self.service_action_text, command=self.service_action)
+        self.settings_service_button.pack(anchor="w")
         pipeline = section("下载后自动流水线")
         pipeline.columnconfigure((0, 1), weight=1, uniform="pipeline_options")
         self.automation_vars = {}
@@ -1326,8 +1331,10 @@ class AppleMusicApp(MusicApp):
         session = self.service_session
         def work(pipeline):
             try:
-                if wait and not pipeline.wait_for_service(service_alive=session.exists if session is not None else None):
-                    return
+                if wait:
+                    if not pipeline.wait_for_service(service_alive=session.exists if session is not None else None):
+                        return
+                    self.events.put(("service_ports", {10020: True, 20020: True}))
                 pipeline.download(items, presets, prepared=True)
             except Exception as exc:
                 for item in items:

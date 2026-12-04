@@ -78,6 +78,9 @@ def apply_appearance(app, dark, high_contrast):
           foreground=[("disabled", p["muted"]), ("!disabled", "white")])
     s.configure("Muted.TLabel", foreground=p["muted"], font=("PingFang SC", 9))
     s.configure("Bar.TLabel", foreground=p["secondary"])
+    for name, role in (("Ready", "success"), ("Partial", "warning"), ("Idle", "muted")):
+        weight = "normal" if name == "Idle" else "bold"
+        s.configure(f"{name}.Service.TLabel", background=p["panel"], foreground=p[role], font=("PingFang SC", 10, weight))
     s.configure("Heading.TLabel", font=("PingFang SC", 24, "bold"))
     s.configure("Treeview", fieldbackground=p["surface"], rowheight=px(40), borderwidth=0)
     s.configure("Tags.Treeview", rowheight=px(40))

@@ -43,7 +43,30 @@ def check_controls(controls, keys, container):
         assert x + w <= width + 1 and y + h <= height + 1, (key, control, container)
 
 
-def raster_evidence(root, path):
+def service_badge_evidence(picture, badge, method):
+    # AppKit reports a top-left rect in content points. A WindowServer capture
+    # also includes the title bar above the content. PNGs can be Retina-scaled.
+    x, y, width, height = badge["content_frame"]
+    cw, ch = badge["content_size"]
+    w, h = picture.width(), picture.height()
+    scale = w / cw
+    offset = h - ch * scale if method == "windowserver" else 0
+    left, right = round((x + 3) * scale), round((x + width - 3) * scale)
+    top, bottom = round((y + 3) * scale + offset), round((y + height - 3) * scale + offset)
+    assert 0 <= left < right <= w and 0 <= top < bottom <= h, (badge, w, h)
+    step = max(1, round(scale))
+    pixels = [picture.get(ix, iy) for iy in range(top, bottom, step) for ix in range(left, right, step)]
+    green = [p for p in pixels if p[1] > p[0] + 8 and p[1] > p[2] + 4]
+    def matches(target):
+        return sum(max(abs(a - b) for a, b in zip(p, target)) <= 40 for p in green)
+    ink, fill = matches(badge["foreground"]), matches(badge["background"])
+    assert ink >= 5 and fill >= max(20, len(pixels) // 12), (badge, ink, fill, len(pixels))
+    return {"state": badge["state"], "text": badge["text"], "symbol": badge["symbol"],
+            "foreground": badge["foreground"], "background": badge["background"],
+            "crop_pixels": [left, top, right, bottom], "green_ink_samples": ink, "green_fill_samples": fill}
+
+
+def raster_evidence(root, path, badge, method):
     picture = tk.PhotoImage(master=root, file=str(path))
     w, h = picture.width(), picture.height()
     assert w >= root.winfo_width() - 4 and h >= root.winfo_height() - 4, (w, h, root.geometry())
@@ -59,7 +82,8 @@ def raster_evidence(root, path):
         assert count >= 8, f"Blank {name} in {path.name}: {count} colors"
     brightness = median(.2126 * red + .7152 * green + .0722 * blue for red, green, blue in content)
     return {"file": path.name, "pixels": [w, h], "colors_sampled": colors, "content_luma": round(brightness, 1),
-            "sha256": hashlib.sha256(path.read_bytes()).hexdigest()}
+            "sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
+            "service_badge": service_badge_evidence(picture, badge, method)}
 
 
 def capture(root, bridge, path):
@@ -75,11 +99,68 @@ def capture(root, bridge, path):
                 subprocess.run(["/usr/sbin/screencapture", "-x", "-o", "-t", "png",
                                 "-l", str(state["window_number"]), str(path)], check=True,
                                capture_output=True, timeout=10)
-            return dict(raster_evidence(root, path), method=method, appearance="dark" if state["dark"] else "light",
+            return dict(raster_evidence(root, path, state["service_badge"], method), method=method,
+                        appearance="dark" if state["dark"] else "light",
                         page=state["selected"], window_points=[root.winfo_width(), root.winfo_height()])
         except (AssertionError, OSError, tk.TclError, subprocess.SubprocessError) as exc:
             errors.append(f"{method}: {exc}")
     raise AssertionError(f"{path.name} did not capture the window: {' / '.join(errors)}")
+
+
+def check_service_actions(app, bridge):
+    """Simulate each observed port status; route native clicks through the actual controller."""
+    states = []
+    for state, readings, title, action_icon, badge_icon in (
+        ("unknown", None, "一键准备下载环境", "shippingbox", "questionmark.circle"),
+        ("offline", (False, False), "打开解密服务", "terminal", "stop.circle"),
+        ("partial", (True, False), "查看服务状态", "info.circle", "exclamationmark.triangle.fill"),
+        ("ready", (True, True), "查看服务状态", "info.circle", "checkmark.circle.fill"),
+    ):
+        if readings is None:
+            app.service_state = "unknown"
+            app.service.set("等待检查")
+            app.set_service_environment_prepared(False)
+        else:
+            ports = dict(zip((10020, 20020), readings))
+            with patch.object(app, "has_existing_service", return_value=True):
+                app.show_service_ports(ports)
+        bridge.sync()
+        snapshot = bridge.snapshot()
+        button = snapshot["buttons"]["prepare"]
+        badge = snapshot["service_badge"]
+        assert app.service_action_text.get() == title
+        assert button["title"] == button["tooltip"] == button["accessibility_label"] == title, button
+        assert button["symbol"] == action_icon and button["enabled"] and button["hit_test"], button
+        assert badge["state"] == state and badge["symbol"] == badge_icon and badge["icon_visible"], badge
+        assert badge["accessibility_label"] and badge["accessibility_value"] == badge["text"] == app.service.get(), badge
+        red, green, blue = badge["foreground"]
+        if state == "ready":
+            assert green > red and green > blue, badge
+        elif state == "partial":
+            assert red > green > blue, badge
+        else:
+            assert max(red, green, blue) - min(red, green, blue) <= 16, badge
+        with (patch.object(app, "open_service") as launch, patch("mac_service_window.show_status") as details):
+            assert bridge.press("prepare")
+            wait_for(app.root, lambda: launch.called or details.called, f"Missing action for {title}")
+            if state in ("partial", "ready"):
+                details.assert_called_once_with(app.root, port_state=ports)
+                launch.assert_not_called()
+            else:
+                launch.assert_called_once_with()
+                details.assert_not_called()
+        states.append({"state": state, "title": title, "symbol": action_icon, "badge_symbol": badge_icon,
+                       "foreground": badge["foreground"], "background": badge["background"]})
+
+    app.service_button.state(["disabled"])
+    try:
+        bridge.sync()
+        assert not bridge.snapshot()["buttons"]["prepare"]["enabled"]
+        assert not bridge.press("prepare")
+    finally:
+        app.service_button.state(["!disabled"])
+        bridge.sync()
+    return states
 
 
 def check_native(app, report):
@@ -97,11 +178,13 @@ def check_native(app, report):
         buttons = snapshot()["buttons"]
         assert [k for k in PAGES if buttons[k]["selected"]] == [page]
         assert all(not w.winfo_ismapped() for key, w in app.pages.items() if key != page)
-    for key, handler in (("prepare", "open_service"), ("refresh", "refresh_service")):
-        with patch.object(app, handler) as clicked:
-            assert bridge.press(key), key
-            wait_for(root, lambda: clicked.called, f"Missing action for the {key} button")
-            clicked.assert_called_once()
+    prepared, status = app.service_environment_prepared, app.service.get()
+    service_state, readings = app.service_state, app.service_port_state
+    service_actions = check_service_actions(app, bridge)
+    with patch.object(app, "refresh_service") as refresh:
+        assert bridge.press("refresh")
+        wait_for(root, lambda: refresh.called, "Missing refresh action")
+        refresh.assert_called_once_with()
 
     query = "巴赫"
     titles = ("前奏曲 · C 大调", "赋格 · C 小调", "咏叹调", "萨拉班德")
@@ -162,6 +245,9 @@ def check_native(app, report):
         root.after(500, lambda: settled.set(True))
         root.wait_variable(settled)
         state = snapshot()
+        badge = state["service_badge"]
+        assert badge["state"] == "ready" and badge["symbol"] == "checkmark.circle.fill" and badge["icon_visible"], badge
+        assert badge["text"] == "下载服务已就绪"
         check_controls(state["buttons"], (*PAGES, "prepare", "refresh"), state["frame"])
         search = state["search"]
         check_controls(search["controls"], ("query", "type", "country", "search"), search["frame"])
@@ -183,10 +269,16 @@ def check_native(app, report):
         images[layout]["duration_column"] = {"x": x, "width": cell_width, "table_width": tree.winfo_width()}
     assert images["light"]["window_points"][0] > images["compact"]["window_points"][0]
     assert images["light"]["content_luma"] - images["dark"]["content_luma"] > 35, images
+    assert images["light"]["service_badge"]["foreground"] != images["dark"]["service_badge"]["foreground"]
     root.minsize(min_width, min_height)
     assert bridge.set_appearance("system")
+    app.service_state, app.service_port_state = service_state, readings
+    app.set_service_environment_prepared(prepared)
+    app.service.set(status)
+    bridge.sync()
     return {"status": "passed", "material": state["material"], "search_material": search["material"],
             "navigation": list(PAGES), "service_buttons": ["prepare", "refresh"],
+            "service_actions": service_actions,
             "search_field_received_focus": True, "search_rows": len(songs),
             "screenshots": images, "window_sizes": window_sizes,
             "reduced_transparency": state["reduced_transparency"], "increased_contrast": state["increased_contrast"]}

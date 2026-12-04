@@ -24,6 +24,16 @@ static BOOL MWDark(NSWindow *window) {
 - (BOOL)isFlipped { return YES; }
 @end
 
+@interface MWServiceBadge : MWFlipped
+@property (copy) NSString *state;
+@property (copy) NSString *symbol;
+@property (strong) NSImageView *icon;
+@property (strong) NSTextField *label;
+@property (strong) NSColor *fill;
+- (void)updateState:(NSString *)state message:(NSString *)message;
+- (void)refreshColors;
+@end
+
 @interface MWNavCell : NSButtonCell
 @end
 @implementation MWNavCell
@@ -85,7 +95,7 @@ static BOOL MWDark(NSWindow *window) {
 @property (strong) NSTextField *brand;
 @property (strong) NSImageView *brandMark;
 @property (strong) NSArray<NSTextField *> *headings;
-@property (strong) NSTextField *serviceText;
+@property (strong) MWServiceBadge *serviceBadge;
 @property (strong) NSBox *separator;
 @property (strong) MWSearchField *query;
 @property (strong) NSPopUpButton *kind;
@@ -125,6 +135,85 @@ static NSImage *MWSymbol(NSString *symbol, CGFloat size, NSFontWeight weight) {
     return [image imageWithSymbolConfiguration:
         [NSImageSymbolConfiguration configurationWithPointSize:size weight:weight]];
 }
+
+static NSColor *MWColor(unsigned rgb) {
+    return [NSColor colorWithSRGBRed:((rgb >> 16) & 255) / 255.0 green:((rgb >> 8) & 255) / 255.0
+                                blue:(rgb & 255) / 255.0 alpha:1];
+}
+
+@implementation MWServiceBadge
+- (instancetype)initWithFrame:(NSRect)rect {
+    self = [super initWithFrame:rect];
+    if (!self) return nil;
+    self.icon = [NSImageView new];
+    self.label = MWLabel(@"", 12, NSFontWeightSemibold, NSColor.labelColor);
+    [self.icon setAccessibilityElement:NO];
+    [self.label setAccessibilityElement:NO];
+    [self addSubview:self.icon];
+    [self addSubview:self.label];
+    [self setAccessibilityElement:YES];
+    [self setAccessibilityRole:NSAccessibilityStaticTextRole];
+    [self setAccessibilityLabel:@"解密服务状态"];
+    [self updateState:@"unknown" message:@""];
+    return self;
+}
+- (void)updateState:(NSString *)state message:(NSString *)message {
+    if (![self.state isEqualToString:state]) {
+        self.state = state;
+        self.symbol = @{@"ready":@"checkmark.circle.fill", @"partial":@"exclamationmark.triangle.fill",
+                        @"offline":@"stop.circle", @"unknown":@"questionmark.circle"}[state] ?: @"questionmark.circle";
+        self.icon.image = MWSymbol(self.symbol, 14, NSFontWeightSemibold);
+        [self refreshColors];
+    }
+    if (![self.label.stringValue isEqualToString:message]) {
+        self.label.stringValue = message;
+        self.toolTip = message;
+        [self setAccessibilityValue:message];
+        NSAccessibilityPostNotification(self, NSAccessibilityValueChangedNotification);
+    }
+}
+- (void)refreshColors {
+    BOOL dark = MWDark(self.window);
+    BOOL contrast = NSWorkspace.sharedWorkspace.accessibilityDisplayShouldIncreaseContrast;
+    unsigned fg, bg;
+    if ([self.state isEqualToString:@"ready"]) {
+        fg = dark ? (contrast ? 0xbbffd3 : 0x9aefb7) : (contrast ? 0x0a4524 : 0x145c32);
+        bg = dark ? 0x173c29 : 0xdef5e6;
+    } else if ([self.state isEqualToString:@"partial"]) {
+        fg = dark ? (contrast ? 0xffe7ad : 0xffdc95) : (contrast ? 0x513600 : 0x754700);
+        bg = dark ? 0x453319 : 0xfff0cf;
+    } else {
+        fg = dark ? (contrast ? 0xffffff : 0xe2e2e8) : (contrast ? 0x202026 : 0x50505b);
+        bg = dark ? 0x353539 : 0xeeeef2;
+    }
+    self.label.textColor = MWColor(fg);
+    self.icon.contentTintColor = self.label.textColor;
+    self.fill = MWColor(bg);
+    self.needsDisplay = YES;
+}
+- (void)viewDidChangeEffectiveAppearance {
+    [super viewDidChangeEffectiveAppearance];
+    [self refreshColors];
+}
+- (void)drawRect:(NSRect)dirty {
+    NSRect rect = NSInsetRect(self.bounds, 1, 1);
+    NSBezierPath *pill = [NSBezierPath bezierPathWithRoundedRect:rect xRadius:NSHeight(rect) / 2
+                                                        yRadius:NSHeight(rect) / 2];
+    [self.fill setFill];
+    [pill fill];
+    if (NSWorkspace.sharedWorkspace.accessibilityDisplayShouldIncreaseContrast) {
+        [self.label.textColor setStroke];
+        pill.lineWidth = 1.5;
+        [pill stroke];
+    }
+}
+- (void)layout {
+    [super layout];
+    CGFloat h = NSHeight(self.bounds), textHeight = ceil(self.label.fittingSize.height);
+    self.icon.frame = NSMakeRect(8, floor((h - 16) / 2), 16, 16);
+    self.label.frame = NSMakeRect(28, floor((h - textHeight) / 2), MAX(0, NSWidth(self.bounds) - 36), textHeight);
+}
+@end
 
 static NSView *MWGlass(NSView *content, CGFloat radius) {
     if (@available(macOS 26.0, *)) {
@@ -171,7 +260,7 @@ static NSView *MWGlass(NSView *content, CGFloat radius) {
         @[@"queue", @"下载与任务", @"arrow.down.circle"],
         @[@"convert", @"本地转码", @"waveform"],
         @[@"settings", @"设置", @"gearshape"],
-        @[@"prepare", @"一键准备下载环境", @"shippingbox"],
+        @[@"prepare", @"", @"shippingbox"],
         @[@"refresh", @"刷新服务状态", @"arrow.clockwise"],
         @[@"update", @"发现新版本", @"arrow.up.right.circle"]
     ];
@@ -198,10 +287,8 @@ static NSView *MWGlass(NSView *content, CGFloat radius) {
     _separator = [NSBox new];
     _separator.boxType = NSBoxSeparator;
     [_sidebar addSubview:_separator];
-    _serviceText = MWLabel(@"", 11, NSFontWeightRegular, NSColor.secondaryLabelColor);
-    _serviceText.maximumNumberOfLines = 2;
-    [(NSTextFieldCell *)_serviceText.cell setWraps:YES];
-    [_sidebar addSubview:_serviceText];
+    _serviceBadge = [[MWServiceBadge alloc] initWithFrame:NSZeroRect];
+    [_sidebar addSubview:_serviceBadge];
 
     _query = [[MWSearchField alloc] initWithFrame:NSZeroRect];
     _query.owner = self;
@@ -257,6 +344,7 @@ static NSView *MWGlass(NSView *content, CGFloat radius) {
 - (void)emit:(NSString *)key { if (self.action) self.action(key.UTF8String); }
 - (void)displayOptionsChanged:(NSNotification *)notice {
     for (MWNavButton *button in self.buttons.allValues) button.needsDisplay = YES;
+    [self.serviceBadge refreshColors];
 }
 - (void)activate:(MWNavButton *)sender { [self emit:sender.key]; }
 - (void)controlTextDidChange:(NSNotification *)notice {
@@ -296,7 +384,9 @@ static NSView *MWGlass(NSView *content, CGFloat radius) {
     bottom += 7;
     self.headings[3].frame = NSMakeRect(17, bottom, rowWidth - 10, 16);
     bottom += 17;
-    self.serviceText.frame = NSMakeRect(17, bottom, MAX(0, width - 31), statusHeight);
+    CGFloat badgeWidth = MIN(MAX(0, width - 24), ceil(self.serviceBadge.label.intrinsicContentSize.width) + 38);
+    self.serviceBadge.frame = NSMakeRect(12, bottom + 1, badgeWidth, statusHeight - 3);
+    [self.serviceBadge layoutSubtreeIfNeeded];
     bottom += statusHeight;
     for (NSString *key in @[@"prepare", @"refresh", @"update"]) {
         self.buttons[key].frame = NSMakeRect(left, bottom, rowWidth, rowHeight);
@@ -388,8 +478,9 @@ void mw_glass_search_layout(void *handle, double x, double y, double w, double h
     MWLayout(handle, YES, x, y, w, h, rootW, rootH);
 }
 
-void mw_glass_state(void *handle, const char *selected, const char *service, int prepareEnabled,
-                    const char *updateTitle) {
+void mw_glass_sidebar_state(void *handle, const char *selected, const char *service, const char *serviceState,
+                            const char *serviceTitle, const char *serviceSymbol, int serviceEnabled,
+                            const char *updateTitle) {
     MWChrome *c = (__bridge MWChrome *)handle;
     if (!c || !NSThread.isMainThread) return;
     c.selected = MWText(selected);
@@ -403,10 +494,20 @@ void mw_glass_state(void *handle, const char *selected, const char *service, int
             NSAccessibilityPostNotification(button, NSAccessibilityValueChangedNotification);
         }
     }
-    NSString *message = MWText(service);
-    c.serviceText.stringValue = message;
-    c.serviceText.toolTip = message;
-    c.buttons[@"prepare"].enabled = prepareEnabled != 0;
+    [c.serviceBadge updateState:MWText(serviceState) message:MWText(service)];
+    MWNavButton *serviceButton = c.buttons[@"prepare"];
+    NSString *actionTitle = MWText(serviceTitle), *actionSymbol = MWText(serviceSymbol);
+    if (![serviceButton.title isEqualToString:actionTitle]) {
+        serviceButton.title = actionTitle;
+        serviceButton.toolTip = actionTitle;
+        [serviceButton setAccessibilityLabel:actionTitle];
+        NSAccessibilityPostNotification(serviceButton, NSAccessibilityTitleChangedNotification);
+    }
+    if (![serviceButton.symbol isEqualToString:actionSymbol]) {
+        serviceButton.symbol = actionSymbol;
+        serviceButton.image = MWSymbol(actionSymbol, 15, NSFontWeightMedium);
+    }
+    serviceButton.enabled = serviceEnabled != 0;
     MWNavButton *update = c.buttons[@"update"];
     NSString *title = MWText(updateTitle);
     update.hidden = !title.length;
@@ -491,7 +592,28 @@ int mw_glass_appearance(void *handle, const char *mode) {
     else if ([value isEqualToString:@"dark"]) c.window.appearance = [NSAppearance appearanceNamed:NSAppearanceNameDarkAqua];
     else if ([value isEqualToString:@"system"]) c.window.appearance = nil;
     else return 0;
+    [c.serviceBadge refreshColors];
     return 1;
+}
+
+static NSArray *MWRGB(NSColor *color) {
+    NSColor *rgb = [color colorUsingColorSpace:NSColorSpace.sRGBColorSpace];
+    return @[@(lround(rgb.redComponent * 255)), @(lround(rgb.greenComponent * 255)),
+             @(lround(rgb.blueComponent * 255))];
+}
+
+static NSDictionary *MWBadgeInfo(MWServiceBadge *badge) {
+    NSView *root = badge.window.contentView;
+    NSRect frame = [badge convertRect:badge.bounds toView:root];
+    CGFloat y = root.isFlipped ? NSMinY(frame) - NSMinY(root.bounds) : NSMaxY(root.bounds) - NSMaxY(frame);
+    return @{@"state":badge.state, @"symbol":badge.symbol, @"text":badge.label.stringValue,
+             @"icon_visible":@(badge.icon.image != nil && !badge.icon.isHiddenOrHasHiddenAncestor),
+             @"foreground":MWRGB(badge.label.textColor), @"background":MWRGB(badge.fill),
+             @"accessibility_label":badge.accessibilityLabel ?: @"",
+             @"accessibility_value":badge.accessibilityValue ?: @"",
+             @"content_frame":MWRect(NSMakeRect(NSMinX(frame) - NSMinX(root.bounds), y,
+                                                NSWidth(frame), NSHeight(frame))),
+             @"content_size":@[@(NSWidth(root.bounds)), @(NSHeight(root.bounds))]};
 }
 
 static NSDictionary *MWControlInfo(NSControl *control, NSString *title) {
@@ -514,6 +636,7 @@ const char *mw_glass_snapshot(void *handle) {
             MWNavButton *b = c.buttons[key];
             NSMutableDictionary *info = [MWControlInfo(b, b.title) mutableCopy];
             info[@"symbol"] = b.symbol;
+            info[@"tooltip"] = b.toolTip ?: @"";
             info[@"selected"] = @(b.isAccessibilitySelected);
             buttons[key] = info;
         }
@@ -533,7 +656,8 @@ const char *mw_glass_snapshot(void *handle) {
             @"window_number":@(c.window.windowNumber), @"material":NSStringFromClass(c.sidebarGlass.class),
             @"dark":@(MWDark(c.window)), @"reduced_transparency":@(NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceTransparency),
             @"increased_contrast":@(mw_glass_contrast(handle) != 0), @"selected":c.selected ?: @"",
-            @"frame":MWRect(c.sidebarSlot), @"service":c.serviceText.stringValue,
+            @"frame":MWRect(c.sidebarSlot), @"service":c.serviceBadge.label.stringValue,
+            @"service_badge":MWBadgeInfo(c.serviceBadge),
             @"update_visible":@(!c.buttons[@"update"].isHiddenOrHasHiddenAncestor),
             @"buttons":buttons, @"search":search
         };
