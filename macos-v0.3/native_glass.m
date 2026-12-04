@@ -910,3 +910,5 @@ void mw_glass_detach(void *handle) {
 // Built in the same translation unit so the table shares the existing window and action bridge.
 #import "native_tables.m"
 #import "native_links.m"
+
+#import "native_library.m"

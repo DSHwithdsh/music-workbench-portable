@@ -63,7 +63,7 @@ jobs:
           "$RUNNER_TEMP/workbench-display"
           python -m pip install 'mutagen==1.48.1'
           python -c 'from build_macos import build_glass_bridge; build_glass_bridge()'
-          PYTHONPATH=src python -c 'from mac_ui_acceptance import run_gui_smoke; run_gui_smoke("build/reports/preview.json")'
+          PYTHONPATH=src python src/library_qa.py
       - uses: actions/upload-artifact@v4
         if: always()
         with:
