@@ -9,7 +9,7 @@ from unittest.mock import Mock, patch
 from apple_music_ui import AppleMusicApp
 from freac_engine import save_custom_preset
 from mac_theme import apply_appearance
-from mac_ui_acceptance import row_colors
+from mac_ui_acceptance import exterior_evidence, row_colors
 from music_core import AUTOMATION_OPTIONS, Settings
 from music_tags_ui import TagPanel
 
@@ -67,6 +67,31 @@ class MacWindowTests(unittest.TestCase):
                 evidence = row_colors(picture, rect)
                 self.assertEqual(evidence["background"], expected)
                 self.assertEqual(evidence["contrast"], 21)
+
+    def test_screenshot_exterior_catches_old_button_bands_in_both_appearances(self):
+        picture = tk.PhotoImage(master=self.root, width=80, height=40)
+        root = Mock(master=None)
+        parent = Mock(master=root)
+        button = Mock(master=parent)
+        root.winfo_width.return_value, root.winfo_height.return_value = 80, 40
+        root.winfo_rootx.return_value = root.winfo_rooty.return_value = 0
+        root.winfo_containing.return_value = parent
+        button.winfo_rootx.return_value = button.winfo_rooty.return_value = 5
+        button.winfo_width.return_value, button.winfo_height.return_value = 70, 30
+        button.cget.side_effect = {"text": "下载整张专辑", "style": "panel.Accent.TButton"}.__getitem__
+        button.instate.return_value = True
+        for background, stale in (("#f4f4f7", "#b3194d"), ("#2a2a2e", "#ac2450")):
+            with self.subTest(background=background):
+                picture.put(background, to=(0, 0, 80, 40))
+                picture.put(stale, to=(5, 5, 75, 35))
+                picture.put("#767676", to=(7, 12, 73, 28))
+                args = (root, picture, {"content_size": [80, 40]}, "appkit", button)
+                with self.assertRaises(AssertionError):
+                    exterior_evidence(*args)
+                picture.put(background, to=(5, 5, 75, 12))
+                picture.put(background, to=(5, 28, 75, 35))
+                evidence = exterior_evidence(*args)
+                self.assertTrue(all(edge["delta"] == 0 for edge in evidence["exterior"]))
 
     def test_startup_page_navigation_and_timers_never_probe_or_launch_service(self):
         guards = [self.enterContext(patch(name)) for name in

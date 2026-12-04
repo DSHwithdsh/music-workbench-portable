@@ -185,9 +185,15 @@ def exterior_evidence(root, picture, badge, method, widget):
         delta = max(abs(a-b) for a, b in zip(background, color))
         checks.append({"edge": edge, "rgb": color, "delta": delta, "samples_agree": count})
         assert not (count >= 8 and delta > 3), (widget.cget("text"), edge, rect, color, background, count)
-    return {"label": str(widget.cget("text")), "style": str(widget.cget("style")),
-            "enabled": not widget.instate(["disabled"]), "parent_rgb": background,
-            "rect_pixels": rect, "exterior": checks}
+    label, style = str(widget.cget("text")), str(widget.cget("style"))
+    enabled = not widget.instate(["disabled"])
+    result = {"label": label, "style": style, "enabled": enabled, "parent_rgb": background,
+              "rect_pixels": rect, "exterior": checks}
+    if enabled and getattr(widget, "_mw_symbol", None):
+        from mac_button_alignment import glyph_alignment
+        result["alignment"] = glyph_alignment(picture, rect, scale=sx, label=label,
+                                              symbol=widget._mw_symbol, primary=style.endswith("Accent.TButton"))
+    return result
 
 
 def raster_evidence(root, path, badge, method, table=None, button=None, audit=()):
@@ -305,6 +311,18 @@ def content_button(app, page, label):
         if isinstance(widget, ttk.Button) and widget.winfo_viewable() and str(widget.cget("text")) == label:
             return widget
     raise AssertionError(f"Visible button missing on {page}: {label}")
+
+
+def audit_buttons(app, page):
+    labels = CONTENT_ACTIONS[page]
+    if page == "discover":
+        return [app.album_download_button, content_button(app, page, labels[1]), app.stop_button]
+    controls = [content_button(app, page, label) for label in labels]
+    if page == "settings":
+        controls.append(app.save_button)
+    if page == "convert":
+        controls.append(app.convert_button)
+    return controls
 
 
 def content_action_geometry(app, page):
@@ -436,6 +454,7 @@ def check_task_table(app, view, ids):
     if downloads:
         app.update_queue_row(dict(url=ids[0], progress=100, status="完成"))
         wait_for(root, lambda: any(r["id"] == ids[0] and r["values"][2:] == ["100%", "完成"]
+                                   and r["cells"][2]["progress"] == 100.0
                                    for r in native()["rows"]), "A live download update did not reach NSTableView")
 
     def selected(*expected):
@@ -501,6 +520,22 @@ def capture_task_rows(app, report):
         root.wait_variable(settled)
         native = bridge.snapshot()["table"]
         pictures[mode] = capture(root, bridge, report.with_name(f"{report.stem}-queue-{mode}.png"), (native, rows))
+        from mac_button_alignment import glyph_alignment
+        picture = tk.PhotoImage(master=root, file=str(report.parent / pictures[mode]["file"]))
+        queue = bridge.snapshot()["queue"]
+        badge = bridge.snapshot()["service_badge"]
+        scale = picture.width() / badge["content_size"][0]
+        offset = picture.height() - badge["content_size"][1]*scale if pictures[mode]["method"] == "windowserver" else 0
+        checks = []
+        for key in ("queueStart", "queueReports"):
+            control = queue["buttons"][key]
+            gx, gy = queue["groups"]["toolbar"]["frame"][:2]
+            bx, by, bw, bh = control["frame"]
+            px = [round((gx + bx) * scale), round((gy + by) * scale + offset),
+                  round((gx + bx + bw) * scale), round((gy + by + bh) * scale + offset)]
+            checks.append(glyph_alignment(picture, px, scale=scale, label=control["title"], symbol=control["symbol"],
+                                          primary=key == "queueStart", button_class="NSButton"))
+        pictures[mode]["native_button_alignment"] = checks
     def plain_background(image):
         return sum(image["product_rows"][1]["cells"]["file"]["background"]) / 3
     assert plain_background(pictures["light"]) - plain_background(pictures["dark"]) > 50, pictures
@@ -613,7 +648,8 @@ def check_native(app, report):
             assert widget.winfo_width() >= widget.winfo_reqwidth() - 1, (
                 str(widget), widget.winfo_width(), widget.winfo_reqwidth())
         ordinary_button = content_button(app, "discover", "在 Apple Music 中打开")
-        images[layout] = capture(root, bridge, report.with_name(f"{report.stem}-{layout}.png"), button=ordinary_button)
+        images[layout] = capture(root, bridge, report.with_name(f"{report.stem}-{layout}.png"),
+                                 button=ordinary_button, audit=audit_buttons(app, "discover"))
         images[layout]["duration_column"] = {"x": x, "width": cell_width, "table_width": tree.winfo_width()}
     assert images["light"]["window_points"][0] > images["compact"]["window_points"][0]
     assert images["light"]["content_luma"] - images["dark"]["content_luma"] > 35, images
@@ -631,8 +667,24 @@ def check_native(app, report):
     root.geometry(f"{regular_width}x{regular_height}+0+0")
     wait_for(root, lambda: root.winfo_width() == regular_width and root.winfo_height() == regular_height,
              "Could not restore the window size for task controls")
+    button_audit = {}
+    for mode in ("light", "dark"):
+        button_audit[mode] = {"discover": {k: images[mode][k] for k in ("file", "sha256", "button_edges", "ordinary_button")}}
+        assert bridge.set_appearance(mode)
+        wait_for(root, lambda: snapshot()["dark"] == (mode == "dark"), f"Could not inspect {mode} workspace")
+        for page in ("library", "tags", "convert", "settings"):
+            assert bridge.press(page)
+            wait_for(root, lambda: app.current_page == page and app.pages[page].winfo_ismapped(), page)
+            controls = audit_buttons(app, page)
+            ordinary = next(w for w in controls if not w.instate(["disabled"]) and
+                            not str(w.cget("style")).endswith("Accent.TButton"))
+            path = report.with_name(f"{report.stem}-{page}-{mode}.png")
+            frame = capture(root, bridge, path, button=ordinary, audit=controls)
+            button_audit[mode][page] = {k: frame[k] for k in ("file", "sha256", "button_edges", "ordinary_button")}
     task_controls = check_queue_actions(app)
     task_screenshots, task_tables = capture_task_rows(app, report)
+    for mode, frame in task_screenshots.items():
+        button_audit[mode]["queue"] = {k: frame[k] for k in ("file", "sha256", "native_button_alignment")}
     assert bridge.press("discover")
     wait_for(root, lambda: app.current_page == "discover" and
              not any(g["visible"] for g in snapshot()["queue"]["groups"].values()), "Task controls remained on discovery")
@@ -651,6 +703,7 @@ def check_native(app, report):
             "search_field_received_focus": True, "search_rows": len(songs),
             "screenshots": images, "window_sizes": window_sizes, "page_symbols": page_symbols,
             "task_controls": task_controls, "task_screenshots": task_screenshots, "task_tables": task_tables,
+            "button_audit": button_audit,
             "reduced_transparency": state["reduced_transparency"], "increased_contrast": state["increased_contrast"]}
 
 

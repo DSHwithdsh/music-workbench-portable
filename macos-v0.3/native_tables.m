@@ -6,6 +6,7 @@
 
 @interface MWTaskCell : NSTableCellView
 @property (strong) NSColor *ink;
+@property (strong) NSProgressIndicator *progress;
 @property BOOL hasSymbol;
 @end
 
@@ -23,10 +24,20 @@
 }
 - (void)layout {
     [super layout];
-    CGFloat h = NSHeight(self.bounds), w = NSWidth(self.bounds), left = self.hasSymbol ? 24 : 5;
-    self.imageView.frame = NSMakeRect(5, floor((h - 15) / 2), 15, 15);
+    CGFloat h = NSHeight(self.bounds), w = NSWidth(self.bounds), inset = 5, iconSize = 15, gap = 3;
+    CGFloat iconX = inset, left = self.hasSymbol ? inset + iconSize + gap : inset;
+    CGFloat textWidth = MAX(0, w - left - inset);
+    if (self.hasSymbol && self.textField.alignment == NSTextAlignmentCenter) {
+        textWidth = MIN(textWidth, ceil(self.textField.intrinsicContentSize.width));
+        iconX = MAX(inset, floor((w - iconSize - gap - textWidth) / 2));
+        left = iconX + iconSize + gap;
+    }
+    self.imageView.frame = NSMakeRect(iconX, floor((h - iconSize) / 2), iconSize, iconSize);
     CGFloat th = MIN(h, ceil(self.textField.fittingSize.height));
-    self.textField.frame = NSMakeRect(left, floor((h - th) / 2), MAX(0, w - left - 5), th);
+    BOOL bar = self.progress && !self.progress.hidden;
+    CGFloat textY = floor((h - th) / 2) + (bar ? (self.isFlipped ? -3 : 3) : 0);
+    self.textField.frame = NSMakeRect(left, textY, textWidth, th);
+    if (bar) self.progress.frame = NSMakeRect(5, self.isFlipped ? h - 7 : 2, MAX(0, w - 10), 5);
 }
 - (void)refreshInk {
     NSColor *color = self.backgroundStyle == NSBackgroundStyleEmphasized ? NSColor.alternateSelectedControlTextColor : self.ink;
@@ -209,6 +220,20 @@ static NSDictionary *MWTableJSON(const char *json) {
     NSDictionary *item = self.rows[self.ids[row]];
     NSArray *values = item[@"values"];
     NSString *text = index < (NSInteger)values.count ? MWTableString(values[index]) : @"";
+    if ([column.identifier isEqualToString:@"progress"]) {
+        if (!cell.progress) {
+            cell.progress = [NSProgressIndicator new];
+            cell.progress.style = NSProgressIndicatorStyleBar;
+            cell.progress.indeterminate = NO;
+            cell.progress.controlSize = NSControlSizeMini;
+            cell.progress.minValue = 0;
+            cell.progress.maxValue = 100;
+            [cell.progress setAccessibilityElement:NO];
+            [cell addSubview:cell.progress];
+        }
+        cell.progress.hidden = ![text hasSuffix:@"%"];
+        cell.progress.doubleValue = MIN(100, MAX(0, text.doubleValue));
+    }
     NSString *state = MWTableString(item[@"state"]);
     BOOL status = [column.identifier isEqualToString:@"status"];
     NSString *symbol = status ? MWStatusIcon(state) : nil;
@@ -234,6 +259,9 @@ static NSDictionary *MWTableJSON(const char *json) {
     NSMutableDictionary *widths = [NSMutableDictionary dictionary];
     for (NSTableColumn *column in self.table.tableColumns) widths[column.identifier] = @(column.width);
     self.savedLayouts[self.viewName] = @{@"widths":widths, @"origin":[NSValue valueWithPoint:self.scroll.contentView.bounds.origin]};
+}
+- (void)tableViewColumnDidResize:(NSNotification *)notification {
+    if (!self.applying && self.table.headerView.resizedColumn >= 0) [self rememberLayout];
 }
 - (void)fitColumns {
     if (!self.columns.count || NSWidth(self.scroll.bounds) <= 1) return;
@@ -390,12 +418,15 @@ static NSDictionary *MWTableJSON(const char *json) {
                 MWTaskCell *cell = NSIsEmptyRect(frame) ? nil : (MWTaskCell *)[self.table viewAtColumn:j row:i makeIfNecessary:YES];
                 [cell layoutSubtreeIfNeeded];
                 NSRect textFrame = cell ? [cell.textField convertRect:cell.textField.bounds toView:self.table] : NSZeroRect;
+                NSRect iconFrame = cell.hasSymbol ? [cell.imageView convertRect:cell.imageView.bounds toView:self.table] : NSZeroRect;
                 NSArray *ink = MWRGB(cell.textField.textColor ?: NSColor.labelColor);
                 NSArray *rect = MWRect([self rootRect:frame from:self.table]);
                 [frames addObject:rect];
                 [cells addObject:@{@"id":cols[j][@"id"], @"text":cell.textField.stringValue ?: @"",
                                    @"frame":rect, @"text_frame":MWRect([self rootRect:NSIntersectionRect(textFrame, frame) from:self.table]),
-                                   @"foreground":ink, @"visible":@(cell != nil), @"symbol_visible":@(cell.hasSymbol && cell.imageView.image != nil)}];
+                                   @"icon_frame":MWRect([self rootRect:NSIntersectionRect(iconFrame, frame) from:self.table]),
+                                   @"foreground":ink, @"visible":@(cell != nil), @"symbol_visible":@(cell.hasSymbol && cell.imageView.image != nil),
+                                   @"progress":cell.progress && !cell.progress.hidden ? @(cell.progress.doubleValue) : NSNull.null}];
                 if ([cols[j][@"id"] isEqualToString:@"status"]) foreground = ink;
             }
             [rows addObject:@{@"id":key, @"values":item[@"values"] ?: @[], @"state":item[@"state"] ?: @"normal",

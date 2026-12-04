@@ -425,6 +425,7 @@ static NSView *MWGlass(NSView *content, CGFloat radius) {
         button.font = [NSFont systemFontOfSize:13 weight:NSFontWeightRegular];
         button.image = MWSymbol(item[3], 13, NSFontWeightMedium);
         button.imagePosition = NSImageLeft;
+        button.imageHugsTitle = YES;
         button.imageScaling = NSImageScaleProportionallyDown;
         button.toolTip = item[1];
         [button setAccessibilityLabel:item[1]];
@@ -801,6 +802,10 @@ static NSDictionary *MWQueueInfo(MWChrome *c) {
         NSButton *button = c.queueButtons[item[0]];
         NSMutableDictionary *info = [MWControlInfo(button, button.title) mutableCopy];
         info[@"class"] = NSStringFromClass(button.class);
+        info[@"image_hugs_title"] = @(button.imageHugsTitle);
+        info[@"image_only"] = @(button.imagePosition == NSImageOnly);
+        info[@"title_rect"] = MWRect([button.cell titleRectForBounds:button.bounds]);
+        info[@"image_rect"] = MWRect([button.cell imageRectForBounds:button.bounds]);
         info[@"symbol"] = button.image ? ([item[0] isEqualToString:@"queueLog"] && c.queueLogExpanded ? @"chevron.down" : item[3]) : @"";
         info[@"tooltip"] = button.toolTip ?: @"";
         buttons[item[0]] = info;
