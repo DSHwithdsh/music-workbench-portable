@@ -25,6 +25,7 @@ class TagFolderTests(unittest.TestCase):
             trash.mkdir()
             (trash / "旧歌.flac").touch()
             panel = Mock(events=queue.Queue())
+            panel.app.start_ui_worker.side_effect = lambda work: work()
             panel.stop.is_set.return_value = False
             with patch("music_tags_ui.read_track", side_effect=lambda p: p) as read:
                 TagPanel.load_paths(panel, [], folder=folder)

@@ -31,7 +31,6 @@ class TagPanel(ttk.Frame):
         self.busy = False
         self.stop = threading.Event()
         self.rows = {}
-        self.close_after = False
         self.folder = tk.StringVar(value=app.vars["output"].get())
         self.overwrite = tk.BooleanVar(value=False)
         self.replace_lyrics = tk.BooleanVar(value=False)
@@ -291,6 +290,8 @@ class TagPanel(ttk.Frame):
                 if folder is not None:
                     items = []
                     for current, directories, files in os.walk(folder, followlinks=False):
+                        if self.stop.is_set():
+                            break
                         directories[:] = [d for d in directories if not d.startswith(".") and d not in ("backups", "tag-backups", "portable-build", "_vendor") and not (Path(current) / d).is_symlink()]
                         items.extend(Path(current) / name for name in files
                                      if not name.startswith(".") and Path(name).suffix.lower() in SUPPORTED
@@ -305,7 +306,7 @@ class TagPanel(ttk.Frame):
                 self.events.put(("loaded", (loaded, errors, auto_match)))
             except Exception as exc:
                 self.events.put(("fatal", str(exc)))
-        threading.Thread(target=worker, daemon=False).start()
+        self.app.start_ui_worker(worker)
 
     def selected(self):
         return [row for row in self.tree.selection() if row in self.rows]
@@ -367,7 +368,7 @@ class TagPanel(ttk.Frame):
                 self.events.put(("match_done", False))
             except Exception as exc:
                 self.events.put(("fatal", str(exc)))
-        threading.Thread(target=worker, daemon=False).start()
+        self.app.start_ui_worker(worker)
 
     def refresh_row(self, row, state=""):
         entry = self.rows[row]
@@ -433,6 +434,8 @@ class TagPanel(ttk.Frame):
             self.queue_plan()
 
     def background(self, work, done, *, passive=False, on_error=None):
+        if self.app.closing:
+            return
         if not passive:
             if not self.available():
                 return
@@ -445,7 +448,7 @@ class TagPanel(ttk.Frame):
                 self.events.put(("callback", (passive, on_error or self.status.set, str(exc))))
             else:
                 self.events.put(("callback", (passive, done, value)))
-        threading.Thread(target=worker, daemon=passive).start()
+        self.app.start_ui_worker(worker)
 
     def edit_rows(self, operation, rows=None):
         if not self.available():
@@ -608,7 +611,8 @@ class TagPanel(ttk.Frame):
                     passive, callback, data = value
                     if not passive:
                         self.set_busy(False)
-                    callback(data)
+                    if not self.app.closing:
+                        callback(data)
                 elif kind == "loaded":
                     tracks, errors, auto_match = value
                     self.tree.delete(*self.tree.get_children())
@@ -632,7 +636,7 @@ class TagPanel(ttk.Frame):
                 elif kind == "match_done":
                     self.set_busy(False)
                     self.status.set("匹配已停止。" if self.stop.is_set() else "匹配完成。可查看候选与变更预览，再写入结果。")
-                    if value:
+                    if value and not self.app.closing:
                         self.write_selected()
                 elif kind == "written":
                     row, result, updated, index, total = value
@@ -651,9 +655,6 @@ class TagPanel(ttk.Frame):
                     self.status.set("任务未完成：" + value)
         except queue.Empty:
             pass
-        if self.close_after and not self.busy:
-            self.app.root.destroy()
-            return
         self.after(100, self.poll)
 
     def show_cover(self):

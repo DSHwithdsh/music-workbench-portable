@@ -756,12 +756,14 @@ class Pipeline:
         if not self.settings.skip_existing_downloads:
             return items
         library = Path(self.settings.output).resolve()
-        candidates = find_library_duplicates(items, scan_music_library(library))
+        candidates = find_library_duplicates(items, scan_music_library(library, cancel=self.stop))
         pending = []
         # Exact URL receipts also cover playlists and files with no catalog ID tag.
         receipts = {}
         wanted = {item["url"] for item in items}
         for report in sorted(self.log_dir.glob("*.json"), reverse=True):
+            if self.stop.is_set():
+                return []
             try:
                 for record in json.loads(report.read_text(encoding="utf-8")).get("downloads", []):
                     if record.get("url") in wanted and record.get("verified") and record["status"] == "完成":
@@ -771,6 +773,8 @@ class Pipeline:
         for item in items:
             url = item["url"]
             verified = []
+            if self.stop.is_set():
+                return []
             if not item.get("retry"):
                 try:
                     receipt = receipts.get(url, [])
@@ -781,6 +785,8 @@ class Pipeline:
                     pass
                 if not verified:
                     for path in candidates.get(url, []):
+                        if self.stop.is_set():
+                            return []
                         try:
                             self.validate_audio(path)
                             verified.append(path)

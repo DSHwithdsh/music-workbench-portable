@@ -16,12 +16,16 @@ def quality_badge(fmt, sample_rate, bit_depth):
     return fmt
 
 
-def scan_music_library(root_dir):
+def scan_music_library(root_dir, *, cancel=None):
     tracks = []
     for folder, dirs, files in os.walk(root_dir):
+        if cancel is not None and cancel.is_set():
+            return tracks
         dirs[:] = sorted(d for d in dirs if not d.startswith(".") and d != "tag-backups"
                          and not os.path.islink(os.path.join(folder, d)) and not os.path.isjunction(os.path.join(folder, d)))
         for name in sorted(files):
+            if cancel is not None and cancel.is_set():
+                return tracks
             path = Path(folder, name)
             if name.startswith(".") or path.suffix.lower() not in SUPPORTED or path.is_symlink():
                 continue

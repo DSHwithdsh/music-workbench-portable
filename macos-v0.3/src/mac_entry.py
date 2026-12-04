@@ -108,9 +108,10 @@ def main():
         import test_v030_workflows
         import test_mac_ui_v030
         import test_mac_service_input
+        import test_mac_exit
         modules = (test_music_catalog, test_music_tags, test_pipeline, test_mac_port, test_mac_docker_setup,
                    test_app_updater, test_freac_engine, test_music_library, test_music_organizer,
-                   test_v030_workflows, test_mac_ui_v030, test_mac_service_input)
+                   test_v030_workflows, test_mac_ui_v030, test_mac_service_input, test_mac_exit)
         suite = unittest.TestSuite(unittest.defaultTestLoader.loadTestsFromModule(m) for m in modules)
         stream = io.StringIO()
         result = unittest.TextTestRunner(stream=stream, verbosity=2).run(suite)

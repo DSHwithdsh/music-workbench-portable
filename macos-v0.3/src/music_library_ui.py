@@ -28,6 +28,7 @@ class LibraryBrowser(ttk.Frame):
         self.cover_cache = {}
         self.cover_jobs = queue.Queue()
         self.cover_thread = None
+        self.scan_cancel = threading.Event()
         self.player = AudioPreviewPlayer(app.settings.ffmpeg)
         self.now = None
         self.query, self.artist, self.fmt = (tk.StringVar(self, value=v) for v in ("", "全部艺人", "全部格式"))
@@ -98,6 +99,10 @@ class LibraryBrowser(ttk.Frame):
         self.timer = self.after(120, self.poll)
 
     def refresh(self):
+        if self.app.closing:
+            return
+        self.scan_cancel.set()
+        self.scan_cancel = cancel = threading.Event()
         self.generation += 1
         generation = self.generation
         root = self.app.vars["output"].get()
@@ -105,10 +110,10 @@ class LibraryBrowser(ttk.Frame):
         self.note.set("正在扫描本地音乐…")
         def work():
             try:
-                self.events.put(("scan", generation, scan_music_library(root)))
+                self.events.put(("scan", generation, scan_music_library(root, cancel=cancel)))
             except Exception as exc:
                 self.events.put(("error", generation, str(exc)))
-        threading.Thread(target=work, daemon=True).start()
+        self.app.start_ui_worker(work)
 
     def render(self):
         items = filter_tracks(self.tracks, self.query.get(), self.artist.get() if self.artist.get() != "全部艺人" else "",
@@ -219,7 +224,7 @@ class LibraryBrowser(ttk.Frame):
         return "break"
 
     def draw_grid(self):
-        if self.view.get() != "专辑网格":
+        if self.app.closing or self.view.get() != "专辑网格":
             return
         c, px = self.canvas, self.app.px
         colors = self.app.ui_colors
@@ -241,8 +246,7 @@ class LibraryBrowser(ttk.Frame):
                 self.cover_cache[key] = None
                 self.cover_jobs.put((self.generation, key, edge, self.app.settings.ffmpeg))
                 if self.cover_thread is None or not self.cover_thread.is_alive():
-                    self.cover_thread = threading.Thread(target=self.load_covers, daemon=True)
-                    self.cover_thread.start()
+                    self.cover_thread = self.app.start_ui_worker(self.load_covers)
             c.create_rectangle(x, y, x + edge, y + edge, fill=colors["art"], outline="", tags=tag)
             pic = self.cover_cache[key]
             if pic:
@@ -285,7 +289,7 @@ class LibraryBrowser(ttk.Frame):
             self.play_track(self.visible[int(row)])
 
     def play_track(self, track):
-        if not self.app.interactive:
+        if self.app.closing or not self.app.interactive:
             return
         self.now = track
         try:
@@ -347,9 +351,18 @@ class LibraryBrowser(ttk.Frame):
                 self.stop(str(exc))
         self.timer = self.after(120, self.poll)
 
+    def cancel_work(self):
+        self.scan_cancel.set()
+        self.generation += 1
+        if self.cover_thread and self.cover_thread.is_alive():
+            self.cover_jobs.put(None)
+        self.stop()
+
     def destroyed(self, event):
         if event.widget is self:
             self.after_cancel(self.timer)
-            self.generation += 1
-            self.cover_jobs.put(None)
+            self.scan_cancel.set()
+            if self.cover_thread and self.cover_thread.is_alive():
+                self.generation += 1
+                self.cover_jobs.put(None)
             self.player.stop()

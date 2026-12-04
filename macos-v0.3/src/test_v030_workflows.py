@@ -264,6 +264,14 @@ class LocalWorkflowTests(unittest.TestCase):
 
     def right_click(self, app, widget, menu, row=None, button=2):
         app.root.update()
+        tables = getattr(app.native_glass, "tables", None)
+        if tables and tables.handle and widget in (app.queue_tree, app.tree):
+            tables.sync()
+            with patch.object(menu, "tk_popup") as popup:
+                self.assertTrue(tables.press({"type": "context", "id": row}))
+                self.wait(app, lambda: popup.called)
+                popup.assert_called_once()
+            return
         if row is None:
             x = y = 15
         else:

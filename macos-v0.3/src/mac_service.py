@@ -272,19 +272,76 @@ def locked_session(path):
 
 
 def stop_session(path):
+    stopped = release_session(path)
+    wait_for_terminal_exit(path)
+    return stopped
+
+
+def release_session(path):
     with locked_session(path) as stream:
-        if stream is None:
-            return False
-        receipt = stream.read()
+        receipt = stream.read() if stream is not None else ""
+        stopped = False
         if receipt:
             instance = json.loads(receipt)
             if not isinstance(instance, list) or len(instance) != 2 or not all(isinstance(v, str) and v for v in instance):
                 raise ValueError("启动记录无效，保留现有容器")
             stopped = stop(instance)
-        else:
-            stopped = not ports()
-        path.unlink()
-        return stopped
+        # Revoking a pending launch under the same lock prevents a late Terminal open.
+        path.unlink(missing_ok=True)
+    return stopped
+
+
+@contextmanager
+def terminal_session(path):
+    import fcntl
+    lease_path = path.with_suffix(".terminal")
+    lease = None
+    try:
+        with locked_session(path) as stream:
+            if stream is not None:
+                lease = lease_path.open("ab")
+                try:
+                    fcntl.flock(lease, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                except BlockingIOError:
+                    lease.close()
+                    lease = None
+        yield lease is not None
+    finally:
+        if lease is not None:
+            lease.close()
+
+
+def wait_for_terminal_exit(path):
+    import fcntl
+    lease_path = path.with_suffix(".terminal")
+    try:
+        lease = lease_path.open("rb")
+    except FileNotFoundError:
+        return
+    with lease:
+        deadline = time.monotonic() + 15
+        while True:
+            try:
+                fcntl.flock(lease, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except BlockingIOError:
+                if time.monotonic() >= deadline:
+                    raise RuntimeError("登录终端仍在结束，请稍后重试。")
+                time.sleep(.1)
+        lease_path.unlink(missing_ok=True)
+
+
+class LaunchCancellation:
+    def __init__(self, session):
+        self.session = session
+
+    def is_set(self):
+        return not self.session.is_file()
+
+    def wait(self, timeout):
+        if not self.is_set():
+            time.sleep(timeout)
+        return self.is_set()
 
 
 def _fifo_identity(info):
@@ -331,7 +388,7 @@ def send_verification_code(session_path, code, *, expected_prompt=None):
             os.close(fd)
 
 
-def attach_with_terminal(session, container):
+def attach_with_terminal(session, container, *, cancelled=None):
     """Forward Terminal I/O without recording it. Offer GUI input only during an OTP prompt."""
     import pty
     import selectors
@@ -381,6 +438,8 @@ def attach_with_terminal(session, container):
                 reader = None
         stack.callback(close_prompt)
         while True:
+            if cancelled is not None and cancelled():
+                return
             exited = proc.poll() is not None
             timeout = 0.3 if prompt_due is None else max(0, min(0.3, prompt_due - time.monotonic()))
             events = selector.select(timeout=0 if exited else timeout)
@@ -445,13 +504,21 @@ def attach_with_terminal(session, container):
 
 
 def start(session=None):
+    cancel = LaunchCancellation(session) if session is not None else None
+    if cancel is not None and cancel.is_set():
+        return
     ready = ports()
     if len(ready) == 2:
         print("端口已就绪，继续使用已有服务，未操作容器。")
         return
     if ready:
         raise ValueError("只有一个服务端口被占用，请先检查已有服务")
-    state = prepare()
+    try:
+        state = prepare(cancel=cancel)
+    except RuntimeError:
+        if cancel is not None and cancel.is_set():
+            return
+        raise
     # Manual and GUI launches share the same lock, including before ports appear.
     manual = session is None
     if manual:
@@ -471,11 +538,16 @@ def start(session=None):
             stream.flush()
         try:
             if sys.stdin.isatty() and sys.stdout.isatty():
-                attach_with_terminal(session, data["Id"])
+                attach_with_terminal(session, data["Id"], cancelled=lambda: not session.exists())
             else:
                 call("attach", data["Id"], capture=False)
         except KeyboardInterrupt:
-            stop_session(session)
+            # The calling Terminal itself holds the lifetime lease.
+            release_session(session)
+        except ServiceTerminalError:
+            with locked_session(session) as stream:
+                if stream is not None:
+                    raise
     finally:
         if manual:
             session.unlink(missing_ok=True)
@@ -513,19 +585,21 @@ def main(argv=None):
         if not re.fullmatch(r"launch-[0-9a-f]{32}", args.session):
             parser.error("invalid launch session")
         path = ROOT / "service-runtime" / args.session
-        try:
-            if path.exists():
+        with terminal_session(path) as active:
+            if not active:
+                return
+            try:
                 start_from_terminal(path)
-        finally:
-            # Preserve a running instance receipt if Terminal detached early.
-            with locked_session(path) as stream:
-                if stream is not None:
-                    receipt = stream.read()
-                    data = owned_container(read_state()) if receipt else None
-                    if not data or not data["State"]["Running"] or json.loads(receipt) != [
-                            data["Id"], data["State"]["StartedAt"]]:
-                        path.unlink()
-            path.with_suffix(".command").unlink(missing_ok=True)
+            finally:
+                # Preserve a running instance receipt if Terminal detached early.
+                with locked_session(path) as stream:
+                    if stream is not None:
+                        receipt = stream.read()
+                        data = owned_container(read_state()) if receipt else None
+                        if not data or not data["State"]["Running"] or json.loads(receipt) != [
+                                data["Id"], data["State"]["StartedAt"]]:
+                            path.unlink()
+                path.with_suffix(".command").unlink(missing_ok=True)
     else:
         start_from_terminal()
 

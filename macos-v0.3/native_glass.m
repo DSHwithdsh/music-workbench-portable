@@ -105,6 +105,7 @@ static BOOL MWDark(NSWindow *window) {
 @property (strong) NSMutableArray<NSValue *> *queueSlots;
 @property (strong) NSMutableDictionary<NSString *, NSButton *> *queueButtons;
 @property (strong) NSSegmentedControl *queueSegments;
+@property (weak) NSScrollView *taskTableScroll;
 @property BOOL queueLogExpanded;
 @property (copy) NSString *selected;
 @property (copy) NSArray<NSString *> *countryChoices;
@@ -635,6 +636,7 @@ void mw_glass_sidebar_state(void *handle, const char *selected, const char *serv
     MWChrome *c = (__bridge MWChrome *)handle;
     if (!c || !NSThread.isMainThread) return;
     c.selected = MWText(selected);
+    if (![c.selected isEqualToString:@"queue"]) c.taskTableScroll.hidden = YES;
     for (NSView *view in c.queueGroups) view.hidden = ![c.selected isEqualToString:@"queue"] || NSIsEmptyRect(view.frame);
     for (MWNavButton *button in c.buttons.allValues) {
         BOOL chosen = [button.key isEqualToString:c.selected];
@@ -885,6 +887,10 @@ void mw_glass_detach(void *handle) {
     c.queueSegments.target = nil;
     for (NSButton *button in c.queueButtons.allValues) button.target = nil;
     for (NSView *group in c.queueGroups) [group removeFromSuperview];
+    [c.taskTableScroll removeFromSuperview];
     [c.searchGlass removeFromSuperview];
     [c.sidebarGlass removeFromSuperview];
 }
+
+// Built in the same translation unit so the table shares the existing window and action bridge.
+#import "native_tables.m"

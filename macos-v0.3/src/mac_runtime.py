@@ -105,10 +105,12 @@ def launch_service(session=None):
     import shlex
     args = [launch_executable(), "--service"] if FROZEN else [sys.executable, str(SOURCE / "mac_entry.py"), "--service"]
     command = ROOT / "打开独立解密服务.command"
+    script = "#!/bin/zsh\n"
     if session:
         args.extend(["--session", session])
         command = ROOT / "service-runtime" / (session + ".command")
-    command.write_text("#!/bin/zsh\n" + " ".join(shlex.quote(a) for a in args) + '\nresult=$?\nprintf "\\n按回车关闭…"\nread -r _\nexit "$result"\n', encoding="utf-8", newline="\n")
+        script += "test -f " + shlex.quote(str(command.with_suffix(""))) + " || exit 0\n"
+    command.write_text(script + "exec " + " ".join(shlex.quote(a) for a in args) + "\n", encoding="utf-8", newline="\n")
     command.chmod(0o700)
     return subprocess.Popen(["/usr/bin/open", "-a", "Terminal", str(command)])
 

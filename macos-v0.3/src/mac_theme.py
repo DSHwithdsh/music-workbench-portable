@@ -90,7 +90,11 @@ def apply_appearance(app, dark, high_contrast):
     if getattr(app, "aqua_buttons", False):
         # Aqua supplies its own bezel and shadow. Keep full labels at compact widths.
         s.configure("TButton", padding=px(3, 1), width=0, foreground=p["text"])
-        s.map("Accent.TButton", foreground=[("disabled", p["muted"]), ("!disabled", p["text"])])
+        for role in ("surface", "panel", "bar", "field"):
+            for base in ("TButton", "Accent.TButton"):
+                name = f"{role}.{base}"
+                s.map(name, background=[("!disabled", p[role]), ("disabled", p[role])],
+                      foreground=[("disabled", p["muted"]), ("!disabled", "#ffffff" if dark or base == "Accent.TButton" else p["text"])])
     s.configure("Muted.TLabel", foreground=p["muted"], font=("PingFang SC", 9))
     s.configure("Bar.TLabel", foreground=p["secondary"])
     for name, role in (("Ready", "success"), ("Partial", "warning"), ("Idle", "muted")):
@@ -153,6 +157,18 @@ def _paint_widget(widget, p):
         widget.configure(**updates)
     symbols = getattr(widget._root(), "_mw_symbols", None)
     if symbols:
+        if isinstance(widget, ttk.Button):
+            parent = widget.master
+            if isinstance(parent, ttk.Widget):
+                style = parent.cget("style") or parent.winfo_class()
+                background = symbols.app.content_style.lookup(style, "background")
+            else:
+                background = parent.cget("background")
+            role = next((key for key in ("panel", "bar", "field") if p[key] == str(background).lower()), "surface")
+            accent = str(widget.cget("style")).endswith("Accent.TButton")
+            ttk.Widget.configure(widget, style=f"{role}.{'Accent.TButton' if accent else 'TButton'}")
+            if accent:
+                widget.configure(default="active")
         symbols.paint(widget, p)
     if isinstance(widget, ttk.Treeview):
         field_roles = {"even": ("background", "stripe"), "odd": ("background", "surface"),

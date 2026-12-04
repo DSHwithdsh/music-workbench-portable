@@ -84,6 +84,8 @@ class PageSymbols:
             return
         size = self.app.px(22 if heading else 13)
         base = palette["accent" if heading else "text"]
+        if isinstance(widget, ttk.Button) and (self.app._content_appearance[0] or str(widget.cget("style")).endswith("Accent.TButton")):
+            base = "#ffffff"
         image = self.image(symbol, size, base)
         if image:
             disabled = self.image(symbol, size, palette["muted"]) if not heading else None

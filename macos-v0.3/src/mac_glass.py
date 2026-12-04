@@ -5,6 +5,7 @@ import os
 import sys
 import tkinter as tk
 import uuid
+from mac_task_tables import NativeTaskTables
 
 
 _Action = ctypes.CFUNCTYPE(None, ctypes.c_char_p)
@@ -63,6 +64,7 @@ class MacGlass:
         self.sidebar_state = self.search_state = self.appearance = None
         self.queue_state = None
         self.queue_geometry = None
+        self.tables = None
         for slot in (app.sidebar_slot, app.search_slot, *app.queue_native_slots):
             slot.bind("<Map>", self._schedule_layout, add="+")
             slot.bind("<Configure>", self._schedule_layout, add="+")
@@ -100,6 +102,8 @@ class MacGlass:
             self.app.sidebar_fallback.pack_forget()
             self.app.search_fallback.pack_forget()
             self.app.install_native_queue_rows()
+            if hasattr(self.lib, "mw_table_attach"):
+                self.tables = NativeTaskTables(self)
             self.root.bind("<Command-f>", self._focus_search, add="+")
             for i, page in enumerate(self.app.pages, 1):
                 self.root.bind(f"<Command-Key-{i}>", lambda _, key=page: self._page_shortcut(key), add="+")
@@ -126,11 +130,15 @@ class MacGlass:
                 for group, frame in enumerate(queue_frames):
                     self.lib.mw_glass_queue_layout(self.handle, group, *frame)
                 self.queue_geometry = queue_frames
+        if self.tables:
+            self.tables.sync()
 
     def _sync_queue_controls(self, event=None):
         if not self.handle:
             return
         app = self.app
+        if self.tables:
+            self.tables.sync()
         if app.current_page != "queue":
             if self.queue_geometry is not None:
                 for group in range(len(app.queue_native_slots)):
@@ -212,7 +220,10 @@ class MacGlass:
         if not self.handle or not raw or self.root.grab_current():
             return
         action = raw.decode("utf-8")
-        if action == "searchEditing":
+        if action.startswith("tableEvent:"):
+            if self.tables:
+                self.tables.receive(json.loads(action.removeprefix("tableEvent:")))
+        elif action == "searchEditing":
             self.app.search_slot.focus_set()
         elif action == "searchChanged":
             self._read_search()
@@ -248,6 +259,8 @@ class MacGlass:
 
     def _destroy(self, event):
         if event.widget is self.root and self.handle:
+            if self.tables:
+                self.tables.close()
             self.lib.mw_glass_detach(self.handle)
             self.handle = None
             self.app.native_glass = None
@@ -263,7 +276,12 @@ class MacGlass:
         return changed
 
     def snapshot(self):
-        return json.loads(self.lib.mw_glass_snapshot(self.handle)) if self.handle else {}
+        if not self.handle:
+            return {}
+        state = json.loads(self.lib.mw_glass_snapshot(self.handle))
+        if self.tables:
+            state["table"] = self.tables.snapshot()
+        return state
 
     def capture_png(self, path):
         return bool(self.handle and self.lib.mw_glass_capture(self.handle, os.fsencode(path)))

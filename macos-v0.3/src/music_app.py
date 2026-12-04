@@ -276,6 +276,8 @@ class MusicApp:
         self.total = 0
         self.completed = 0
         self.closing = False
+        self.exit_cleanup_running = False
+        self.ui_workers = set()
         self.last_report = None
         self.service_process = None
         self.service_started_by_app = False
@@ -305,6 +307,8 @@ class MusicApp:
         self._style()
         self._build()
         self.root.protocol("WM_DELETE_WINDOW", self.close)
+        if self.root.tk.call("tk", "windowingsystem") == "aqua":
+            self.root.createcommand("::tk::mac::Quit", self.close)
         self.root.after(100, self.poll)
 
     def px(self, value, *rest):
@@ -605,7 +609,7 @@ class MusicApp:
                 self.root.clipboard_append(old_text)
 
     def open_service(self, *, require_confirmation=False):
-        if not self.interactive:
+        if self.closing or not self.interactive:
             return False
         if self.setup_dialog is not None:
             self.setup_dialog.window.lift()
@@ -627,8 +631,8 @@ class MusicApp:
                     return False
             finally:
                 self.setup_dialog = None
-                if self.closing:
-                    self.root.after_idle(self.close)
+            if self.closing:
+                return False
             ports = service_status()
             if all(ports.values()):
                 self.show_service_ports(ports)
@@ -739,7 +743,7 @@ class MusicApp:
         self.events.put(("service_log", detail))
 
     def start(self, settings, work, downloading=False, *, pipeline=None):
-        if self.busy:
+        if self.closing or self.busy:
             return
         settings.save()
         self.settings = settings
@@ -774,9 +778,20 @@ class MusicApp:
                     self.events.put(("done", report))
                 except Exception as exc:
                     self.events.put(("done", {"fatal": f"无法写入报告：{exc}", "results": [], "downloads": []}))
-        threading.Thread(target=worker, daemon=False).start()
+        self.start_ui_worker(worker)
+
+    def start_ui_worker(self, target):
+        """Track work started from the Tk thread, including short-lived media subprocesses."""
+        if self.closing:
+            return None
+        self.ui_workers = {thread for thread in self.ui_workers if thread.is_alive()}
+        worker = threading.Thread(target=target, daemon=False)
+        self.ui_workers.add(worker)
+        worker.start()
+        return worker
 
     def set_controls(self, enabled):
+        enabled = enabled and not self.closing
         self.controls_enabled = enabled
         state = "normal" if enabled else "disabled"
         for widget in (self.download_button, self.convert_button, self.save_button, *self.service_checkboxes, *self.preset_buttons):
@@ -808,6 +823,13 @@ class MusicApp:
                     getattr(self, "append_service_log", self.append_log)(value)
                 elif kind == "service_ports":
                     self.show_service_ports(value)
+                elif kind == "exit_cleanup":
+                    self.exit_cleanup_running = False
+                    if value:
+                        self.close_failed(value)
+                    else:
+                        self.service_session = self.service_process = None
+                        self.service_started_by_app = False
                 elif kind == "queue_item" and hasattr(self, "update_queue_row"):
                     self.update_queue_row(value)
                 elif kind == "result_updated":
@@ -856,19 +878,22 @@ class MusicApp:
                     self.phase.set(summary)
                     self.append_log(summary)
                     self.append_log(f"详细报告：{self.pipeline.report_path}")
-                    if value.get("fatal"):
+                    if value.get("fatal") and not self.closing:
                         messagebox.showerror("任务未完成", value["fatal"], parent=self.root)
-                    if self.closing:
-                        self.root.destroy()
-                        return
         except queue.Empty:
             pass
+        if self.closing and self.finish_close():
+            return
         self.root.after(100, self.poll)
 
     def show_result(self, _event=None):
         selected = self.tree.selection()
         if selected:
-            result = self.row_results[selected[0]]
+            self.show_result_by_id(selected[0])
+
+    def show_result_by_id(self, iid):
+        result = self.row_results.get(iid)
+        if result:
             messagebox.showinfo("曲目结果", f"源文件：{result['source']}\n\n输出：{result['output']}\n\n{result['status']}\n{result['detail']}", parent=self.root)
 
     def open_folder(self, path):
@@ -901,16 +926,62 @@ class MusicApp:
             self.open_folder(Path(value))
 
     def close(self):
-        if self.setup_dialog is not None:
-            self.closing = True
-            self.setup_dialog.cancel()
+        if self.closing:
             return
+        if self.busy and not messagebox.askyesno("安全退出", "任务还在进行。完成进行中的曲目或下载链接后停止并退出？", parent=self.root):
+            return
+        self.closing = True
+        self.title_before_close = self.root.title()
+        self.root.title("音乐工作台 · 正在安全退出…")
+        self.phase.set("正在结束工作台任务…")
+        self.set_controls(False)
         if self.busy:
-            if messagebox.askyesno("安全退出", "任务还在进行。完成进行中的曲目或下载链接后停止并退出？", parent=self.root):
-                self.closing = True
-                self.request_stop()
-        else:
-            self.root.destroy()
+            self.request_stop()
+        if self.setup_dialog is not None:
+            self.setup_dialog.cancel()
+        try:
+            self.cancel_page_work()
+        except Exception as exc:
+            self.close_failed(str(exc))
+            return
+        self.finish_close()
+
+    def close_failed(self, detail):
+        self.closing = False
+        self.root.title(self.title_before_close)
+        self.phase.set("退出未完成，请再次关闭窗口以重试")
+        self.set_controls(not self.busy and not getattr(self, "tagging_busy", False))
+        messagebox.showerror("安全退出未完成", detail + "\n请再次关闭窗口以重试。", parent=self.root)
+
+    def cancel_page_work(self):
+        pass
+
+    def finish_close(self):
+        if (self.busy or self.setup_dialog is not None or getattr(self, "tagging_busy", False)
+                or getattr(self, "preparing_download", False) or self.exit_cleanup_running
+                or any(thread.is_alive() for thread in self.ui_workers)):
+            return False
+        if self.service_started_by_app and self.service_session is not None:
+            session = self.service_session
+            launcher = self.service_process
+            self.exit_cleanup_running = True
+            self.phase.set("正在关闭本次启动的下载服务…")
+            def cleanup():
+                try:
+                    from mac_service import stop_session
+                    stop_session(session)
+                    if launcher is not None:
+                        launcher.wait(timeout=10)
+                except Exception as exc:
+                    self.events.put(("exit_cleanup", str(exc) or type(exc).__name__))
+                else:
+                    self.events.put(("exit_cleanup", ""))
+            threading.Thread(target=cleanup, daemon=False).start()
+            return False
+        for timer in self.root.tk.call("after", "info"):
+            self.root.tk.call("after", "cancel", timer)
+        self.root.destroy()
+        return True
 
 
 def main():
