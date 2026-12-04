@@ -1,13 +1,137 @@
 {
   "release": "0.3.1",
-  "build_commit": "debeb428128edf3acf3f582c5b384df606537157",
-  "sha256": "6841b83fe1fe403dad6c8ea98fd1cbb4b2d29347d1df8773e8a4269ac981b810",
-  "bytes": 138167430,
-  "actions_run": "https://github.com/DSHwithdsh/music-workbench-portable/actions/runs/47243904770",
+  "build_commit": "0b171235d33d7c4de81954decfa8e11331bc2bee",
+  "sha256": "3cccd652aea356034f77b2490855917e05532a7afa298b93d5f64e08b2712220",
+  "bytes": 139098849,
+  "actions_run": "https://github.com/DSHwithdsh/music-workbench-portable/actions/runs/47250573728",
+  "variant": "Liquid Glass for Apple Silicon",
+  "disk_image": "MusicWorkbench-0.3.1-LiquidGlass-arm64.dmg",
   "build_host": {
     "macOS": "26.7.2",
     "architecture": "arm64",
-    "tests": 168,
+    "tests": 169,
+    "native_glass": {
+      "status": "passed",
+      "material": "NSGlassEffectView",
+      "search_material": "NSGlassEffectView",
+      "navigation": [
+        "discover",
+        "library",
+        "tags",
+        "queue",
+        "convert",
+        "settings"
+      ],
+      "service_buttons": [
+        "prepare",
+        "refresh"
+      ],
+      "search_field_received_focus": true,
+      "search_rows": 4,
+      "screenshots": {
+        "light": {
+          "file": "mounted-gui-light.png",
+          "pixels": [
+            1024,
+            732
+          ],
+          "colors_sampled": {
+            "sidebar": 146,
+            "content": 648
+          },
+          "content_luma": 244.2,
+          "sha256": "99615cd202ee1a4fedfe2f5b3092ae893481ea9d88ccad7ecad1ae7743e20852",
+          "method": "windowserver",
+          "appearance": "light",
+          "page": "discover",
+          "window_points": [
+            1024,
+            700
+          ],
+          "duration_column": {
+            "x": 684,
+            "width": 65,
+            "table_width": 751
+          }
+        },
+        "dark": {
+          "file": "mounted-gui-dark.png",
+          "pixels": [
+            1024,
+            732
+          ],
+          "colors_sampled": {
+            "sidebar": 155,
+            "content": 614
+          },
+          "content_luma": 42.3,
+          "sha256": "20f414bf629723f782bebaba6747cb01da615575a0435b88e63fb71a371054b6",
+          "method": "windowserver",
+          "appearance": "dark",
+          "page": "discover",
+          "window_points": [
+            1024,
+            700
+          ],
+          "duration_column": {
+            "x": 684,
+            "width": 65,
+            "table_width": 751
+          }
+        },
+        "compact": {
+          "file": "mounted-gui-compact.png",
+          "pixels": [
+            900,
+            732
+          ],
+          "colors_sampled": {
+            "sidebar": 158,
+            "content": 770
+          },
+          "content_luma": 244.2,
+          "sha256": "f3fdd3054b8becb6000ff0ee78fb0072f8fda95184d3f5b89d9a6162521b1d1b",
+          "method": "windowserver",
+          "appearance": "light",
+          "page": "discover",
+          "window_points": [
+            900,
+            700
+          ],
+          "duration_column": {
+            "x": 560,
+            "width": 65,
+            "table_width": 627
+          }
+        }
+      },
+      "window_sizes": {
+        "screen_points": [
+          1024,
+          768
+        ],
+        "initial_points": [
+          1004,
+          700
+        ],
+        "product_minimum_points": [
+          1004,
+          700
+        ],
+        "regular_points": [
+          1024,
+          700
+        ],
+        "compact_points": [
+          900,
+          700
+        ],
+        "compact_is_stress_test": true
+      },
+      "reduced_transparency": true,
+      "increased_contrast": 0,
+      "service_operations": 0
+    },
     "pages": [
       "discover",
       "library",
@@ -47,7 +171,129 @@
   "installed_app_host": {
     "macOS": "27.0.1",
     "architecture": "arm64",
-    "tests": 168,
+    "tests": 169,
+    "native_glass": {
+      "status": "passed",
+      "material": "NSGlassEffectView",
+      "search_material": "NSGlassEffectView",
+      "navigation": [
+        "discover",
+        "library",
+        "tags",
+        "queue",
+        "convert",
+        "settings"
+      ],
+      "service_buttons": [
+        "prepare",
+        "refresh"
+      ],
+      "search_field_received_focus": true,
+      "search_rows": 4,
+      "screenshots": {
+        "light": {
+          "file": "gui-smoke-light.png",
+          "pixels": [
+            1220,
+            780
+          ],
+          "colors_sampled": {
+            "sidebar": 114,
+            "content": 507
+          },
+          "content_luma": 247.1,
+          "sha256": "28bbb16b16e94e7f9977f016a9fb228038b81457f9eda2099ec5363c764a2a41",
+          "method": "appkit",
+          "appearance": "light",
+          "page": "discover",
+          "window_points": [
+            1220,
+            780
+          ],
+          "duration_column": {
+            "x": 880,
+            "width": 65,
+            "table_width": 947
+          }
+        },
+        "dark": {
+          "file": "gui-smoke-dark.png",
+          "pixels": [
+            1220,
+            780
+          ],
+          "colors_sampled": {
+            "sidebar": 107,
+            "content": 498
+          },
+          "content_luma": 42.3,
+          "sha256": "1d3c9a49aba67ca43303b73b98a013e1e485accf171e351b3c059fe3fd81c052",
+          "method": "appkit",
+          "appearance": "dark",
+          "page": "discover",
+          "window_points": [
+            1220,
+            780
+          ],
+          "duration_column": {
+            "x": 880,
+            "width": 65,
+            "table_width": 947
+          }
+        },
+        "compact": {
+          "file": "gui-smoke-compact.png",
+          "pixels": [
+            1040,
+            700
+          ],
+          "colors_sampled": {
+            "sidebar": 145,
+            "content": 633
+          },
+          "content_luma": 244.2,
+          "sha256": "cdc342714cc17e7ee80324a17c48ade3f6b483169d40626996ece3ca915bf162",
+          "method": "appkit",
+          "appearance": "light",
+          "page": "discover",
+          "window_points": [
+            1040,
+            700
+          ],
+          "duration_column": {
+            "x": 700,
+            "width": 65,
+            "table_width": 767
+          }
+        }
+      },
+      "window_sizes": {
+        "screen_points": [
+          1344,
+          1008
+        ],
+        "initial_points": [
+          1220,
+          780
+        ],
+        "product_minimum_points": [
+          1040,
+          700
+        ],
+        "regular_points": [
+          1220,
+          780
+        ],
+        "compact_points": [
+          1040,
+          700
+        ],
+        "compact_is_stress_test": false
+      },
+      "reduced_transparency": true,
+      "increased_contrast": 0,
+      "service_operations": 0
+    },
     "pages": [
       "discover",
       "library",
@@ -90,36 +336,44 @@
       "app": "/Volumes/MWEXFAT/应用程序 External/MusicWorkbench.app",
       "library_filesystem": "exfat",
       "library": "/Volumes/MWEXFAT/应用程序 External/离线音乐库",
-      "tests": 168,
+      "tests": 169,
       "report": "self-test.json",
-      "skipped": []
+      "skipped": [],
+      "native_material": "NSGlassEffectView",
+      "search_material": "NSGlassEffectView"
     },
     {
       "app_filesystem": "exfat",
       "app": "/Volumes/MWEXFAT/应用程序 External/MusicWorkbench.app",
       "library_filesystem": "apfs",
       "library": "/Users/runner/Music/工作台 验证音乐库",
-      "tests": 168,
+      "tests": 169,
       "report": "exfat-to-apfs.json",
-      "skipped": []
+      "skipped": [],
+      "native_material": "NSGlassEffectView",
+      "search_material": "NSGlassEffectView"
     },
     {
       "app_filesystem": "apfs",
       "app": "/Users/runner/Applications/MusicWorkbench.app",
       "library_filesystem": "exfat",
       "library": "/Volumes/MWEXFAT/应用程序 External/离线音乐库",
-      "tests": 168,
+      "tests": 169,
       "report": "apfs-to-exfat.json",
-      "skipped": []
+      "skipped": [],
+      "native_material": "NSGlassEffectView",
+      "search_material": "NSGlassEffectView"
     },
     {
       "app_filesystem": "apfs",
       "app": "/Users/runner/Applications/MusicWorkbench.app",
       "library_filesystem": "apfs",
       "library": "/Users/runner/Music/工作台 验证音乐库",
-      "tests": 168,
+      "tests": 169,
       "report": "system-self-test.json",
-      "skipped": []
+      "skipped": [],
+      "native_material": "NSGlassEffectView",
+      "search_material": "NSGlassEffectView"
     }
   ],
   "docker_install": {
@@ -160,5 +414,10 @@
     "idempotent_prepare": true
   },
   "signing": "ad hoc",
-  "Apple_Music_account_download": "not exercised"
+  "Apple_Music_account_download": "not exercised",
+  "macOS_27_screenshots": {
+    "light": "gui-smoke-light.png",
+    "dark": "gui-smoke-dark.png",
+    "compact": "gui-smoke-compact.png"
+  }
 }
