@@ -420,6 +420,66 @@ class LocalWorkflowTests(unittest.TestCase):
             environment.assert_not_called()
             launch.assert_not_called()
 
+    def test_automatic_completion_preserves_raw_tags_and_all_covers(self):
+        from mutagen.flac import FLAC, Picture
+        from mutagen.mp4 import MP4, MP4Cover
+        self.settings.auto_tag_after_download = True
+        image = self.cover.read_bytes()
+        artist = ["", "原始艺人", "Guest"]
+        alac = MP4(self.src)
+        alac["©ART"], alac["©gen"] = artist, ["  "]
+        alac["covr"] = [MP4Cover(b"", imageformat=MP4Cover.FORMAT_JPEG),
+                        MP4Cover(image, imageformat=MP4Cover.FORMAT_PNG)]
+        alac.save()
+        flac = self.base / "with-tags.flac"
+        rc, msg = self.pipe.run_process([self.settings.ffmpeg, "-v", "error", "-i", str(self.src),
+                                         "-map", "0:a:0", "-map_metadata", "-1", "-c:a", "flac", str(flac)])
+        self.assertEqual(rc, 0, msg)
+        lossless = FLAC(flac)
+        lossless["artist"], lossless["albumartist"], lossless["album artist"] = artist, [""], ["原始专辑艺人"]
+        lossless["date"], lossless["year"], lossless["custom"] = [""], ["1997"], ["x", "y"]
+        for kind, data in ((3,image), (4,image)):
+            picture = Picture()
+            picture.type, picture.mime, picture.desc, picture.data = kind, "image/png", str(kind), data
+            lossless.add_picture(picture)
+        lossless.save()
+        meta = dict(ready=True, title="匹配歌名", artist="匹配艺人", albumartist="匹配专辑艺人",
+                    date="2026", genre="Classical", album="在线专辑", tracknumber="9")
+        results = [core.Result(str(path),"original","完成",str(path)) for path in (self.src,flac)]
+        with patch("music_matching.Matcher.metadata", return_value=[meta]), patch("music_catalog.artwork_png") as art:
+            self.pipe.after_download(results, self.base, [])
+        self.assertTrue(all(r.status == "完成" for r in results), results)
+        art.assert_not_called()
+        alac = MP4(results[0].output)
+        self.assertEqual(alac["©ART"], artist)
+        self.assertEqual(alac["©nam"], ["One"])
+        self.assertEqual(alac["trkn"], [(1,0)])
+        self.assertEqual(alac["©gen"], ["Classical"])
+        self.assertEqual([(c.imageformat,bytes(c)) for c in alac["covr"]],
+                         [(MP4Cover.FORMAT_JPEG,b""), (MP4Cover.FORMAT_PNG,image)])
+        lossless = FLAC(results[1].output)
+        self.assertEqual(lossless["artist"], artist)
+        self.assertEqual((lossless["albumartist"],lossless["album artist"]), ([""],["原始专辑艺人"]))
+        self.assertEqual((lossless["date"],lossless["year"],lossless["custom"]), ([""],["1997"],["x","y"]))
+        self.assertEqual((lossless["title"],lossless["genre"]), (["匹配歌名"],["Classical"]))
+        self.assertEqual([(p.type,p.desc,p.data) for p in lossless.pictures], [(3,"3",image),(4,"4",image)])
+
+    def test_edit_during_tag_read_is_preserved(self):
+        from mutagen.mp4 import MP4
+        load = music_tags._open_audio
+        def read_then_edit(path):
+            snapshot = load(path)
+            updated = MP4(path)
+            updated["©gen"] = ["其他编辑器"]
+            updated.save()
+            return snapshot
+        with patch.object(music_tags,"_open_audio",side_effect=read_then_edit):
+            track = music_tags.read_track(self.src)
+        self.assertEqual(track["genre"], "")
+        with self.assertRaisesRegex(ValueError, "变化"):
+            music_tags.TagWriter(self.settings).write(track, {"genre":"在线填充"})
+        self.assertEqual(MP4(self.src)["©gen"], ["其他编辑器"])
+
     def test_end_to_end_post_download_and_verified_skip(self):
         self.settings.transcode_output = str(self.base / "local-only")
         self.settings.auto_tag_after_download = True

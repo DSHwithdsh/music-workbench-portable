@@ -804,6 +804,15 @@ def check_native(app, report):
         assert bridge.discover.press("output", idx)
         wait_for(root, lambda: app.mode.get() == mode and bridge.discover.snapshot()["radios"][idx]["on"],
                  f"Native radio failed to select {mode}")
+    radio_samples = {}
+    for scale in (1, 2):
+        path = report.with_name(f"{report.stem}-native-radio-{scale}x.png")
+        assert bridge.discover.radio_png(scale, path)
+        sample = tk.PhotoImage(master=root, file=str(path))
+        assert len({sample.get(x, y) for x in range(sample.width()) for y in range(sample.height())}) > 8
+        radio_samples[str(scale)] = {"pixels": [sample.width(), sample.height()], "file": path.name,
+                                     "sha256": hashlib.sha256(path.read_bytes()).hexdigest()}
+    assert radio_samples["2"]["pixels"] == [2*n for n in radio_samples["1"]["pixels"]]
     assert bridge.discover.press("select", 1)
     wait_for(root, lambda: app.current_item == songs[1], "Native catalogue selection did not update the album header")
     with patch.object(app, "copy_lines") as copy:
@@ -826,7 +835,7 @@ def check_native(app, report):
     from mac_stability import verify_native_stability
     native_pages = {"library": verify_native_library(app, report), "tags": verify_native_tags(app, report),
                     "forms": verify_native_forms(app, report), "discover": {"table": "NSTableView",
-                    "catalog_selection": True, "context_copy": True, "output_modes": 5},
+                    "catalog_selection": True, "context_copy": True, "output_modes": 5, "radio_renders": radio_samples},
                     "window_restore": verify_native_stability(app, report)}
     button_audit = {"light": {}, "dark": {}}
     task_controls = check_queue_actions(app)

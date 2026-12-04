@@ -267,16 +267,14 @@ class MacGlass:
         elif action.startswith("tableEvent:"):
             if self.tables:
                 self.tables.receive(json.loads(action.removeprefix("tableEvent:")))
-        elif action == "linksEditing" and self.links:
-            self.app.queue_links_slot.focus_set()
-        elif action == "searchEditing":
-            self.app.search_slot.focus_set()
+        elif action in ("linksEditing", "searchEditing"):
+            # AppKit has already installed its field editor as first responder.
+            # A deferred Tk focus_set here would take focus back from that editor.
+            return
         elif action == "searchChanged":
             self._read_search()
         else:
-            # AppKit must finish delivering its target/action before Tk opens
-            # a modal dialog or changes the responder/window hierarchy.
-            self.root.after_idle(self._perform, action)
+            self._perform(action)
 
     def _perform(self, action):
         if not self.handle or self.root.grab_current():

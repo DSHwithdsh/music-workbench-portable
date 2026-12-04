@@ -61,7 +61,9 @@ jobs:
           defaults write com.apple.universalaccess reduceTransparency -bool false
           xcrun clang evidence/runner_display.c -framework CoreGraphics -framework CoreFoundation -o "$RUNNER_TEMP/workbench-display"
           "$RUNNER_TEMP/workbench-display"
-          python -m pip install 'mutagen==1.48.1'
+          python -m pip install 'mutagen==1.48.1' 'imageio-ffmpeg==0.6.0'
+          # The source-only GUI job exercises the same tag-write and PCM checks as the DMG.
+          export MUSIC_WORKBENCH_FFMPEG="$(python -c 'import imageio_ffmpeg; print(imageio_ffmpeg.get_ffmpeg_exe())')"
           python -c 'from build_macos import build_glass_bridge; build_glass_bridge()'
           PYTHONPATH=src python -c 'from mac_ui_acceptance import run_gui_smoke; run_gui_smoke("build/reports/preview.json")'
       - uses: actions/upload-artifact@v4

@@ -54,9 +54,9 @@ MP4_LYRICIST = "----:com.apple.iTunes:LYRICIST"
 
 
 def first(value):
-    if isinstance(value, (list, tuple, APETextValue)):
-        return str(value[0]) if value else ""
-    return str(value or "")
+    """Display the first populated tag without changing the stored list or its spelling."""
+    values = value if isinstance(value, (list, tuple, APETextValue)) else (value,)
+    return next((str(part) for part in values if part is not None and str(part).strip()), "")
 
 
 def sidecar_signature(path):
@@ -91,7 +91,7 @@ def read_audio_fields(audio):
                 fields["lyricist"] = bytes(tags[atom][0]).decode("utf-8", "replace")
                 break
         for field, atom in (("track", "trkn"), ("disc", "disk")):
-            number, total = tags.get(atom, [(0, 0)])[0]
+            number, total = next((pair for pair in tags.get(atom, ()) if any(pair)), (0, 0))
             fields[field], fields[field + "_total"] = str(number or ""), str(total or "")
     elif isinstance(audio, (MP3, WAVE)):
         for key, frame in ID3_KEYS.items():
@@ -106,7 +106,8 @@ def read_audio_fields(audio):
             for name in _comment_keys(audio, field):
                 if name in tags:
                     fields[field] = first(tags[name])
-                    break
+                    if fields[field]:
+                        break
     for field in ("track", "disc"):
         number, sep, total = fields[field].partition("/")
         if sep:
@@ -118,22 +119,28 @@ def read_audio_fields(audio):
 def _cover_data(audio):
     tags = audio.tags or {}
     if isinstance(audio, MP4):
-        return bytes(tags["covr"][0]) if tags.get("covr") else None
+        return next((bytes(value) for value in tags.get("covr", ()) if value), None)
     if isinstance(audio, WavPack):
-        value = tags.get("Cover Art (Front)")
-        if not value:
-            value = next((tags[key] for key in tags if key.lower().startswith("cover art (")), None)
-        return bytes(value).partition(b"\0")[2] if value else None
+        names = sorted((k for k in tags if k.lower().startswith("cover art (")),
+                       key=lambda k: k.lower() != "cover art (front)")
+        for name in names:
+            data = bytes(tags[name]).partition(b"\0")[2]
+            if data:
+                return data
+        return None
     if isinstance(audio, FLAC):
         pictures = audio.pictures
     elif isinstance(audio, (MP3, WAVE)):
         pictures = tags.getall("APIC") if tags else []
     else:
         pictures = [Picture(base64.b64decode(block)) for block in tags.get("metadata_block_picture", [])]
-        if not pictures and tags.get("coverart"):
-            return base64.b64decode(tags["coverart"][0])
-    if pictures:
-        return next((p for p in pictures if p.type == 3), pictures[0]).data
+    for picture in sorted(pictures, key=lambda p: p.type != 3):
+        if picture.data:
+            return picture.data
+    if isinstance(audio, OggOpus):
+        for value in tags.get("coverart", ()):
+            if value and (data := base64.b64decode(value)):
+                return data
     return None
 
 
@@ -181,6 +188,10 @@ def read_track(path, fingerprint=True):
     if path.is_symlink():
         raise ValueError("请直接选择真实音频文件")
     path = path.resolve()
+    # Compare the snapshot from before reading metadata with the file at commit time.
+    # A concurrent edit during parsing or matching must never authorise stale updates.
+    identity = source_identity(path) if fingerprint else None
+    sidecars = sidecar_signature(path)
     audio = _open_audio(path)
     fields = read_audio_fields(audio)
     data = _cover_data(audio)
@@ -191,7 +202,7 @@ def read_track(path, fingerprint=True):
     lrc = path.with_suffix(".lrc")
     result = dict(fields, path=str(path), duration=float(audio.info.length), cover=bool(data), has_cover=bool(data),
                   cover_mime=mime, cover_width=width, cover_height=height, cover_size_bytes=len(data or b""),
-                  identity=source_identity(path) if fingerprint else None, sidecars=sidecar_signature(path),
+                  identity=identity, sidecars=sidecars,
                   sidecar_lyrics=read_lrc(lrc) if lrc.is_file() else "", tag_title=fields["title"])
     result["title"] = fields["title"] or re.sub(r"^\s*\d+[.\-_ ]+", "", path.stem)
     for alias, field in ALIASES.items():

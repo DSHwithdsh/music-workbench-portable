@@ -385,6 +385,7 @@ def verify_native_tags(app, report):
     import tkinter as tk
     from unittest.mock import patch
     from mutagen.flac import FLAC, Picture
+    from mac_ui_acceptance import capture
 
     p, r = app.tag_panel, app.root
     app.show_page("tags")
@@ -493,11 +494,12 @@ def verify_native_tags(app, report):
                 press("tabs", "edit", 0)
                 shot = Path(report).with_name(Path(report).stem + "-tags-data.png")
                 r.update()
-                assert bridge.lib.mw_glass_capture(bridge.handle, str(shot).encode()), "native tag capture"
+                captured = capture(r, bridge, shot)
                 return {"controls":before["classes"], "track_table":before["tables"]["tracks"],
                         "selected_field_saved":True, "lyrics_offset_and_save":True, "cover_thumbnail":True,
                         "native_options_and_lyrics_candidate":True, "rename_preview":True, "context_copy":True,
-                        "screenshot":shot.name, "sha256":hashlib.sha256(shot.read_bytes()).hexdigest()}
+                        "screenshot":shot.name, "capture_method":captured["method"],
+                        "sha256":hashlib.sha256(shot.read_bytes()).hexdigest()}
         finally:
             if native.sheet:
                 native.close_sheet()

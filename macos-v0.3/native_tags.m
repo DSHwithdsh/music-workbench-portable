@@ -121,8 +121,13 @@
         [built addObject:children];
     }
     _views = built;
+    _outer.postsFrameChangedNotifications = YES;
+    [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(resized:)
+        name:NSViewFrameDidChangeNotification object:_outer];
     return self;
 }
+- (void)resized:(NSNotification *)note { [self relayout]; }
+- (void)dealloc { [NSNotificationCenter.defaultCenter removeObserver:self]; }
 - (void)emit:(NSString *)type key:(NSString *)key value:(id)value focus:(NSString *)focus {
     if (self.applying || !key.length) return;
     NSMutableDictionary *event = [@{@"type":type, @"key":key, @"sheet":@(self.serial)} mutableCopy];
@@ -143,6 +148,7 @@
     } else if ([kind isEqual:@"button"] || [kind isEqual:@"toggle"]) {
         NSButton *b = [kind isEqual:@"toggle"] ? [NSButton checkboxWithTitle:title target:self action:@selector(changed:)] :
             [NSButton buttonWithTitle:title target:self action:@selector(clicked:)];
+        if (self.serial && [key isEqual:@"close"]) b.keyEquivalent = @"\033";
         if ([d[@"symbol"] length]) {
             b.image = [NSImage imageWithSystemSymbolName:d[@"symbol"] accessibilityDescription:nil];
             b.imagePosition = NSImageLeading;

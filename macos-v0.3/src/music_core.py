@@ -46,7 +46,7 @@ FOLDER_LAYOUT_LABELS = {
 }
 AUTOMATION_OPTIONS = {
     "skip_existing_downloads": "跳过曲库中已校验的下载",
-    "auto_tag_after_download": "自动补全标签和封面",
+    "auto_tag_after_download": "自动补全标签和封面（仅填空白，保留已有标签和封面）",
     "auto_embed_lyrics_after_download": "自动嵌入歌词",
     "auto_organize_after_download": "按模板整理成品",
 }
@@ -944,7 +944,7 @@ class Pipeline:
                         match["metadata"] = next(iter(candidates), None)
                     if settings.auto_embed_lyrics_after_download and not (track["lyrics"] or track["sidecar_lyrics"]):
                         match["lyric"] = next(iter(matcher.lyrics(track)), None)
-                    fields, lyrics, kind = proposed_changes(track, match)
+                    fields, lyrics, kind = proposed_changes(track, match, overwrite=False)
                     if not settings.auto_embed_lyrics_after_download:
                         lyrics = ""
                     meta = match.get("metadata")

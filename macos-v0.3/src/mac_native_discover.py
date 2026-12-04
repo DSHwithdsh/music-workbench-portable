@@ -2,6 +2,7 @@
 import base64
 import ctypes
 import json
+import os
 
 
 class NativeDiscover:
@@ -10,7 +11,8 @@ class NativeDiscover:
         ptr, string, num = ctypes.c_void_p, ctypes.c_char_p, ctypes.c_double
         for name, args, result in (("attach", (ptr,), ptr), ("layout", (ptr, ctypes.c_int) + (num,) * 6, None),
                                    ("set", (ptr, string), None), ("snapshot", (ptr,), string),
-                                   ("press", (ptr, string, ctypes.c_int), ctypes.c_int), ("detach", (ptr,), None)):
+                                   ("press", (ptr, string, ctypes.c_int), ctypes.c_int),
+                                   ("radio_png", (ptr, ctypes.c_int, string), ctypes.c_int), ("detach", (ptr,), None)):
             fn = getattr(bridge.lib, "mw_discover_" + name)
             fn.argtypes, fn.restype = args, result
         handle = bridge.lib.mw_discover_attach(bridge.handle)
@@ -121,6 +123,9 @@ class NativeDiscover:
 
     def press(self, key, index=0):
         return bool(self.lib.mw_discover_press(self.handle, key.encode(), index))
+
+    def radio_png(self, scale, path):
+        return bool(self.lib.mw_discover_radio_png(self.handle, scale, os.fsencode(path)))
 
     def close(self):
         self.lib.mw_discover_detach(self.handle)

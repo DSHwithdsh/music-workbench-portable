@@ -276,6 +276,26 @@ int mw_discover_press(void *handle,const char *key,int index) {
     if ([action isEqual:@"copy"] && d.table.selectedRow>=0) { [d.table.menu performActionForItemAtIndex:2]; return 1; }
     return 0;
 }
+int mw_discover_radio_png(void *handle, int scale, const char *path) {
+    MWDiscovery *d = (__bridge MWDiscovery *)handle;
+    if (d.footer.hidden || (scale != 1 && scale != 2) || !path) return 0;
+    NSButton *radio = d.radios.firstObject;
+    NSRect bounds = radio.bounds;
+    // Draw the same live system control at both backing resolutions.
+    NSPDFImageRep *vector = [NSPDFImageRep imageRepWithData:[radio dataWithPDFInsideRect:bounds]];
+    if (!vector || NSIsEmptyRect(bounds)) return 0;
+    NSBitmapImageRep *bitmap = [[NSBitmapImageRep alloc] initWithBitmapDataPlanes:NULL
+        pixelsWide:(NSInteger)ceil(NSWidth(bounds))*scale pixelsHigh:(NSInteger)ceil(NSHeight(bounds))*scale
+        bitsPerSample:8 samplesPerPixel:4 hasAlpha:YES isPlanar:NO colorSpaceName:NSDeviceRGBColorSpace
+        bytesPerRow:0 bitsPerPixel:0];
+    bitmap.size = bounds.size;
+    [NSGraphicsContext saveGraphicsState];
+    [NSGraphicsContext setCurrentContext:[NSGraphicsContext graphicsContextWithBitmapImageRep:bitmap]];
+    [vector drawInRect:bounds];
+    [NSGraphicsContext restoreGraphicsState];
+    NSData *png = [bitmap representationUsingType:NSBitmapImageFileTypePNG properties:@{}];
+    return [png writeToFile:MWText(path) atomically:YES];
+}
 void mw_discover_detach(void *handle) {
     MWDiscovery *d=CFBridgingRelease(handle); d.applying=YES;
     d.table.delegate=nil; d.table.dataSource=nil; [d.progress stopAnimation:nil];
