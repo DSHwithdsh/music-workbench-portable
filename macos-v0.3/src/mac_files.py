@@ -8,6 +8,36 @@ import sys
 import unicodedata
 
 
+def path_spelling_key(path):
+    value = os.fspath(path)
+    return unicodedata.normalize("NFC", value) if sys.platform == "darwin" else value
+
+
+def same_path_spelling(left, right):
+    """Accept a different spelling only for an unambiguous, existing directory entry."""
+    left, right = Path(left), Path(right)
+    if left == right:
+        return True
+    if sys.platform != "darwin" or path_spelling_key(left) != path_spelling_key(right):
+        return False
+    try:
+        for index, (a, b) in enumerate(zip(left.parts, right.parts)):
+            if a == b:
+                continue
+            parent = Path(*left.parts[:index])
+            original, alternative = (p.lstat() for p in (parent / a, parent / b))
+            if (not original.st_ino or stat.S_ISLNK(original.st_mode)
+                    or not os.path.samestat(original, alternative)):
+                return False
+            if sum(path_spelling_key(name) == path_spelling_key(a) for name in os.listdir(parent)) != 1:
+                return False
+        original, alternative = left.lstat(), right.lstat()
+        return (bool(original.st_ino) and not stat.S_ISLNK(original.st_mode)
+                and os.path.samestat(original, alternative))
+    except OSError:
+        return False
+
+
 def remove_entry(path, *, directory=False, dir_fd=None, expected=None):
     operation = os.rmdir if directory else os.unlink
     options = {} if dir_fd is None else {"dir_fd": dir_fd}

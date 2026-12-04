@@ -23,7 +23,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 import freac_engine as engine
-from mac_files import remove_entry, remove_private_tree
+from mac_files import remove_entry, remove_private_tree, same_path_spelling
 
 from mac_runtime import ROOT, tool, freac, process_env
 CONFIG = ROOT / "settings.json"
@@ -596,7 +596,11 @@ class Pipeline:
                 legacy = {"encoder": kind, "profile": "FLAC level 6" if kind == "flac" else "AAC-LC 128kbps/channel"}
                 compatible.append(dict(legacy, version=1))
                 compatible.append(dict(legacy, version=2, implementation="flac" if kind == "flac" else self.settings.aac_encoder))
-            if old.get("source") != identity or old.get("spec") not in compatible or old.get("sha256") != file_hash(target):
+            previous = old.get("source")
+            same_source = (isinstance(previous, dict) and isinstance(previous.get("path"), str)
+                           and same_path_spelling(previous["path"], identity["path"])
+                           and {**previous, "path": identity["path"]} == identity)
+            if not same_source or old.get("spec") not in compatible or old.get("sha256") != file_hash(target):
                 raise FileExistsError(f"已有成品或源文件发生变化，未覆盖；请换输出目录或移走旧文件：{target}")
             self.validate_audio(target)
             return Result(str(source), preset, "已验证并跳过", str(target), target.name)

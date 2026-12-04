@@ -16,7 +16,7 @@ import uuid
 
 from music_core import ROOT, Settings, Pipeline, atomic_json, file_hash, rename_new, source_identity
 from music_matching import Matcher, lyric_text, is_synced
-from mac_files import remove_entry
+from mac_files import path_spelling_key, remove_entry, same_path_spelling
 
 try:
     import mutagen
@@ -381,10 +381,10 @@ class TagWriter:
                             data = json.loads(receipt.read_text(encoding="utf-8"))
                             source = data.get("source", {}).get("path")
                             if source:
-                                self._receipt_sources.setdefault(Path(source).resolve(), set()).add(receipt)
+                                self._receipt_sources.setdefault(path_spelling_key(Path(source).resolve()), set()).add(receipt)
                         except (ValueError, OSError, TypeError):
                             continue
-        candidates.update(self._receipt_sources.get(path, set()))
+        candidates.update(self._receipt_sources.get(path_spelling_key(path), set()))
         updates = {}
         identity_after = {"path": str(path), "size": after_stat.st_size, "mtime_ns": after_stat.st_mtime_ns, "sha256": after_hash}
         for receipt in candidates:
@@ -400,7 +400,8 @@ class TagWriter:
                         "audio_sha256": audio_hash, "providers": metadata})
                     changed = True
                 source = data.get("source", {})
-                if source.get("path") and Path(source["path"]).resolve() == path and source.get("sha256") == before["sha256"]:
+                if (source.get("path") and source.get("sha256") == before["sha256"]
+                        and same_path_spelling(Path(source["path"]).resolve(), path)):
                     data["source"] = identity_after
                     changed = True
                 if changed:
@@ -526,8 +527,10 @@ class TagWriter:
             raise ValueError("请选择 tag-backups 中的 manifest.json")
         record = json.loads(manifest.read_text(encoding="utf-8"))
         recorded_path = Path(record["path"])
-        if not recorded_path.is_absolute() or recorded_path.resolve() != path or not record["originals"]:
+        if (not recorded_path.is_absolute() or not same_path_spelling(recorded_path.resolve(), path)
+                or not record["originals"]):
             raise ValueError("备份与所选曲目不符或没有可恢复的修改")
+        path = recorded_path.resolve()
         changes, temporary = [], []
         with track_lock(path):
             pcm = self.pipeline.pcm_hash(path)
@@ -544,7 +547,7 @@ class TagWriter:
                         if not target.name.endswith(".amdl.json") or not target.is_file():
                             raise ValueError("备份目标无效")
                         receipt = json.loads(target.read_text(encoding="utf-8"))
-                        if Path(receipt.get("source", {}).get("path", "")).resolve() != path:
+                        if not same_path_spelling(Path(receipt.get("source", {}).get("path", "")).resolve(), path):
                             raise ValueError("备份收据与所选音频无关")
                     if _existing_hash(target) != record["after_sha256"][name]:
                         raise ValueError("备份后文件已修改，请重新选择备份")
@@ -553,7 +556,7 @@ class TagWriter:
                     temp = None
                     if original["backup"]:
                         saved = Path(original["backup"]).resolve()
-                        if saved.parent != manifest.parent or file_hash(saved) != original["sha256"]:
+                        if not same_path_spelling(saved.parent, manifest.parent) or file_hash(saved) != original["sha256"]:
                             raise ValueError("备份内容校验失败")
                         temp = target.with_name(".tag-restore-" + uuid.uuid4().hex + target.suffix)
                         temporary.append(temp)

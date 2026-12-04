@@ -5,12 +5,15 @@ import os
 from pathlib import Path
 import shutil
 import subprocess
+import sys
+import unicodedata
 import unittest
 import uuid
 from unittest.mock import patch
 import io
 
 from music_core import Settings, Pipeline, file_hash, source_identity
+from mac_files import remove_private_tree, same_path_spelling
 from music_matching import candidate_score, ranked, lyric_text, PublicClient
 from music_tags import (TagWriter, apply_batch_edits, embed_lrc_file, export_cover, export_embedded_lyrics,
                         extract_cover_bytes, image_info, mutagen, proposed_changes, read_track, replace_cover,
@@ -22,6 +25,20 @@ def fixture_settings(output):
 
 
 class ReceiptScanTests(unittest.TestCase):
+    def test_alias_comparison_rejects_missing_paths_different_files_and_hardlinks(self):
+        left = Path("music", "Café ガ.flac")
+        right = left.with_name(unicodedata.normalize("NFD", left.name))
+        first = os.stat_result((0, 11, 3, 1, 0, 0, 1, 0, 0, 0))
+        other = os.stat_result((0, 12, 3, 1, 0, 0, 1, 0, 0, 0))
+        for states, entries in (([FileNotFoundError()], [right.name]),
+                                ([first, other], [right.name]),
+                                ([first, first], [left.name, right.name])):
+            with self.subTest(entries=entries, states=states):
+                with (patch("mac_files.sys.platform", "darwin"), patch.object(Path, "lstat", side_effect=states),
+                      patch("mac_files.os.listdir", return_value=entries)):
+                    self.assertFalse(same_path_spelling(left, right))
+                    self.assertFalse(same_path_spelling(left, Path("music", "hardlink.flac")))
+
     def test_update_active_receipts_and_skip_trash_and_appledouble(self):
         with tempfile.TemporaryDirectory(dir=os.environ.get("MUSIC_WORKBENCH_TEST_OUTPUT")) as tmp:
             folder = Path(tmp).resolve()
@@ -40,9 +57,8 @@ class ReceiptScanTests(unittest.TestCase):
 class TagTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        tmp = tempfile.TemporaryDirectory(dir=os.environ.get("MUSIC_WORKBENCH_TEST_OUTPUT"))
-        cls.addClassCleanup(tmp.cleanup)
-        cls.base = Path(tmp.name)
+        cls.base = Path(tempfile.mkdtemp(dir=os.environ.get("MUSIC_WORKBENCH_TEST_OUTPUT")))
+        cls.addClassCleanup(remove_private_tree, cls.base)
         core_root = patch("music_core.ROOT", cls.base)
         core_root.start()
         cls.addClassCleanup(core_root.stop)
@@ -279,6 +295,35 @@ class TagTests(unittest.TestCase):
         self.writer().write(read_track(flac), {"genre": "测试风格"})
         pipe.convert([source], source.parent, ("flac", "aac"))
         self.assertEqual([x.status for x in pipe.results[-2:]], ["已验证并跳过", "已验证并跳过"])
+
+    @unittest.skipUnless(sys.platform == "darwin", "native filename aliases")
+    def test_accented_and_voiced_filename_receipt_restore_and_resume_from_rescan(self):
+        initial = self.source()
+        created = initial.with_name("Café ガラス.m4a")
+        initial.rename(created)
+        listed, = (p for p in created.parent.iterdir() if not p.name.startswith("."))
+        decomposed = listed.with_name(unicodedata.normalize("NFD", listed.name))
+        self.assertTrue(created.samefile(decomposed))
+        old_hash = file_hash(created)
+        pipe = Pipeline(self.settings)
+        def convert(source, expected):
+            pipe.convert([source], source.parent, ("flac",))
+            result = pipe.results[-1]
+            self.assertEqual(result.status, expected, result.detail)
+            return Path(result.output + ".amdl.json")
+        receipt = convert(created, "完成")
+        convert(decomposed, "已验证并跳过")
+        writer = self.writer()
+        edited = writer.write(read_track(decomposed), {"album": "新专辑"}, "[00:00.00]副本", "同步 LRC")
+        self.assertEqual(read_track(created)["album"], "新专辑")
+        self.assertEqual(json.loads(receipt.read_text(encoding="utf-8"))["source"]["sha256"], file_hash(created))
+        convert(created, "已验证并跳过")
+        manifest = Path(edited["backup"]) / "manifest.json"
+        writer.restore(created, manifest)
+        self.assertEqual(file_hash(decomposed), old_hash)
+        self.assertFalse(created.with_suffix(".lrc").exists())
+        self.assertEqual(json.loads(receipt.read_text(encoding="utf-8"))["source"]["sha256"], old_hash)
+        convert(decomposed, "已验证并跳过")
 
     def test_transaction_rolls_back_if_receipt_commit_fails(self):
         path = self.source("flac")
