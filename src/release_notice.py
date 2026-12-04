@@ -1,0 +1,87 @@
+"""Offline release notes and per-installation startup preferences."""
+import re
+import sys
+from pathlib import Path
+import tkinter as tk
+from tkinter import messagebox, scrolledtext, ttk
+
+from app_updater import APP_VERSION
+
+
+class ReleaseNotice:
+    def __init__(self, root, data_root, version=APP_VERSION):
+        self.root = root
+        self.data_root = Path(data_root)
+        self.version = version
+        self.state = self.data_root / ".release-notices"
+        self.seen = self.state / (version + ".seen")
+        self.disabled = self.state / "disabled"
+        self.dialog = None
+
+    def contents(self):
+        name = f"CHANGELOG-v{self.version}.md"
+        bundled = getattr(sys, "_MEIPASS", None)
+        source = Path(__file__).resolve()
+        candidates = ([Path(bundled) / name] if bundled else [])
+        candidates += [self.data_root / "更新日志.md", source.parents[1] / name, source.parents[2] / name]
+        for path in candidates:
+            if path.is_file():
+                return re.sub(r"\[([^\]]+)\]\(https?://[^)]+\)", r"\1", path.read_text(encoding="utf-8"))
+        raise FileNotFoundError(name)
+
+    def show(self, *, automatic=False):
+        if automatic and (self.seen.exists() or self.disabled.exists()):
+            return None
+        if self.dialog is not None and self.dialog.winfo_exists():
+            self.dialog.lift()
+            return self.text
+        try:
+            notes = self.contents()
+        except OSError:
+            if not automatic:
+                messagebox.showerror("本版更新日志", "无法读取更新日志，请检查安装目录。", parent=self.root)
+            return None
+        dialog = self.dialog = tk.Toplevel(self.root)
+        dialog.withdraw()
+        dialog.transient(self.root)
+        dialog.title(f"Music 工作台 v{self.version} 更新内容")
+        page = ttk.Frame(dialog, padding=12)
+        page.pack(fill="both", expand=True)
+        self.text = scrolledtext.ScrolledText(page, wrap="word", width=64, height=16, padx=9, pady=8)
+        self.text.insert("1.0", re.sub(r"^#{1,3} ", "", notes, flags=re.MULTILINE))
+        self.text.configure(state="disabled")
+        self.text.pack(fill="both", expand=True)
+        row = ttk.Frame(page, padding=(0, 8, 0, 0))
+        row.pack(fill="x")
+        mute = tk.BooleanVar(dialog, value=self.disabled.exists())
+
+        def preference():
+            try:
+                self.state.mkdir(parents=True, exist_ok=True)
+                if mute.get():
+                    self.disabled.touch()
+                else:
+                    self.disabled.unlink(missing_ok=True)
+            except OSError:
+                mute.set(self.disabled.exists())
+                messagebox.showerror("更新提醒", "无法保存偏好，请检查工作台数据目录的写入权限。", parent=dialog)
+
+        ttk.Checkbutton(row, name="mute", text="以后更新时不再自动显示", variable=mute,
+                        command=preference).pack(side="left")
+        close = ttk.Button(row, name="close", text="关闭", command=dialog.destroy)
+        close.pack(side="right")
+        dialog.protocol("WM_DELETE_WINDOW", dialog.destroy)
+        dialog.bind("<Escape>", lambda _: dialog.destroy())
+        if self.root.tk.call("tk", "windowingsystem") == "aqua":
+            dialog.bind("<Command-w>", lambda _: dialog.destroy())
+        try:
+            self.state.mkdir(parents=True, exist_ok=True)
+            self.seen.touch(exist_ok=not automatic)
+        except FileExistsError:
+            dialog.destroy()
+            return None
+        except OSError:
+            pass  # Display notes even if this installation cannot remember the dismissal.
+        dialog.deiconify()
+        close.focus_set()
+        return self.text

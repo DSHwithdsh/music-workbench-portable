@@ -12,6 +12,7 @@ from pathlib import Path
 from urllib.parse import urldefrag, urlsplit
 from tkinter import filedialog, messagebox, scrolledtext, ttk
 
+from release_notice import ReleaseNotice
 import app_updater
 import credentials_store
 import service_manager
@@ -163,7 +164,10 @@ class AppleMusicApp(MusicApp):
         self.catalog_generation = 0
         self.art_generation = 0
         self.art_image = None
+        self.release_notice = ReleaseNotice(root, ROOT)
         super().__init__(root, interactive=interactive)
+        if interactive:
+            self.root.after_idle(lambda: self.release_notice.show(automatic=True))
         if CONFIG.exists() and getattr(self.settings, "storefront", ""):
             self.catalog_country.set(self.settings.storefront)
         self.result_country = self.catalog_country.get()
@@ -1021,21 +1025,7 @@ class AppleMusicApp(MusicApp):
                                    **{k: v.get() for k, v in self.automation_vars.items()})
 
     def show_changelog(self):
-        path = ROOT / "更新日志.md"
-        if not path.is_file():
-            path = Path(__file__).resolve().parents[1] / f"CHANGELOG-v{app_updater.APP_VERSION}.md"
-        try:
-            notes = path.read_text(encoding="utf-8")
-        except OSError:
-            messagebox.showerror("本版更新日志", "无法读取更新日志，请检查安装目录。", parent=self.root)
-            return
-        dialog = tk.Toplevel(self.root)
-        dialog.title(f"v{app_updater.APP_VERSION} 更新日志")
-        text = scrolledtext.ScrolledText(dialog, wrap="word", width=72, height=20, padx=12, pady=12)
-        text.insert("1.0", notes)
-        text.configure(state="disabled")
-        text.pack(fill="both", expand=True)
-        return text
+        return self.release_notice.show()
 
     def check_updates(self):
         if not self.interactive or self.updating:

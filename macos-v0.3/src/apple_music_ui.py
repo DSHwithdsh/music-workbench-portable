@@ -10,6 +10,7 @@ from pathlib import Path
 from urllib.parse import urldefrag, urlsplit
 from tkinter import filedialog, messagebox, scrolledtext, simpledialog, ttk
 
+from release_notice import ReleaseNotice
 import app_updater
 import mac_glass
 import mac_theme
@@ -171,7 +172,10 @@ class AppleMusicApp(MusicApp):
         self.catalog_generation = 0
         self.art_generation = 0
         self.art_image = None
+        self.release_notice = ReleaseNotice(root, ROOT)
         super().__init__(root, interactive=interactive)
+        if interactive:
+            self.root.after_idle(lambda: self.release_notice.show(automatic=True))
         if CONFIG.exists() and getattr(self.settings, "storefront", ""):
             self.catalog_country.set(self.settings.storefront)
         self.result_country = self.catalog_country.get()
@@ -1023,6 +1027,7 @@ class AppleMusicApp(MusicApp):
         update = section("软件更新", inline=True)
         self.update_note = tk.StringVar(value=f"当前版本 {app_updater.APP_VERSION}")
         self.check_button = ttk.Button(update, text="检查更新", command=self.check_updates)
+        ttk.Button(update, text="本版更新日志", command=self.release_notice.show).pack(side="right")
         self.check_button.pack(side="right")
         tk.Label(update, textvariable=self.update_note, bg=CARD, fg=SECONDARY, font=(FONT, 10),
                  anchor="w", justify="left").pack(side="left", fill="x", expand=True, padx=px(0, 6))

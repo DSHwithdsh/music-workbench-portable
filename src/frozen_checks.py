@@ -14,11 +14,12 @@ def run():
         import test_service_manager
         import test_windows_session
         import test_windows_login_ui
+        import test_release_notice
         import test_pipeline
         from test_v030_workflows import LocalWorkflowTests
         suite = unittest.TestSuite(unittest.defaultTestLoader.loadTestsFromModule(module)
                                    for module in (test_music_catalog, test_music_tags, test_pipeline, test_service_manager,
-                                                  test_windows_session, test_windows_login_ui))
+                                                  test_windows_session, test_windows_login_ui, test_release_notice))
         suite.addTest(LocalWorkflowTests("test_offline_gui_convert_cue_tags_library_release_check"))
         stream = io.StringIO()
         result = unittest.TextTestRunner(stream=stream, verbosity=2).run(suite)
