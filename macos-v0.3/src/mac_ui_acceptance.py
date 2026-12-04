@@ -119,19 +119,30 @@ def check_native(app, report):
         wait_for(root, lambda: snapshot()["search"]["query"] == query and
                  snapshot()["search"]["type"] == "歌曲" and snapshot()["search"]["country"] == "gb",
                  "The AppKit search controls did not reflect the catalogue state")
-        assert bridge.press("searchFocus") and bridge.press("search")
+        root.lift()
+        root.focus_force()
+        wait_for(root, lambda: snapshot()["search"]["window_key"], "The AppKit test window did not become key")
+        assert bridge.press("searchFocus")
+        wait_for(root, lambda: snapshot()["search"]["focused"], "The native search field did not become first responder")
+        assert bridge.press("search")
         wait_for(root, lambda: app.current_page == "discover" and len(app.catalog_items) == len(songs),
                  "The native search action did not populate the catalogue")
         lookup.assert_called_once_with(query, "gb", "song")
     assert tuple(app.catalog_tree.item(row, "values")[1] for row in app.catalog_tree.get_children()) == titles
 
     images = {}
+    compact_width, compact_height = root.minsize()
+    regular_width = max(root.winfo_width(), app.px(1220), compact_width + app.px(160))
+    regular_height = root.winfo_height()
+    # Hosted displays can be only 1024pt wide. The AppKit view cache captures the
+    # entire content view even when the regular window extends beyond that display.
+    wm_width, wm_height = root.maxsize()
+    root.maxsize(max(wm_width, regular_width), wm_height)
     for layout, appearance in (("light", "light"), ("dark", "dark"), ("compact", "light")):
-        if layout == "compact":
-            width, height = root.minsize()
-            root.geometry(f"{width}x{height}")
-            wait_for(root, lambda: root.winfo_width() == width and root.winfo_height() == height,
-                     f"Could not resize the window to its minimum size {width}x{height}")
+        width, height = (compact_width, compact_height) if layout == "compact" else (regular_width, regular_height)
+        root.geometry(f"{width}x{height}+0+0")
+        wait_for(root, lambda: root.winfo_width() == width and root.winfo_height() == height,
+                 f"Could not resize the {layout} window to {width}x{height} (got {root.geometry()})")
         assert bridge.set_appearance(appearance), appearance
         wait_for(root, lambda: snapshot()["dark"] == (appearance == "dark"), "Appearance did not change")
         # Allow AppKit's appearance transition and Tk's palette/layout callback to settle.
@@ -142,12 +153,28 @@ def check_native(app, report):
         check_controls(state["buttons"], (*PAGES, "prepare", "refresh"), state["frame"])
         search = state["search"]
         check_controls(search["controls"], ("query", "type", "country", "search"), search["frame"])
-        assert app.catalog_tree.winfo_ismapped() and app.catalog_tree.winfo_width() > 100
+        tree = app.catalog_tree
+        assert tree.winfo_ismapped()
+        first_row = tree.get_children()[0]
+        rect = tree.bbox(first_row, "time")
+        assert rect, "Duration column is outside the catalogue viewport"
+        x, _, cell_width, _ = rect
+        assert x >= 0 and cell_width > 0 and x + cell_width <= tree.winfo_width() + 1, (rect, tree.winfo_width())
+        for widget in (*app.preset_buttons, app.output_library_button, app.stop_button):
+            left = widget.winfo_rootx() - root.winfo_rootx()
+            right = left + widget.winfo_width()
+            assert widget.winfo_viewable() and 0 <= left < right <= root.winfo_width() + 1, (
+                str(widget), left, right, root.geometry())
+            assert widget.winfo_width() >= widget.winfo_reqwidth() - 1, (
+                str(widget), widget.winfo_width(), widget.winfo_reqwidth())
         images[layout] = capture(root, bridge, report.with_name(f"{report.stem}-{layout}.png"))
+        images[layout]["duration_column"] = {"x": x, "width": cell_width, "table_width": tree.winfo_width()}
+    assert images["light"]["window_points"][0] > images["compact"]["window_points"][0]
     assert images["light"]["content_luma"] - images["dark"]["content_luma"] > 35, images
     assert bridge.set_appearance("system")
     return {"status": "passed", "material": state["material"], "search_material": search["material"],
-            "navigation": list(PAGES), "service_buttons": ["prepare", "refresh"], "search_rows": len(songs),
+            "navigation": list(PAGES), "service_buttons": ["prepare", "refresh"],
+            "search_field_received_focus": True, "search_rows": len(songs),
             "screenshots": images,
             "reduced_transparency": state["reduced_transparency"], "increased_contrast": state["increased_contrast"]}
 
@@ -201,4 +228,7 @@ def run_gui_smoke(report):
         report.write_text(json.dumps(failure, ensure_ascii=False, indent=2), encoding="utf-8")
         raise
     finally:
+        # A self-test can run several Tk interpreters in this process.
+        for timer in root.tk.splitlist(root.tk.call("after", "info")):
+            root.tk.call("after", "cancel", timer)
         root.destroy()

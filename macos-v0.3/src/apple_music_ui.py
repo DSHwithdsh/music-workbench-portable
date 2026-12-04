@@ -169,7 +169,6 @@ class AppleMusicApp(MusicApp):
         if CONFIG.exists() and getattr(self.settings, "storefront", ""):
             self.catalog_country.set(self.settings.storefront)
         self.result_country = self.catalog_country.get()
-        self.root.title(f"Music 工作台 v{app_updater.APP_VERSION} · 标签与歌词")
         mac_glass.install(self)
         if interactive:
             self.root.after(500, self.load_recent)
@@ -282,20 +281,25 @@ class AppleMusicApp(MusicApp):
         bottom = ttk.Frame(main, style="Bar.TFrame", padding=px(24, 8))
         self.workflow_footer = bottom
         bottom.pack(side="bottom", fill="x")
-        options = ttk.Frame(bottom, style="Bar.TFrame")
+        options = self.output_options = ttk.Frame(bottom, style="Bar.TFrame")
         options.pack(fill="x")
-        ttk.Label(options, text="下载输出", style="Bar.TLabel").pack(side="left", padx=px(0, 12))
+        options.columnconfigure(1, weight=1)
+        fixed = self.output_formats = ttk.Frame(options, style="Bar.TFrame")
+        fixed.grid(row=0, column=0, sticky="w")
+        ttk.Label(fixed, text="下载输出", style="Bar.TLabel").pack(side="left", padx=px(0, 10))
         self.preset_buttons = []
         for text, value in (("FLAC + AAC", "both"), ("FLAC", "flac"), ("AAC-LC 256k", "aac"), ("仅 ALAC", "none")):
-            button = ttk.Radiobutton(options, style="Bar.TRadiobutton", text=text, variable=self.mode, value=value)
-            button.pack(side="left", padx=px(0, 15))
+            button = ttk.Radiobutton(fixed, style="Bar.TRadiobutton", text=text, variable=self.mode, value=value)
+            button.pack(side="left", padx=px(0, 9))
             self.preset_buttons.append(button)
         self.active_output = tk.StringVar()
         active = ttk.Radiobutton(options, style="Bar.TRadiobutton", textvariable=self.active_output,
                                  variable=self.mode, value="active")
-        active.pack(side="left")
+        active.grid(row=0, column=1, sticky="w")
         self.preset_buttons.append(active)
-        ttk.Button(options, text="打开音乐库", command=self.open_output).pack(side="right")
+        self.output_library_button = ttk.Button(options, text="打开音乐库", command=self.open_output)
+        self.output_library_button.grid(row=0, column=2, sticky="e", padx=px(10, 0))
+        options.bind("<Configure>", self.layout_output_options)
         self.phase_label = ttk.Label(bottom, textvariable=self.phase, wraplength=px(750), style="Bar.TLabel")
         self.phase_label.pack(anchor="w", pady=px(3, 0))
         progress_row = ttk.Frame(bottom, style="Bar.TFrame")
@@ -335,6 +339,38 @@ class AppleMusicApp(MusicApp):
             ttk.Label(parent, text=subtitle, style="Muted.TLabel").pack(anchor="w", pady=px(0, 8))
         return row
 
+    def layout_output_options(self, event=None):
+        options, active = self.output_options, self.preset_buttons[-1]
+        if not options.winfo_ismapped():
+            return
+        needed = (self.output_formats.winfo_reqwidth() + active.winfo_reqwidth()
+                  + self.output_library_button.winfo_reqwidth() + self.px(10))
+        wrap = needed > options.winfo_width()
+        if int(active.grid_info()["row"]) != int(wrap):
+            active.grid_configure(row=int(wrap), column=0 if wrap else 1, columnspan=3 if wrap else 1,
+                                  pady=self.px(3 if wrap else 0, 0))
+
+    def fit_catalog_columns(self):
+        tree = self.catalog_tree
+        if not tree.winfo_ismapped():
+            return
+        widths = {key: tree.column(key, "width") for key in tree["columns"]}
+        excess = sum(widths.values()) - (tree.winfo_width() - self.px(4))
+        if excess <= 0:
+            return
+        # Keep the track number and duration legible and respect user-adjusted proportions.
+        flex = {key: widths[key] - tree.column(key, "minwidth") for key in ("title", "artist", "album")}
+        capacity = sum(flex.values())
+        excess = min(excess, capacity)
+        for key, room in flex.items():
+            if not capacity or not excess:
+                break
+            reduction = round(excess * room / capacity)
+            if reduction:
+                tree.column(key, width=widths[key] - reduction)
+            capacity -= room
+            excess -= reduction
+
     def build_discover(self, page):
         px = self.px
         self.heading(page, "搜索发现")
@@ -369,9 +405,11 @@ class AppleMusicApp(MusicApp):
         frame = ttk.Frame(page)
         frame.pack(fill="both", expand=True)
         self.catalog_tree = ttk.Treeview(frame, columns=("number", "title", "artist", "album", "time"), show="headings", selectmode="extended")
-        for key, text, width in (("number", "#", 40), ("title", "名称", 310), ("artist", "艺人", 160), ("album", "专辑", 180), ("time", "时长", 65)):
+        for key, text, width, minimum in (("number", "#", 40, 35), ("title", "名称", 310, 88),
+                                          ("artist", "艺人", 160, 62), ("album", "专辑", 180, 70),
+                                          ("time", "时长", 65, 55)):
             self.catalog_tree.heading(key, text=text, anchor="e" if key == "time" else "w")
-            self.catalog_tree.column(key, width=px(width), minwidth=px(35), anchor="e" if key == "time" else "w", stretch=key in ("title", "album"))
+            self.catalog_tree.column(key, width=px(width), minwidth=px(minimum), anchor="e" if key == "time" else "w", stretch=key in ("title", "album"))
         self.catalog_tree.tag_configure("odd", background="#ffffff")
         self.catalog_tree.tag_configure("even", background="#fafafa")
         scroll = ttk.Scrollbar(frame, orient="vertical", command=self.catalog_tree.yview)
@@ -380,6 +418,7 @@ class AppleMusicApp(MusicApp):
         self.catalog_tree.configure(yscrollcommand=scroll.set)
         self.catalog_tree.bind("<<TreeviewSelect>>", self.select_catalog)
         self.catalog_tree.bind("<Double-1>", self.expand_album)
+        self.catalog_tree.bind("<Configure>", lambda _: self.catalog_tree.after_idle(self.fit_catalog_columns))
         self.catalog_menu = bind_context_menu(self.catalog_tree, [
             ("下载选中曲目 / 专辑", lambda: self.queue_links(self.selected_catalog_links())),
             ("查看曲目 / 在 Apple Music 中打开", self.view_catalog_selection),
@@ -778,7 +817,8 @@ class AppleMusicApp(MusicApp):
         self.profile_box.set(p.name)
         self.quality_label.configure(text=p.quality)
         self.delete_preset_button.configure(state="normal" if p.id.startswith("custom_") else "disabled")
-        self.active_output.set("自定义预设: " + (p.name if len(p.name) <= 12 else p.name[:11] + "…"))
+        self.active_output.set("转码预设 · " + p.name)
+        self.output_options.after_idle(self.layout_output_options)
         for key, (box, choices) in self.dsp_inputs.items():
             box.set(choices[getattr(p.dsp, key)])
 
@@ -1025,6 +1065,7 @@ class AppleMusicApp(MusicApp):
 
     def show_page(self, key):
         self.current_page = key
+        self.root.title(f"{self.nav_buttons[key]['text']} · Music 工作台 v{app_updater.APP_VERSION}")
         if key in ("tags", "library", "settings"):
             self.workflow_footer.pack_forget()
             self.footer_separator.pack_forget()

@@ -517,8 +517,11 @@ const char *mw_glass_snapshot(void *handle) {
             info[@"selected"] = @(b.isAccessibilitySelected);
             buttons[key] = info;
         }
+        NSText *editor = c.query.currentEditor;
+        BOOL editing = [editor isKindOfClass:NSTextView.class] && c.window.firstResponder == editor;
         NSDictionary *search = @{
             @"material":NSStringFromClass(c.searchGlass.class), @"frame":MWRect(c.searchSlot),
+            @"focused":@(editing), @"window_key":@(c.window.isKeyWindow),
             @"query":c.query.stringValue, @"type":c.kind.titleOfSelectedItem ?: @"",
             @"country":c.country.titleOfSelectedItem ?: @"", @"enabled":@(c.submit.enabled),
             @"controls":@{@"query":MWControlInfo(c.query, c.query.placeholderString),

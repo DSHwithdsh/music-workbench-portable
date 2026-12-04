@@ -43,6 +43,9 @@ jobs:
           set -euo pipefail
           test "$(uname -m)" = arm64
           test "$(sw_vers -productVersion | cut -d. -f1)" = 27
+          # Request the standard material on this disposable preview runner.
+          # The capture records the effective accessibility setting from NSWorkspace.
+          defaults write com.apple.universalaccess reduceTransparency -bool false
           python -m pip install 'mutagen==1.48.1'
           python -c 'from build_macos import build_glass_bridge; build_glass_bridge()'
           PYTHONPATH=src python -c 'from mac_ui_acceptance import run_gui_smoke; run_gui_smoke("build/reports/preview.json")'
@@ -186,6 +189,11 @@ jobs:
           mkdir -p "$HOME/Applications"
           test ! -e "$system_app"
           ditto "$mount/MusicWorkbench.app" "$system_app"
+          for installed in "$app" "$system_app"; do
+            plist="$installed/Contents/Info.plist"
+            test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$plist")" = '0.3.1'
+            test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$plist")" = '301.2'
+          done
           echo "WORKBENCH_SYSTEM_APP=$system_app" >> "$GITHUB_ENV"
           hdiutil detach "$mount"
           test ! -e "$mount/MusicWorkbench.app"
