@@ -66,7 +66,12 @@ jobs:
           # The source-only GUI job exercises the same tag-write and PCM checks as the DMG.
           export MUSIC_WORKBENCH_FFMPEG="$(python -c 'import imageio_ffmpeg; print(imageio_ffmpeg.get_ffmpeg_exe())')"
           python -c 'from build_macos import build_glass_bridge; build_glass_bridge()'
-          PYTHONPATH=src python -c 'from mac_ui_acceptance import run_gui_smoke; run_gui_smoke("build/reports/preview.json")'
+          export PYTHONPATH=src
+          python -c 'from mac_ui_acceptance import run_gui_smoke; run_gui_smoke("build/reports/preview.json")' || {
+            full_status=$?
+            python evidence/probe_pages.py build/reports || true
+            exit "$full_status"
+          }
       - uses: actions/upload-artifact@v4
         if: always()
         with:

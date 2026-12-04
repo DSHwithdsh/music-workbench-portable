@@ -276,7 +276,8 @@ class TagPanel(ttk.Frame):
             self.scan_folder()
 
     def pick_files(self):
-        paths = filedialog.askopenfilenames(title="选择待匹配音频", filetypes=[("音乐文件", "*.m4a *.flac *.mp3 *.mp4 *.opus *.wv")])
+        paths = filedialog.askopenfilenames(title="选择待匹配音频",
+                                            filetypes=[("音乐文件", tuple("*" + ext for ext in sorted(SUPPORTED)))])
         if paths:
             self.load_paths(paths)
 

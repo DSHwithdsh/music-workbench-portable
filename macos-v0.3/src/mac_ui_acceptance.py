@@ -867,7 +867,16 @@ def check_native(app, report):
             "reduced_transparency": state["reduced_transparency"], "increased_contrast": state["increased_contrast"]}
 
 
-def run_gui_smoke(report):
+def run_gui_smoke(report, probe_page=None):
+    if probe_page is not None:
+        from mac_native_tags import verify_native_tags
+        from mac_native_library import verify_native_library
+        from mac_native_forms import verify_native_forms
+        from mac_stability import verify_native_stability
+        probes = {"tags": verify_native_tags, "library": verify_native_library,
+                  "forms": verify_native_forms, "window_restore": verify_native_stability}
+        if probe_page not in probes:
+            raise ValueError(f"Unknown native page probe: {probe_page}")
     report = Path(report)
     report.parent.mkdir(parents=True, exist_ok=True)
     root = tk.Tk()
@@ -883,10 +892,12 @@ def run_gui_smoke(report):
             guards = [stack.enter_context(patch(name, side_effect=AssertionError(name))) for name in SERVICE_OPERATIONS]
             app = AppleMusicApp(root, interactive=False)
             wait_for(root, root.winfo_ismapped, "The app window did not open")
-            if requires_glass:
+            if requires_glass or probe_page:
                 wait_for(root, lambda: getattr(app, "native_glass", None), "The installed window did not attach AppKit")
             bridge = getattr(app, "native_glass", None)
-            if bridge and (requires_glass or bridge.snapshot()["material"] == "NSGlassEffectView"):
+            if probe_page:
+                native = {"status": "passed", "native_pages": {probe_page: probes[probe_page](app, report)}}
+            elif bridge and (requires_glass or bridge.snapshot()["material"] == "NSGlassEffectView"):
                 native = check_native(app, report)
             else:
                 for page in PAGES:
@@ -894,15 +905,20 @@ def run_gui_smoke(report):
                     root.update()
                     assert app.current_page == page and app.pages[page].winfo_ismapped(), page
                 native = {"status": "fallback", "material": bridge.snapshot()["material"] if bridge else None}
-            app.smoke_download_environment()
+            if probe_page is None:
+                app.smoke_download_environment()
             root.update()
             for guard in guards:
                 guard.assert_not_called()
             native["service_operations"] = sum(guard.call_count for guard in guards)
             if errors:
                 raise AssertionError(errors)
-            result = {"title": root.title(), "pages": list(app.pages), "download_environment_dialog": "passed",
+            result = {"title": root.title(), "pages": list(app.pages),
                       "callback_errors": errors, "host": platform.platform(), "native_glass": native}
+            if probe_page is None:
+                result["download_environment_dialog"] = "passed"
+            else:
+                result["probe_page"] = probe_page
             close_command = root.protocol("WM_DELETE_WINDOW")
             assert close_command, "The main window has no close handler"
             root.tk.call("eval", close_command)
@@ -919,6 +935,8 @@ def run_gui_smoke(report):
         bridge = getattr(app, "native_glass", None)
         failure = {"host": platform.platform(), "callback_errors": errors + [str(exc)],
                    "traceback": traceback.format_exc(), "window": None if closed else root.geometry()}
+        if probe_page:
+            failure["probe_page"] = probe_page
         if bridge and not closed:
             try:
                 failure["native_glass"] = bridge.snapshot()

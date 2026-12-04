@@ -48,6 +48,7 @@
     b.image = MWSymbol(symbol,13,NSFontWeightRegular);
     b.imagePosition = NSImageLeading;
     b.imageHugsTitle = YES;
+    [b setAccessibilityLabel:title];
     [view addSubview:b];
     return b;
 }
@@ -78,7 +79,9 @@
     _hint = [self label:@"双击专辑查看曲目" size:11 weight:NSFontWeightRegular color:NSColor.secondaryLabelColor parent:_page];
     _table = [MWCatalogTable new];
     _table.delegate = self; _table.dataSource = self; _table.target = self;
-    _table.style = NSTableViewStyleInset;
+    _table.style = NSTableViewStyleFullWidth;
+    _table.columnAutoresizingStyle = NSTableViewNoColumnAutoresizing;
+    _table.intercellSpacing = NSMakeSize(4, 2);
     _table.doubleAction = @selector(expand:);
     _table.allowsMultipleSelection = YES;
     _table.allowsColumnReordering = NO;
@@ -104,6 +107,8 @@
     NSMutableArray *radios = [NSMutableArray array];
     for (NSArray *pair in @[@[@"FLAC + AAC",@"both"],@[@"FLAC",@"flac"],@[@"AAC-LC 256k",@"aac"],@[@"仅 ALAC",@"none"],@[@"转码预设",@"active"]]) {
         NSButton *radio = [NSButton radioButtonWithTitle:pair[0] target:self action:@selector(changedOutput:)];
+        [radio setAccessibilityRole:NSAccessibilityRadioButtonRole];
+        [radio setAccessibilityLabel:pair[0]];
         radio.identifier = pair[1]; [_footer addSubview:radio]; [radios addObject:radio];
     }
     _radios = radios;
@@ -172,7 +177,7 @@
     self.scroll.frame = NSMakeRect(pad,y,available,MAX(1,h-y-30));
     self.hint.frame = NSMakeRect(pad,MAX(y,h-26),available,19);
     // Leave enough room for an always-visible scrollbar and the inset table's margins.
-    CGFloat tw=MAX(160,self.scroll.contentSize.width-38), remain=tw-88;
+    CGFloat tw=MAX(160,self.scroll.contentSize.width-20-self.table.intercellSpacing.width*5), remain=tw-88;
     NSArray *widths = @[@34,@(floor(remain*.44)),@(floor(remain*.24)),@(floor(remain*.32)),@54];
     for (NSUInteger i=0;i<widths.count;i++) self.table.tableColumns[i].width = [widths[i] doubleValue];
 }
@@ -206,7 +211,8 @@
     if (s[@"title"]) {
         self.title.stringValue=s[@"title"]; self.artist.stringValue=s[@"artist"]; self.kind.stringValue=s[@"kind"];
         self.detail.stringValue=s[@"detail"]; self.note.stringValue=s[@"note"];
-        self.album.title=s[@"album_title"]; self.album.enabled=[s[@"album_enabled"] boolValue];
+        self.album.title=s[@"album_title"]; [self.album setAccessibilityLabel:self.album.title];
+        self.album.enabled=[s[@"album_enabled"] boolValue];
         self.tracks.enabled=[s[@"tracks_enabled"] boolValue];
         if (s[@"cover"]) {
             NSData *png=[[NSData alloc] initWithBase64EncodedString:s[@"cover"] options:0];
@@ -215,6 +221,7 @@
         [self layoutPage];
     }
     self.radios.lastObject.title=[s[@"preset"] length] ? s[@"preset"] : @"转码预设";
+    [self.radios.lastObject setAccessibilityLabel:self.radios.lastObject.title];
     for (NSButton *radio in self.radios) {
         radio.state=[radio.identifier isEqual:s[@"output"]] ? NSControlStateValueOn : NSControlStateValueOff;
         radio.enabled=[s[@"output_enabled"] boolValue]; radio.toolTip=radio.title;
@@ -251,7 +258,14 @@ const char *mw_discover_snapshot(void *handle) {
     for (NSButton *b in d.radios) {
         NSMutableDictionary *info=[MWControlInfo(b,b.title) mutableCopy];
         info[@"id"]=b.identifier; info[@"on"]=@(b.state==NSControlStateValueOn);
-        info[@"system_radio"]=@([b.accessibilityRole isEqual:NSAccessibilityRadioButtonRole]); [radios addObject:info];
+        id element = NSAccessibilityUnignoredDescendant(b);
+        NSString *role = [element respondsToSelector:@selector(accessibilityRole)] ? [element accessibilityRole] : nil;
+        info[@"system_radio"] = @([b.accessibilityRole isEqual:NSAccessibilityRadioButtonRole] ||
+                                 [role isEqual:NSAccessibilityRadioButtonRole] ||
+                                 [[b.cell accessibilityRole] isEqual:NSAccessibilityRadioButtonRole]);
+        info[@"class"] = NSStringFromClass(b.class);
+        info[@"role"] = role ?: b.accessibilityRole ?: @"";
+        [radios addObject:info];
     }
     NSDictionary *s=@{@"visible":@(!d.page.hidden),@"footer_visible":@(!d.footer.hidden),
         @"radios":radios,@"backing_scale":@(d.chrome.window.backingScaleFactor),
