@@ -65,6 +65,12 @@ def glyph_alignment(picture, rect_px, *, scale, label, symbol, primary=False, bu
             candidates.append((gap - .16 * abs(icon_width - 12), a, b))
     assert candidates, (label, symbol, "no whitespace separating symbol and title", rect_px, columns)
     _, icon_end, title_start = max(candidates)
+    split_gap = title_start - icon_end - 1
+    # An ordinary inter-character gap must not be mistaken for an icon-title
+    # boundary if the icon actually overlaps the first character.
+    title_gaps = [b - a - 1 for a, b in zip(columns, columns[1:]) if a >= title_start]
+    if split_gap / scale < 3.5:
+        assert sum(g >= split_gap for g in title_gaps) < 3, (label, symbol, "indistinct icon-title gap", rect_px)
     icon = [(x, y) for x, y in ink if columns[0] <= x <= icon_end]
     title = [(x, y) for x, y in ink if title_start <= x <= columns[-1]]
     def bounds(points):
@@ -89,5 +95,5 @@ def glyph_alignment(picture, rect_px, *, scale, label, symbol, primary=False, bu
     assert 2 <= gap <= 16 and abs(dy) <= 4.5, evidence
     assert abs(evidence["text_minus_control_center_y_pt"]) <= 4.5, evidence
     assert min(margins[0], margins[2]) > inset / scale and min(margins[1], margins[3]) >= 1.5, evidence
-    assert abs(margins[0] - margins[2]) <= max(10, .16 * width / scale), evidence
+    assert abs(margins[0] - margins[2]) <= max(10, .09 * width / scale), evidence
     return evidence

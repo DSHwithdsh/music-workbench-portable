@@ -22,18 +22,31 @@ on:
         description: Verify the native macOS 27 UI and capture its appearance
         type: boolean
         default: false
+      preview_runner:
+        description: macOS version for the standalone UI preview
+        type: choice
+        default: xcode-27
+        options:
+          - xcode-27
+          - macos-26
 permissions:
   contents: read
 jobs:
   glass-preview:
     if: ${{ inputs.glass_only }}
-    runs-on: xcode-27
+    runs-on: ${{ inputs.preview_runner || 'xcode-27' }}
     timeout-minutes: 12
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: '3.14'
+      - name: Use the packaged Tk build for the macOS 26 preview
+        if: ${{ inputs.preview_runner == 'macos-26' }}
+        run: |
+          brew install python-tk@3.14
+          "$(brew --prefix python@3.14)/bin/python3.14" -m venv "$RUNNER_TEMP/ui-python"
+          echo "$RUNNER_TEMP/ui-python/bin" >> "$GITHUB_PATH"
       - name: Compile the AppKit controls and exercise the live UI
         working-directory: macos-v0.3
         env:
@@ -42,7 +55,7 @@ jobs:
         run: |
           set -euo pipefail
           test "$(uname -m)" = arm64
-          test "$(sw_vers -productVersion | cut -d. -f1)" = 27
+          case "$(sw_vers -productVersion | cut -d. -f1)" in 26|27) ;; *) exit 1 ;; esac
           # Request the standard material on this disposable preview runner.
           # The capture records the effective accessibility setting from NSWorkspace.
           defaults write com.apple.universalaccess reduceTransparency -bool false
@@ -54,7 +67,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: macOS27-liquid-glass-preview
+          name: ${{ inputs.preview_runner == 'macos-26' && 'macOS26-liquid-glass-preview' || 'macOS27-liquid-glass-preview' }}
           path: macos-v0.3/build/reports/
   service-arm64:
     if: ${{ !inputs.storage_probe && !inputs.glass_only }}
@@ -97,7 +110,14 @@ jobs:
           mkdir "$mount"
           hdiutil create -size 96m -fs ExFAT -volname MWPROBE "$RUNNER_TEMP/probe.dmg"
           hdiutil attach -nobrowse -mountpoint "$mount" "$RUNNER_TEMP/probe.dmg"
-          trap 'hdiutil detach "$mount"' EXIT
+          eject_probe() {
+            for attempt in {1..5}; do
+              if hdiutil detach "$mount"; then return 0; fi
+              sleep 2
+            done
+            return 1
+          }
+          trap eject_probe EXIT
           python macos-v0.3/evidence/probe_darwin_volume.py "$RUNNER_TEMP" "$mount" | tee "$RUNNER_TEMP/probe.jsonl"
           python -m pip install 'mutagen==1.48.1'
           export PYTHONPATH="$GITHUB_WORKSPACE/macos-v0.3/src"
