@@ -21,3 +21,10 @@ src/service_manager.py -text !eol whitespace=cr-at-eol
 src/test_credentials_store.py -text !eol whitespace=cr-at-eol
 src/test_music_organizer.py -text !eol whitespace=cr-at-eol
 src/test_service_manager.py -text !eol whitespace=cr-at-eol
+
+# Preserve original bytes for historical handover and public release records.
+CHANGELOG-v0.2.2.md -text !eol whitespace=cr-at-eol
+validation/v0.2.2.json -text whitespace=cr-at-eol
+validation/v0.3.0.json -text whitespace=cr-at-eol
+validation/history/*.json -text whitespace=cr-at-eol
+validation/releases/*.json -text whitespace=cr-at-eol

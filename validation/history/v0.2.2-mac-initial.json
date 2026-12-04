@@ -1,0 +1,46 @@
+{
+  "release": "0.2.2",
+  "sha256": "98aa1901b322b92326409990f7a1a575017df6e3c0bbc6907c234ad035cf15a3",
+  "bytes": 141382667,
+  "actions_run": "https://github.com/DSHwithdsh/music-workbench-portable/actions/runs/47213709831",
+  "build_host": {
+    "macOS": "26.7.2",
+    "architecture": "arm64",
+    "tests": 55,
+    "pages": [
+      "discover",
+      "library",
+      "tags",
+      "queue",
+      "convert",
+      "settings"
+    ],
+    "tools": [
+      "ffmpeg",
+      "freac_fdkaac",
+      "downloader_flags",
+      "MP4Box"
+    ]
+  },
+  "installed_app_host": {
+    "macOS": "27.0.1",
+    "architecture": "arm64",
+    "tests": 55,
+    "pages": [
+      "discover",
+      "library",
+      "tags",
+      "queue",
+      "convert",
+      "settings"
+    ],
+    "tools": [
+      "ffmpeg",
+      "freac_fdkaac",
+      "downloader_flags",
+      "MP4Box"
+    ]
+  },
+  "signing": "ad hoc",
+  "Apple_Music_account_download": "not exercised"
+}

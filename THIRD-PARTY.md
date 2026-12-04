@@ -1,5 +1,7 @@
 # Included third-party components
 
+The component list below describes the Windows distribution. Paths to bundled licenses, source archives and runtime files refer to the installed or unzipped package. The [Windows build guide](packaging/windows/README.md) explains how the repository restores its pinned inputs. Apple Silicon has a separate [component provenance record](macos-v0.3/BUILD-PROVENANCE.json) and [source list](macos-v0.3/licenses/SOURCES.txt).
+
 - fre:ac 1.1.7: original Windows x64 distribution from https://github.com/enzo1982/freac/releases/tag/v1.1.7 . License in `tools/freac/COPYING`; core source archive included here as `freac-1.1.7.tar.gz`, plus sources supplied in the original distribution. https://www.freac.org/
 - AMDL engine: the same downloader binary used by the existing apmyx installation, copied read-only. apmyx upstream license is GPL-3.0, included as `apmyx-LICENSE.txt`; upstream source snapshot in `apmyx-source.zip`. Repository: https://github.com/rwnk-12/apmyx-gui . The copied engine has not been rebuilt from that snapshot.
 - wrapper: fresh upstream `Wrapper.x86_64.latest.zip` from https://github.com/WorldObservationLog/wrapper/releases/tag/wrapper.x86_64.latest . Upstream wrapper license text in `wrapper-LICENSE.txt`; version is pinned by the archive SHA256 in `service/rootfs-manifest.json`.

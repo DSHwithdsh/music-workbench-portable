@@ -1,0 +1,34 @@
+[
+  {
+    "app_filesystem": "exfat",
+    "app": "/Volumes/MWEXFAT/应用程序 External/MusicWorkbench.app",
+    "library_filesystem": "exfat",
+    "library": "/Volumes/MWEXFAT/应用程序 External/离线音乐库",
+    "tests": 188,
+    "report": "self-test.json"
+  },
+  {
+    "app_filesystem": "exfat",
+    "app": "/Volumes/MWEXFAT/应用程序 External/MusicWorkbench.app",
+    "library_filesystem": "apfs",
+    "library": "/Users/runner/Music/工作台 验证音乐库",
+    "tests": 188,
+    "report": "exfat-to-apfs.json"
+  },
+  {
+    "app_filesystem": "apfs",
+    "app": "/Users/runner/Applications/MusicWorkbench.app",
+    "library_filesystem": "exfat",
+    "library": "/Volumes/MWEXFAT/应用程序 External/离线音乐库",
+    "tests": 188,
+    "report": "apfs-to-exfat.json"
+  },
+  {
+    "app_filesystem": "apfs",
+    "app": "/Users/runner/Applications/MusicWorkbench.app",
+    "library_filesystem": "apfs",
+    "library": "/Users/runner/Music/工作台 验证音乐库",
+    "tests": 188,
+    "report": "system-self-test.json"
+  }
+]

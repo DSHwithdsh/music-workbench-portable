@@ -1,0 +1,32 @@
+{
+  "exfat": {
+    "route": "WM_DELETE_WINDOW",
+    "window_destroyed": true,
+    "gui_pid": 1724,
+    "launcher_pid": 1724,
+    "monitor_pid": 1821,
+    "runtime_mount": "/private/var/folders/5n/5t77mfb93jd7q8v9s6f0dn0m0000gn/T/MusicWorkbench-mounts/F5D83923-9998-4095-8E1A-3EBCCA7BC69B-1000015-12/volume",
+    "explicit_doctor_with_running_gui": true,
+    "app_exited": true,
+    "monitor_exited": true,
+    "runtime_unmounted": true,
+    "runtime_image_detached": true,
+    "app_volume_available": true,
+    "cleanup_wait_seconds": 0.41
+  },
+  "apfs": {
+    "route": "WM_DELETE_WINDOW",
+    "window_destroyed": true,
+    "gui_pid": 17929,
+    "launcher_pid": 17929,
+    "monitor_pid": 17950,
+    "runtime_mount": "/private/var/folders/5n/5t77mfb93jd7q8v9s6f0dn0m0000gn/T/MusicWorkbench-mounts/F5D83923-9998-4095-8E1A-3EBCCA7BC69B-100000d-1f7f30/volume",
+    "explicit_doctor_with_running_gui": true,
+    "app_exited": true,
+    "monitor_exited": true,
+    "runtime_unmounted": true,
+    "runtime_image_detached": true,
+    "app_volume_available": true,
+    "cleanup_wait_seconds": 0.48
+  }
+}

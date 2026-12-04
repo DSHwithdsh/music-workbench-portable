@@ -1,0 +1,44 @@
+{
+  "tag": "v0.3.2",
+  "source": "3c17faab7ea84639c4dcf54864f1b11a62ba2fcc",
+  "release": "https://github.com/DSHwithdsh/music-workbench-portable/releases/tag/v0.3.2",
+  "latest": true,
+  "verified_public_assets": [
+    {
+      "name": "MusicWorkbench-0.3.2-arm64.dmg",
+      "bytes": 139949985,
+      "sha256": "911d7f0efd118513bc787738d29b6a642b2c37697f13171afbfcb2411b67b071",
+      "url": "https://github.com/DSHwithdsh/music-workbench-portable/releases/download/v0.3.2/MusicWorkbench-0.3.2-arm64.dmg"
+    },
+    {
+      "name": "MusicWorkbench-0.3.2-arm64.dmg.sha256",
+      "bytes": 97,
+      "sha256": "bffba26d1b94a10a06c92a0a0797331207d086f7984ba91f624060d4af14d234",
+      "url": "https://github.com/DSHwithdsh/music-workbench-portable/releases/download/v0.3.2/MusicWorkbench-0.3.2-arm64.dmg.sha256"
+    },
+    {
+      "name": "MusicWorkbench-0.3.2-Portable-Windows-x64.zip",
+      "bytes": 248135136,
+      "sha256": "6418605e88e5e314c2a1d9a9db74a598fb1cd2eca78d736354948ea944532ee0",
+      "url": "https://github.com/DSHwithdsh/music-workbench-portable/releases/download/v0.3.2/MusicWorkbench-0.3.2-Portable-Windows-x64.zip"
+    },
+    {
+      "name": "MusicWorkbench-0.3.2-Portable-Windows-x64.zip.sha256",
+      "bytes": 113,
+      "sha256": "20da34b11c9e3f79890eda8652fbee9a95dc53d14b05c9369e2cdcbbd00a14bf",
+      "url": "https://github.com/DSHwithdsh/music-workbench-portable/releases/download/v0.3.2/MusicWorkbench-0.3.2-Portable-Windows-x64.zip.sha256"
+    },
+    {
+      "name": "MusicWorkbench-0.3.2-Setup-x64.exe",
+      "bytes": 207870288,
+      "sha256": "fa7ff4697167b9a47054301c01fc117c0534c38ff636bf25aac8760d71493f53",
+      "url": "https://github.com/DSHwithdsh/music-workbench-portable/releases/download/v0.3.2/MusicWorkbench-0.3.2-Setup-x64.exe"
+    },
+    {
+      "name": "MusicWorkbench-0.3.2-Setup-x64.exe.sha256",
+      "bytes": 102,
+      "sha256": "b8cb1115a4732ef969c9f963c38f0b196612afed34743de8bd4a20cccc419549",
+      "url": "https://github.com/DSHwithdsh/music-workbench-portable/releases/download/v0.3.2/MusicWorkbench-0.3.2-Setup-x64.exe.sha256"
+    }
+  ]
+}

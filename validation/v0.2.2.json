@@ -1,0 +1,110 @@
+{
+  "version": "0.2.2",
+  "compiler": "Inno Setup 7.1.1",
+  "archives": {
+    "MusicWorkbench-0.2.2-Mac-ARM64-BuildKit.zip": {
+      "bytes": 98575475,
+      "sha256": "aefa55682f4a8950cb5dc610049e7cea2d17c8e9b58223d08d054d10bdf7f543",
+      "manifest_verified": 35,
+      "private_files_absent": true
+    },
+    "MusicWorkbench-0.2.2-Portable-Windows-x64.zip": {
+      "bytes": 244137874,
+      "sha256": "c282995d2b135633f17739af81d2051746aedb6d7ff0b35c5eb2cb277dfca2aa",
+      "manifest_verified": 616,
+      "private_files_absent": true
+    },
+    "MusicWorkbench-0.2.2-Setup-x64.exe": {
+      "bytes": 204957805,
+      "sha256": "26c78e2755bccae39f3abc43b01436d7c6c8d542a8de51db6089c166441a5ab8",
+      "manifest_verified": 617,
+      "private_files_absent": true
+    }
+  },
+  "installer_log_assertions": {
+    "fresh": "InstallMode=fresh DetectedVersion=",
+    "upgrade": "InstallMode=update DetectedVersion=0.2.1",
+    "same_version": "InstallMode=update DetectedVersion=0.2.2",
+    "unversioned": "InstallMode=update DetectedVersion=portable"
+  },
+  "upgrade_baseline_sha256": "379f23b3232ad9d88df5314b58e6c79a909e4d479856bfa54a6c9091743d2c2a",
+  "credentials_store_in_pyz": [
+    "MusicWorkbench.exe",
+    "service-tools/ServiceManager.exe"
+  ],
+  "preserved_sha256": {
+    "settings.json": "35929b67fdb14e84378828eb282958d360902ecb123bfc72839ee7c9d9188c60",
+    "tools/amdl/GUI-downloader/_internal/src/core/config.yaml": "31d903ddf7c6ab3b1e3275147607f303e3c7f57cd755c7ebc4a3456c1399a69e",
+    "Music/keep.txt": "80f189984e5ca70287d13342f6daa0db45cba3c131c4e46dc81360f3a4c4f690",
+    "tag-backups/keep.txt": "2a1073a6e67f0e5f09a5957c659503c690efe7272be8313df872556a9a684d8c",
+    "service-runtime/service.json": "218e854122c366fb4eeefd7a65b9e688a564ff2cc4d1a0ad905f737d56229aea",
+    "service-runtime/account-cred.json": "9b3aabb0fec57a2c4fee3a9d6c693cf60e12285010ab0aed9cb6c3cd1f769bb1"
+  },
+  "dpapi": {
+    "profile_recovery_and_primary_restored": true,
+    "decrypt_after": [
+      "upgrade",
+      "same_version",
+      "unversioned"
+    ],
+    "stock_files_checked_per_update": 616
+  },
+  "frozen_gui": {
+    "title": "Music 工作台 v0.2.2 · 标签与歌词",
+    "startup_auto_open_triggered": false,
+    "pages": [
+      "discover",
+      "library",
+      "tags",
+      "queue",
+      "convert",
+      "settings"
+    ],
+    "per_monitor_v2": true,
+    "dpi": 192,
+    "tk_callback_errors": 0,
+    "bundled": true
+  },
+  "service_plan": {
+    "exit": 0
+  },
+  "service_status": {
+    "exit": 0,
+    "status": "state_error",
+    "fresh_install_status": "wsl_missing",
+    "status_context": "Seeded service.json preservation fixture"
+  },
+  "service_clear_credentials": {
+    "exit": 0,
+    "both_copies_removed": true
+  },
+  "unit_tests": {
+    "command": "python -m unittest -v test_credentials_store test_music_catalog test_service_manager",
+    "run": 54,
+    "passed": 53,
+    "skipped": 1,
+    "failed": 0,
+    "skip_reason": "Requires MW_TEST_WSL_DISTRO"
+  },
+  "py_compile": [
+    "macos-v0.2/build_macos.py",
+    "macos-v0.2/src/apple_music_ui.py",
+    "macos-v0.2/src/music_tags_ui.py",
+    "packaging/v0.2-local/build.py",
+    "packaging/v0.2-local/finalize.py",
+    "packaging/windows/build_portable.py",
+    "src/apple_music_ui.py",
+    "src/music_app.py",
+    "src/music_catalog.py",
+    "src/music_core.py",
+    "src/music_tags_ui.py",
+    "src/portable_entry.py",
+    "src/service_manager.py",
+    "src/test_service_manager.py",
+    "src/credentials_store.py",
+    "src/test_credentials_store.py"
+  ],
+  "scope": "Windows x64, portable-mode silent installation. Interactive downgrade, standard install registration, live service login, and native macOS execution were outside this run.",
+  "git_diff_check": "passed",
+  "temporary_build_install_and_credential_directories_removed": true
+}

@@ -1,0 +1,279 @@
+{
+  "version": "0.3.0",
+  "revision": "023-fix-reveal-and-copy-folder",
+  "date": "2026-12-04",
+  "status": "verification_passed_cleanup_incomplete",
+  "host": "Windows-11-10.0.26200-SP0",
+  "python": "3.14.7",
+  "pyinstaller": "6.22.3",
+  "archives": {
+    "MusicWorkbench-0.3.0-Portable-Windows-x64.zip": {
+      "bytes": 248527895,
+      "sha256": "91aa0c6f9f9f82906548c97ce144ad8edb92dff008feee2d3722a8194b1f966f",
+      "sidecar_match": true,
+      "manifest_entries": 636,
+      "private_files_absent": true,
+      "nested_archive_names_checked": {
+        "_internal/base_library.zip": 155,
+        "licenses/apmyx-source.zip": 328,
+        "licenses/freac-1.1.7.tar.gz": 835,
+        "service/clean-rootfs.tar.gz": 3614,
+        "service-tools/_internal/base_library.zip": 155
+      }
+    },
+    "MusicWorkbench-0.3.0-Setup-x64.exe": {
+      "bytes": 206638682,
+      "sha256": "b54cde11f08ea9d7ca18f6a9ef98eac83c4c807208094e2f503ab057aa0acb94",
+      "sidecar_match": true,
+      "manifest_entries": 637,
+      "staged_private_files_absent": true
+    },
+    "MusicWorkbench-0.3.0-Mac-ARM64-BuildKit.zip": {
+      "bytes": 98575652,
+      "sha256": "47ab4c41ed932de3e9869d3cdb914b6bbab088799734e572f8e44b2ac3c2e70b",
+      "sidecar_match": true,
+      "manifest_entries": 35,
+      "private_files_absent": true,
+      "nested_archive_names_checked": {
+        "downloads/apmyx-source.zip": 328,
+        "licenses/freac-1.1.7.tar.gz": 835,
+        "resources/service/Wrapper.arm64.latest.zip": 120
+      }
+    }
+  },
+  "source_hashes": {
+    "verified": 26,
+    "all_repository_zip_and_installed_sources_match": true,
+    "BUILD-INFO_sha256": "6c08d7697a2189939feb9b9cfbe5c3bf6d8efd11d2c69e78741906ff91429d92"
+  },
+  "windows_executable_sha256": {
+    "MusicWorkbench.exe": "373396dbcfa929afe3070847eaa748613e568910b0f12730a199db1c1217f76d",
+    "service-tools/ServiceManager.exe": "98cdd57ecc231a2770e3df7ad7d7349ab599df161ff4386654a24474f462d8fc"
+  },
+  "mac_buildkit_byte_identical": true,
+  "source_unittest": {
+    "run": 147,
+    "passed": 146,
+    "seconds": 146.149,
+    "skipped": 1,
+    "failures": 0,
+    "errors": 0,
+    "skipped_tests": [
+      "test_wsl_exec_argument_and_session_fidelity (test_service_manager.HostTransportTests.test_wsl_exec_argument_and_session_fidelity) ... skipped 'select an authorized test distro with MW_TEST_WSL_DISTRO'"
+    ],
+    "retry_note": "An earlier discovery process exited while updating Tk in the catalog context-menu test. The two adjacent GUI cases passed together on retry. Counts are from a fresh full discovery run."
+  },
+  "otp_regressions": {
+    "passed": 15,
+    "tests": [
+      "test_diagnostics_and_status_messages_are_not_prompts",
+      "test_interactive_requests",
+      "test_cancel_after_authentication_keeps_manual_input_alive",
+      "test_cancel_and_eof",
+      "test_continued_output_or_ready_ports_cancel_pending_prompt",
+      "test_credentials_then_partial_line_otp",
+      "test_http_debug_and_banner_pause_without_prompt",
+      "test_paused_interactive_prompts_forward_code_after_debounce",
+      "test_ports_already_ready_when_prompt_arrives",
+      "test_process_exit_cancels_pending_prompt",
+      "test_progress_appended_to_unterminated_prompt",
+      "test_saved_credentials_only_prompt_for_otp",
+      "test_manual_code_and_dismissal_after_readiness",
+      "test_partial_readiness_still_requests_code",
+      "test_ready_at_callback_suppresses_dialog_and_cancel"
+    ],
+    "service_manager_matches_hotfix_1": true,
+    "transport": "Local fixture subprocesses and simulated service states."
+  },
+  "gui_scaling": {
+    "method": "AMDL_DPI_SCALE and Tk scaling, on Windows",
+    "results": [
+      "1.0x 1220x780, minimum 1040x700 | 6 pages, 4 tag tabs, populated album grid, batch/CUE output controls at minimum size, 6 native menu open/dismiss checks | 3202 bounds checked, 0 clipped controls, 0 callback errors",
+      "2.0x 2440x1420, minimum 2080x1400 | 6 pages, 4 tag tabs, populated album grid, batch/CUE output controls at minimum size, 6 native menu open/dismiss checks | 3202 bounds checked, 0 clipped controls, 0 callback errors"
+    ]
+  },
+  "explorer": {
+    "native_pidl_roundtrip": true,
+    "pointer_bits": 64,
+    "tested_path": "Music Zone/艺人/专辑/01 - 歌名.flac",
+    "explorer_window_inspected": false,
+    "scope": "Real COM initialization, PIDL construction, path decoding and disposal. Shell open call intercepted."
+  },
+  "frozen": {
+    "gui": {
+      "title": "Music 工作台 v0.3.0 · 标签与歌词",
+      "startup_auto_open_triggered": false,
+      "pages": [
+        "discover",
+        "library",
+        "tags",
+        "queue",
+        "convert",
+        "settings"
+      ],
+      "loaded_modules": {
+        "freac_engine": "PyiFrozenLoader",
+        "music_organizer": "PyiFrozenLoader",
+        "music_library": "PyiFrozenLoader",
+        "music_library_ui": "PyiFrozenLoader",
+        "app_updater": "PyiFrozenLoader",
+        "credentials_store": "PyiFrozenLoader"
+      },
+      "per_monitor_v2": true,
+      "dpi": 168,
+      "tk_callback_errors": 0,
+      "bundled": true,
+      "exit": 0
+    },
+    "codecs": {
+      "exit": 0,
+      "formats": [
+        "flac",
+        "aac"
+      ],
+      "ffmpeg": "tools/amdl/wsl1/deps-win/ffmpeg.exe"
+    },
+    "service_plan": {
+      "exit": 0,
+      "root_matches_install": true,
+      "keys": [
+        "distro_name",
+        "existing_distributions",
+        "import",
+        "install_dir",
+        "operation",
+        "root",
+        "rootfs"
+      ]
+    },
+    "service_status": {
+      "exit": 0,
+      "status": "running",
+      "ports": [
+        10020,
+        20020
+      ]
+    },
+    "tag_self_test": {
+      "run": 80,
+      "passed": 79,
+      "skipped": 1,
+      "failures": 0,
+      "errors": 0,
+      "offline_batch_and_cue": true,
+      "exit": 0
+    }
+  },
+  "frozen_environment": "Installed programs launched from an unrelated working directory with PATH=System32 and Python environment overrides removed.",
+  "seed_install": {
+    "InstallMode": "fresh",
+    "installer_exit": 0
+  },
+  "installer_matrix": {
+    "same": {
+      "InstallMode": "update",
+      "DetectedVersion": "0.3.0",
+      "installer_exit": 0,
+      "seed_installer_sha256": "c8c188f5ec0a50e3540dfc0d60289607b79ef2e898c42b6da8ac03829e99c1ce",
+      "manifest_files_verified": 637,
+      "all_manifest_files_match": true,
+      "only_expected_installed_files": true,
+      "primary_credential_byte_identical": true,
+      "backup_credential_byte_identical": true,
+      "both_credentials_decrypted_in_separate_fresh_processes": true,
+      "sentinels_byte_identical": [
+        "settings.json",
+        "Music/sentinel.flac",
+        "service-runtime/sentinel.txt"
+      ],
+      "installer_flags": [
+        "/VERYSILENT",
+        "/SUPPRESSMSGBOXES",
+        "/NORESTART",
+        "/PORTABLE=1",
+        "/SP-",
+        "/NOICONS",
+        "/TASKS=",
+        "/DIR=<isolated>",
+        "/LOG=<isolated>"
+      ]
+    }
+  },
+  "installer_pe": {
+    "FileVersion": "0.3.0.0",
+    "ProductVersion": "0.3.0"
+  },
+  "local_workflows": {
+    "custom_output": [
+      "file selection",
+      "folder batch",
+      "CUE splitting"
+    ],
+    "relative_setting_roundtrip": true,
+    "reset_to_default": true,
+    "downloads_stay_in_library": true,
+    "service_independent": true,
+    "clipboard_menus": [
+      "library",
+      "album card",
+      "tags",
+      "downloads",
+      "results"
+    ],
+    "ffmpeg_launches": [
+      "deps-win",
+      "codecs/cmdline"
+    ],
+    "frozen_ffmpeg_verified": [
+      "probe",
+      "decode",
+      "PCM hash"
+    ]
+  },
+  "py_compile": [
+    "src/app_updater.py",
+    "src/apple_music_ui.py",
+    "src/credentials_store.py",
+    "src/freac_engine.py",
+    "src/frozen_checks.py",
+    "src/music_app.py",
+    "src/music_catalog.py",
+    "src/music_core.py",
+    "src/music_library.py",
+    "src/music_library_ui.py",
+    "src/music_matching.py",
+    "src/music_organizer.py",
+    "src/music_tags.py",
+    "src/music_tags_ui.py",
+    "src/portable_entry.py",
+    "src/service_manager.py",
+    "src/test_app_updater.py",
+    "src/test_credentials_store.py",
+    "src/test_freac_engine.py",
+    "src/test_music_catalog.py",
+    "src/test_music_library.py",
+    "src/test_music_organizer.py",
+    "src/test_music_tags.py",
+    "src/test_pipeline.py",
+    "src/test_service_manager.py",
+    "src/test_v030_workflows.py",
+    "validation/music_studio_smoke.py"
+  ],
+  "git_diff_check": true,
+  "verified_at_utc": "2026-12-04T00:17:15.200037+00:00",
+  "cleanup": {
+    "task_work_directory": "build/task023",
+    "task_work_directory_removed": false,
+    "fixture_programs_uninstalled": true,
+    "fixture_uninstallers_exit_codes": [
+      0,
+      0
+    ],
+    "temporary_credentials_removed": true,
+    "temporary_credential_files_remaining": 0,
+    "remaining_files": 2221,
+    "remaining_bytes": 1564382083,
+    "temporary_directories_remaining": 291,
+    "blocker": "Automatic command approval rejected recursive directory removal and a hash-verified bulk file cleanup as blocked by policy."
+  }
+}

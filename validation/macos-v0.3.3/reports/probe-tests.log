@@ -1,0 +1,14 @@
+test_existing_destination_survives_exclusive_publication (test_pipeline.PublicationTests.test_existing_destination_survives_exclusive_publication) ... ok
+test_failed_copy_keeps_competing_replacement_while_descriptor_is_open (test_pipeline.PublicationTests.test_failed_copy_keeps_competing_replacement_while_descriptor_is_open) ... ok
+test_unsupported_rename_detects_competing_replacement (test_pipeline.PublicationTests.test_unsupported_rename_detects_competing_replacement) ... ok
+test_unsupported_rename_preserves_metadata_and_returns_target_identity (test_pipeline.PublicationTests.test_unsupported_rename_preserves_metadata_and_returns_target_identity) ... ok
+test_unsupported_rename_removes_only_its_own_failed_copy (test_pipeline.PublicationTests.test_unsupported_rename_removes_only_its_own_failed_copy) ... ok
+test_unsupported_rename_rolls_back_if_source_cannot_be_removed (test_pipeline.PublicationTests.test_unsupported_rename_rolls_back_if_source_cannot_be_removed) ... ok
+test_cleanup_handles_listed_spellings_of_accented_names (test_pipeline.UnicodeFilesystemTests.test_cleanup_handles_listed_spellings_of_accented_names) ... ok
+test_private_cleanup_leaves_linked_library_untouched (test_pipeline.UnicodeFilesystemTests.test_private_cleanup_leaves_linked_library_untouched) ... ok
+test_spelling_retry_checks_identity_and_rejects_ambiguous_siblings (test_pipeline.UnicodeFilesystemTests.test_spelling_retry_checks_identity_and_rejects_ambiguous_siblings) ... ok
+
+----------------------------------------------------------------------
+Ran 9 tests in 1.622s
+
+OK

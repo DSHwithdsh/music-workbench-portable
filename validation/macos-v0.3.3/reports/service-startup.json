@@ -1,0 +1,14 @@
+{
+  "host_architecture": "aarch64",
+  "docker_server": "28.0.4",
+  "account": "synthetic inputs with no network",
+  "status": "passed",
+  "legacy_error": "mount /dev/urandom failed: Operation not permitted",
+  "legacy_account_mount_preserved": true,
+  "privileged": false,
+  "added_capabilities": [],
+  "docker_log_driver": "none",
+  "native_engine_help": "passed",
+  "offline_login_stage": "[+] logging in...",
+  "idempotent_prepare": true
+}

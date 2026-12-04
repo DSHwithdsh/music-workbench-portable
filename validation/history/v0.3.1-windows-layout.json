@@ -1,0 +1,378 @@
+{
+  "version": "0.3.1",
+  "revision": "025-v031-ui-typography-alignment-polish",
+  "date": "2026-12-04",
+  "host": "Windows-11-10.0.26200-SP0",
+  "python": "3.14.7",
+  "pyinstaller": "6.22.3",
+  "inno_setup": "7.1.1",
+  "status": "passed",
+  "archives": {
+    "MusicWorkbench-0.3.1-Portable-Windows-x64.zip": {
+      "bytes": 248532941,
+      "sha256": "11b470f4bd3e397136d1f5522cb45fd3c4bf3ec7f4ad370f537e13f522f71eca",
+      "sidecar_match": true,
+      "manifest_entries": 636,
+      "full_manifest_match": true
+    },
+    "MusicWorkbench-0.3.1-Setup-x64.exe": {
+      "bytes": 206650305,
+      "sha256": "feb1b0b159ac3f4f7f2b244ca0ace0aa07f1013076d6d5090a592b012d96fc7a",
+      "sidecar_match": true,
+      "manifest_entries": 637,
+      "full_manifest_match": true
+    },
+    "MusicWorkbench-0.3.1-Mac-ARM64-BuildKit.zip": {
+      "bytes": 98058635,
+      "sha256": "fc0a6915feef0460c2b020fe276a4ba0c28449d57f204a4161e69ac0f69c1b7e",
+      "sidecar_match": true,
+      "manifest_entries": 35,
+      "full_manifest_match": true
+    }
+  },
+  "source_unittest": {
+    "run": 147,
+    "passed": 146,
+    "skipped": 1,
+    "seconds": 142.496,
+    "errors": 0,
+    "failures": 0,
+    "skipped_tests": [
+      "test_wsl_exec_argument_and_session_fidelity (test_service_manager.HostTransportTests.test_wsl_exec_argument_and_session_fidelity) 'select an authorized test distro with MW_TEST_WSL_DISTRO'"
+    ]
+  },
+  "mac_port_host_unittest": {
+    "run": 19,
+    "passed": 19,
+    "skipped": 0,
+    "seconds": 0.147,
+    "errors": 0,
+    "failures": 0,
+    "skipped_tests": []
+  },
+  "layout_smoke": {
+    "forced_tk_and_app_scale": true,
+    "sizes": {
+      "1x": [
+        {
+          "geometry": [
+            1220,
+            780
+          ],
+          "pages": [
+            "discover",
+            "library",
+            "tags",
+            "queue",
+            "convert",
+            "settings"
+          ],
+          "states": {
+            "discover": 86,
+            "library/专辑网格": 72,
+            "library/曲目列表": 72,
+            "tags/标签编辑": 104,
+            "tags/封面管理": 79,
+            "tags/歌词编辑": 88,
+            "tags/重命名与提取": 79,
+            "queue/0/closed": 89,
+            "queue/0/open": 89,
+            "queue/1/closed": 89,
+            "queue/1/open": 89,
+            "convert/batch": 101,
+            "convert/cue": 101,
+            "settings/top": 110,
+            "settings/bottom": 110
+          },
+          "bounds_checks": 1358,
+          "clipped_controls": 0,
+          "tk_errors": 0
+        },
+        {
+          "geometry": [
+            1040,
+            700
+          ],
+          "pages": [
+            "discover",
+            "library",
+            "tags",
+            "queue",
+            "convert",
+            "settings"
+          ],
+          "states": {
+            "discover": 86,
+            "library/专辑网格": 72,
+            "library/曲目列表": 72,
+            "tags/标签编辑": 104,
+            "tags/封面管理": 79,
+            "tags/歌词编辑": 88,
+            "tags/重命名与提取": 79,
+            "queue/0/closed": 89,
+            "queue/0/open": 89,
+            "queue/1/closed": 89,
+            "queue/1/open": 89,
+            "convert/batch": 101,
+            "convert/cue": 101,
+            "settings/top": 110,
+            "settings/bottom": 110
+          },
+          "bounds_checks": 1358,
+          "clipped_controls": 0,
+          "tk_errors": 0
+        }
+      ],
+      "2x": [
+        {
+          "geometry": [
+            2440,
+            1408
+          ],
+          "pages": [
+            "discover",
+            "library",
+            "tags",
+            "queue",
+            "convert",
+            "settings"
+          ],
+          "states": {
+            "discover": 86,
+            "library/专辑网格": 72,
+            "library/曲目列表": 72,
+            "tags/标签编辑": 104,
+            "tags/封面管理": 79,
+            "tags/歌词编辑": 88,
+            "tags/重命名与提取": 79,
+            "queue/0/closed": 89,
+            "queue/0/open": 89,
+            "queue/1/closed": 89,
+            "queue/1/open": 89,
+            "convert/batch": 101,
+            "convert/cue": 101,
+            "settings/top": 110,
+            "settings/bottom": 110
+          },
+          "bounds_checks": 1358,
+          "clipped_controls": 0,
+          "tk_errors": 0
+        },
+        {
+          "geometry": [
+            2080,
+            1400
+          ],
+          "pages": [
+            "discover",
+            "library",
+            "tags",
+            "queue",
+            "convert",
+            "settings"
+          ],
+          "states": {
+            "discover": 86,
+            "library/专辑网格": 72,
+            "library/曲目列表": 72,
+            "tags/标签编辑": 104,
+            "tags/封面管理": 79,
+            "tags/歌词编辑": 88,
+            "tags/重命名与提取": 79,
+            "queue/0/closed": 89,
+            "queue/0/open": 89,
+            "queue/1/closed": 89,
+            "queue/1/open": 89,
+            "convert/batch": 101,
+            "convert/cue": 101,
+            "settings/top": 110,
+            "settings/bottom": 110
+          },
+          "bounds_checks": 1358,
+          "clipped_controls": 0,
+          "tk_errors": 0
+        }
+      ]
+    },
+    "total_bounds_checks": 5432,
+    "tk_errors": 0,
+    "clipped_controls": 0,
+    "assertions": [
+      "Shared header x, y and right edge; title and toolbar centerlines",
+      "24 logical-pixel icon slot and 42 logical-pixel label offset for each navigation button",
+      "Input and action height spread <= 1 physical pixel",
+      "Equal left and right edges on the three path entries; shared template and layout left edge",
+      "Four equal tag entry columns (+/- one pixel rounding) and matching label columns",
+      "Track, CUE and queue heading/cell anchors",
+      "Long album caption ellipsis; CUE first row visible",
+      "Update button fully visible at initial settings scroll position; all settings controls individually reachable"
+    ],
+    "existing_music_studio_smoke": [
+      "1.0x 1220x780, minimum 1040x700 | 6 pages, 4 tag tabs, populated album grid, batch/CUE output controls at minimum size, 6 native menu open/dismiss checks | 3445 bounds checked, 0 clipped controls, 0 callback errors",
+      "2.0x 2440x1420, minimum 2080x1400 | 6 pages, 4 tag tabs, populated album grid, batch/CUE output controls at minimum size, 6 native menu open/dismiss checks | 3445 bounds checked, 0 clipped controls, 0 callback errors"
+    ]
+  },
+  "previews": {
+    "method": "Win32 PrintWindow PW_CLIENTONLY | PW_RENDERFULLCONTENT, native RGB DIB; synthetic local display data",
+    "geometry": [
+      2440,
+      1408
+    ],
+    "scale": 2,
+    "directory": "build/v031-preview",
+    "files": {
+      "v031-preview-convert.png": {
+        "bytes": 119472,
+        "sha256": "0de68b63eb76b22c104a07c99497ae0a5fbab2a55e4aa3600cf7b6f425ad4e21"
+      },
+      "v031-preview-tags.png": {
+        "bytes": 115935,
+        "sha256": "c7b63cfcd93db9322b63a3f1fb99817f5ce84853c1ceb56bfae19aecabc60d52"
+      },
+      "v031-preview-library.png": {
+        "bytes": 82718,
+        "sha256": "72de78d2e8a6c2d3e582c35dda10a59f1676ca83969ff28cddd0666842f41dbd"
+      },
+      "v031-preview-queue.png": {
+        "bytes": 98792,
+        "sha256": "425f30ea474d84779738957f65f4303ff79756cd25df6e6acb62e4fad291cc52"
+      },
+      "v031-preview-settings.png": {
+        "bytes": 143348,
+        "sha256": "6a5d2fe66b5d449634d703b4a67f3c51211df6d380ab47734b5a67e14176857f"
+      }
+    }
+  },
+  "frozen": {
+    "gui-smoke": {
+      "exit": 0,
+      "title": "Music 工作台 v0.3.1 · 标签与歌词",
+      "startup_auto_open_triggered": false,
+      "pages": [
+        "discover",
+        "library",
+        "tags",
+        "queue",
+        "convert",
+        "settings"
+      ],
+      "loaded_modules": {
+        "freac_engine": "PyiFrozenLoader",
+        "music_organizer": "PyiFrozenLoader",
+        "music_library": "PyiFrozenLoader",
+        "music_library_ui": "PyiFrozenLoader",
+        "app_updater": "PyiFrozenLoader",
+        "credentials_store": "PyiFrozenLoader"
+      },
+      "per_monitor_v2": true,
+      "dpi": 168,
+      "tk_callback_errors": 0,
+      "bundled": true
+    },
+    "plan": {
+      "exit": 0,
+      "root_matches_install": true,
+      "operation": "plan-only; no WSL or OS changes"
+    },
+    "status": {
+      "exit": 0,
+      "status": "running",
+      "ports": [
+        10020,
+        20020
+      ]
+    },
+    "self-test": {
+      "exit": 0,
+      "formats": [
+        "aac",
+        "flac"
+      ],
+      "ffmpeg": "tools/amdl/wsl1/deps-win/ffmpeg.exe"
+    }
+  },
+  "frozen_environment": "Same-version portable installation; unrelated working directory; PATH=System32; no PYTHONPATH or application-root override",
+  "installer_matrix": {
+    "seed_installer_sha256": "82b4b2267930514e025ff3dd0343927e8026d319f11410d745a1bdab94f6cd9b",
+    "seed_install": {
+      "mode": "fresh",
+      "detected_version": "",
+      "exit": 0,
+      "flags": [
+        "/VERYSILENT",
+        "/SUPPRESSMSGBOXES",
+        "/NORESTART",
+        "/PORTABLE=1",
+        "/SP-",
+        "/NOICONS",
+        "/TASKS="
+      ],
+      "manifest_files_verified": 637
+    },
+    "same": {
+      "mode": "update",
+      "detected_version": "0.3.1",
+      "exit": 0,
+      "flags": [
+        "/VERYSILENT",
+        "/SUPPRESSMSGBOXES",
+        "/NORESTART",
+        "/PORTABLE=1",
+        "/SP-",
+        "/NOICONS",
+        "/TASKS="
+      ],
+      "manifest_files_verified": 637,
+      "full_manifest_match": true,
+      "sentinels_byte_identical": [
+        "settings.json",
+        "Music/艺人/sentinel.flac",
+        "logs/sentinel.log",
+        "tag-backups/sentinel.bak",
+        "service-runtime/sentinel.txt"
+      ],
+      "credential_copies_byte_identical": 2,
+      "fresh_process_decryption": [
+        "local",
+        "profile"
+      ]
+    }
+  },
+  "installer_pe": {
+    "file_version": "0.3.1.0",
+    "product_version": "0.3.1"
+  },
+  "mac_buildkit": {
+    "rebuilt": false,
+    "sha256_reverified": true,
+    "native_app_and_dmg_tested": false
+  },
+  "source_hashes": {
+    "verified": 26,
+    "workspace_portable_installer_match": true,
+    "build_info_sha256": "d17d9941f0d2700e85e7e9df316430695c38377ed57f0cd4fd9180d416f40f14",
+    "changed_files": [
+      "apple_music_ui.py",
+      "music_library_ui.py",
+      "music_tags_ui.py"
+    ]
+  },
+  "windows_executable_sha256": {
+    "MusicWorkbench.exe": "81319a11fec4b7de7fabccbabcdffd1ab0d6e5dba9b8e2a5f3b548f4ea02a13f",
+    "service-tools/ServiceManager.exe": "02ecdfc8be3596a2313dbf366d82c858519d1a02a03e1ac1ac0da31769e1fee7"
+  },
+  "checks": {
+    "py_compile_project_files": 49,
+    "git_diff_check_exit": 0,
+    "installer_iss_unchanged": true,
+    "installer_iss_sha256": "65974d895dd24eeadb2989f2d3890599d726dd7d33697a65edf4b51cb1514f7a"
+  },
+  "cleanup": {
+    "task_workspace": "build/task025",
+    "removed": true,
+    "temporary_installation_removed": true,
+    "temporary_credential_copies_removed": 2,
+    "isolated_credential_directory_removed": true,
+    "preview_files_retained": 5
+  }
+}

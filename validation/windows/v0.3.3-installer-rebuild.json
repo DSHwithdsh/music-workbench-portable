@@ -1,0 +1,75 @@
+{
+  "version": "0.3.3",
+  "upgrade_from": "0.3.2",
+  "archives": {
+    "MusicWorkbench-0.3.3-Setup-x64.exe": {
+      "bytes": 207904507,
+      "sha256": "bbc70ca93d48c66a6816a1dcc9c38a79550952198887eaced89bed759f9c97a9"
+    },
+    "MusicWorkbench-0.3.3-Portable-Windows-x64.zip": {
+      "bytes": 248150666,
+      "sha256": "5be7fc78b91543d44fff1a2b5f7045aca56476308547bd345dba5fe5ad71eab9"
+    }
+  },
+  "settings_preserved": true,
+  "variants": {
+    "installer": {
+      "manifest_files": 731,
+      "source_files": 30,
+      "gui_pages": [
+        "discover",
+        "library",
+        "tags",
+        "queue",
+        "convert",
+        "settings"
+      ],
+      "codec_outputs": 2,
+      "frozen_tests": {
+        "run": 95,
+        "skipped": [
+          "test_wsl_exec_argument_and_session_fidelity"
+        ]
+      },
+      "normal_launch": {
+        "previous_seen_retained": true,
+        "first_launch_visible": true,
+        "close_button_or_window": "WM_CLOSE",
+        "second_launch_suppressed": true,
+        "version": "0.3.3"
+      }
+    },
+    "portable": {
+      "manifest_files": 730,
+      "source_files": 30,
+      "gui_pages": [
+        "discover",
+        "library",
+        "tags",
+        "queue",
+        "convert",
+        "settings"
+      ],
+      "codec_outputs": 2,
+      "frozen_tests": {
+        "run": 95,
+        "skipped": [
+          "test_wsl_exec_argument_and_session_fidelity"
+        ]
+      },
+      "normal_launch": {
+        "previous_seen_retained": true,
+        "first_launch_visible": true,
+        "close_button_or_window": "WM_CLOSE",
+        "second_launch_suppressed": true,
+        "version": "0.3.3"
+      }
+    }
+  },
+  "source_tests": {
+    "run": 163,
+    "skipped": [
+      "test_wsl_exec_argument_and_session_fidelity"
+    ]
+  }
+}

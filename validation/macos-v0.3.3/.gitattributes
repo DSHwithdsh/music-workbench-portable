@@ -1,0 +1,4 @@
+# Keep archived CI evidence byte-identical when checked out on Windows.
+reports/* -text
+screenshots/*.png binary
+SHA256SUMS text eol=lf

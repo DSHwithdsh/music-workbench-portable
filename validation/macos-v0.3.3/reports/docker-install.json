@@ -1,0 +1,23 @@
+{
+  "macOS": "27.0.1",
+  "machine": "arm64",
+  "official_checksum_verified": true,
+  "dmg_bytes": 565000372,
+  "installation": "installed from selected local DMG",
+  "installed_signature_and_arm64_verified": true,
+  "cli_version": "Docker version 29.10.1, build c48360f",
+  "workbench_outer_app": "/Volumes/MWEXFAT/应用程序 External/MusicWorkbench.app",
+  "workbench_volume_path": "/Volumes/MWEXFAT/应用程序 External/MusicWorkbench.app/Contents/MacOS/MusicWorkbench",
+  "workbench_volume_filesystem": "exfat",
+  "workbench_volume_mount": "/Volumes/MWEXFAT",
+  "launchservices_gui_smoke": "passed",
+  "credential_helper_path": "/Applications/Docker.app/Contents/Resources/bin/docker-credential-desktop",
+  "credential_helper_version": "docker-credential-osxkeychain (github.com/docker/docker-credential-helpers) v0.9.13",
+  "base_image": "docker.io/library/debian:13.2",
+  "anonymous_arm64_manifest": "sha256:bb29956ac9c9642ff96e0306f00fe888afb83c6fea0cdf7175cc589d5c205990",
+  "frozen_helper_verified": true,
+  "system_app_frozen_helper_verified": true,
+  "desktop_open_requested": true,
+  "engine_ready": false,
+  "service_provisioned": false
+}
