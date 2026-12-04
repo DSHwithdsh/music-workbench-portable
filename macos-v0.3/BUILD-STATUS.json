@@ -1,1 +1,142 @@
-{"release":"0.3.0","status":"native acceptance pending"}
+{
+  "release": "0.3.0",
+  "build_commit": "401c433ba3f32d86286c79986c07af34ce7977e0",
+  "sha256": "27c9f841c74193f13bab1ed6082878e489404e06e3179323fcb65290eeb35c69",
+  "bytes": 138186047,
+  "actions_run": "https://github.com/DSHwithdsh/music-workbench-portable/actions/runs/47238144518",
+  "build_host": {
+    "macOS": "26.7.2",
+    "architecture": "arm64",
+    "tests": 160,
+    "pages": [
+      "discover",
+      "library",
+      "tags",
+      "queue",
+      "convert",
+      "settings"
+    ],
+    "download_environment_dialog": "passed",
+    "tools": [
+      "ffmpeg",
+      "freac_fdkaac",
+      "downloader_flags",
+      "MP4Box"
+    ],
+    "verified_workflows": [
+      "test_all_native_profiles_and_encoder_routes",
+      "test_cue_frames_tags_art_and_pcm_boundaries",
+      "test_replaygain_loudnorm_and_lossy_dsp",
+      "test_offline_gui_convert_cue_tags_library_release_check",
+      "test_offline_context_menus_library_tags_convert_and_delete",
+      "test_startup_page_navigation_and_timers_never_probe_or_launch_service",
+      "test_end_to_end_post_download_and_verified_skip",
+      "test_only_current_prompt_accepts_one_code_without_echo",
+      "test_system_and_library_volume_roundtrip",
+      "test_existing_destination_survives_exclusive_publication",
+      "test_unsupported_rename_preserves_metadata_and_returns_target_identity",
+      "test_accented_and_voiced_filename_receipt_restore_and_resume_from_rescan",
+      "test_unsupported_rename_removes_only_its_own_failed_copy"
+    ],
+    "skipped": []
+  },
+  "installed_app_host": {
+    "macOS": "27.0.1",
+    "architecture": "arm64",
+    "tests": 160,
+    "pages": [
+      "discover",
+      "library",
+      "tags",
+      "queue",
+      "convert",
+      "settings"
+    ],
+    "download_environment_dialog": "passed",
+    "tools": [
+      "ffmpeg",
+      "freac_fdkaac",
+      "downloader_flags",
+      "MP4Box"
+    ],
+    "verified_workflows": [
+      "test_all_native_profiles_and_encoder_routes",
+      "test_cue_frames_tags_art_and_pcm_boundaries",
+      "test_replaygain_loudnorm_and_lossy_dsp",
+      "test_offline_gui_convert_cue_tags_library_release_check",
+      "test_offline_context_menus_library_tags_convert_and_delete",
+      "test_startup_page_navigation_and_timers_never_probe_or_launch_service",
+      "test_end_to_end_post_download_and_verified_skip",
+      "test_only_current_prompt_accepts_one_code_without_echo",
+      "test_system_and_library_volume_roundtrip",
+      "test_existing_destination_survives_exclusive_publication",
+      "test_unsupported_rename_preserves_metadata_and_returns_target_identity",
+      "test_accented_and_voiced_filename_receipt_restore_and_resume_from_rescan",
+      "test_unsupported_rename_removes_only_its_own_failed_copy"
+    ],
+    "skipped": []
+  },
+  "macOS_27_storage_tests": [
+    {
+      "app_filesystem": "exfat",
+      "app": "/Volumes/MWEXFAT/应用程序 External/MusicWorkbench.app",
+      "library_filesystem": "exfat",
+      "library": "/Volumes/MWEXFAT/应用程序 External/离线音乐库",
+      "tests": 160,
+      "report": "self-test.json",
+      "skipped": []
+    },
+    {
+      "app_filesystem": "exfat",
+      "app": "/Volumes/MWEXFAT/应用程序 External/MusicWorkbench.app",
+      "library_filesystem": "apfs",
+      "library": "/Users/runner/Music/工作台 验证音乐库",
+      "tests": 160,
+      "report": "exfat-to-apfs.json",
+      "skipped": []
+    },
+    {
+      "app_filesystem": "apfs",
+      "app": "/Users/runner/Applications/MusicWorkbench.app",
+      "library_filesystem": "exfat",
+      "library": "/Volumes/MWEXFAT/应用程序 External/离线音乐库",
+      "tests": 160,
+      "report": "apfs-to-exfat.json",
+      "skipped": []
+    },
+    {
+      "app_filesystem": "apfs",
+      "app": "/Users/runner/Applications/MusicWorkbench.app",
+      "library_filesystem": "apfs",
+      "library": "/Users/runner/Music/工作台 验证音乐库",
+      "tests": 160,
+      "report": "system-self-test.json",
+      "skipped": []
+    }
+  ],
+  "docker_install": {
+    "macOS": "27.0.1",
+    "machine": "arm64",
+    "official_checksum_verified": true,
+    "dmg_bytes": 565000372,
+    "installation": "installed from selected local DMG",
+    "installed_signature_and_arm64_verified": true,
+    "cli_version": "Docker version 29.10.1, build c48360f",
+    "workbench_outer_app": "/Volumes/MWEXFAT/应用程序 External/MusicWorkbench.app",
+    "workbench_volume_path": "/Volumes/MWEXFAT/应用程序 External/MusicWorkbench.app/Contents/MacOS/MusicWorkbench",
+    "workbench_volume_filesystem": "exfat",
+    "workbench_volume_mount": "/Volumes/MWEXFAT",
+    "launchservices_gui_smoke": "passed",
+    "credential_helper_path": "/Applications/Docker.app/Contents/Resources/bin/docker-credential-desktop",
+    "credential_helper_version": "docker-credential-osxkeychain (github.com/docker/docker-credential-helpers) v0.9.13",
+    "base_image": "docker.io/library/debian:13.2",
+    "anonymous_arm64_manifest": "sha256:bb29956ac9c9642ff96e0306f00fe888afb83c6fea0cdf7175cc589d5c205990",
+    "frozen_helper_verified": true,
+    "system_app_frozen_helper_verified": true,
+    "desktop_open_requested": true,
+    "engine_ready": false,
+    "service_provisioned": false
+  },
+  "signing": "ad hoc",
+  "Apple_Music_account_download": "not exercised"
+}
