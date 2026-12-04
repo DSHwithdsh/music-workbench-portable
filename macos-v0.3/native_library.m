@@ -57,7 +57,7 @@
 @property (strong) MWAlbumGrid *grid;
 @property (strong) NSScrollView *gridScroll, *tableScroll;
 @property (copy) NSArray<NSDictionary *> *albums, *tracks;
-@property (strong) NSMutableDictionary<NSString *,NSImage *> *covers;
+@property (strong) NSCache<NSString *,NSImage *> *covers;
 @property (strong) NSMutableSet<NSString *> *requested;
 @property BOOL gridMode, applying;
 @property NSInteger generation;
@@ -109,7 +109,9 @@
     if (!(self = [super init])) return nil;
     _chrome = chrome; _generation = -1; _gridMode = YES;
     _albums = @[]; _tracks = @[];
-    _buttons = [NSMutableDictionary dictionary]; _covers = [NSMutableDictionary dictionary]; _requested = [NSMutableSet set];
+    _buttons = [NSMutableDictionary dictionary]; _covers = [NSCache new]; _requested = [NSMutableSet set];
+    _covers.countLimit = 160;
+    _covers.totalCostLimit = 32 * 1024 * 1024;
     _pane = [MWLibraryPane new]; _pane.host = self; _pane.hidden = YES;
     _icon = [NSImageView imageViewWithImage:[NSImage imageWithSystemSymbolName:@"music.note.list" accessibilityDescription:nil]];
     _icon.contentTintColor = NSColor.controlAccentColor;
@@ -195,7 +197,7 @@
     NSDictionary *row = self.albums[ip.item]; NSString *key = row[@"id"];
     item.representedObject = row; item.textField.stringValue = row[@"title"]; item.artist.stringValue = row[@"artist"];
     item.detail.stringValue = row[@"detail"]; item.view.toolTip = row[@"title"];
-    NSImage *cover = self.covers[key];
+    NSImage *cover = [self.covers objectForKey:key];
     item.imageView.image = cover ?: [NSImage imageWithSystemSymbolName:@"square.stack.fill" accessibilityDescription:@"无封面"];
     item.imageView.contentTintColor = cover ? nil : NSColor.tertiaryLabelColor;
     [item.view setAccessibilityLabel:[NSString stringWithFormat:@"%@，%@，%@",row[@"title"],row[@"artist"],row[@"detail"]]];
@@ -300,7 +302,8 @@ void mw_library_image(void *handle,const char *key,const char *bytes,size_t size
     NSString *path = MWText(key);
     NSImage *image = [[NSImage alloc] initWithData:[NSData dataWithBytes:bytes length:size]];
     if (!image) return;
-    h.covers[path] = image;
+    [h.requested removeObject:path];
+    [h.covers setObject:image forKey:path cost:(NSUInteger)(ceil(image.size.width) * ceil(image.size.height) * 4)];
     for (MWAlbumItem *item in h.grid.visibleItems) if ([item.representedObject[@"id"] isEqual:path]) {
         item.imageView.image = image; item.imageView.contentTintColor = nil;
     }
@@ -311,7 +314,11 @@ const char *mw_library_snapshot(void *handle) {
     NSMutableArray *titles = [NSMutableArray array];
     for (NSDictionary *album in h.albums) [titles addObject:album[@"title"]];
     NSMutableArray *realCovers = [NSMutableArray array];
-    for (MWAlbumItem *item in h.grid.visibleItems) if (h.covers[item.representedObject[@"id"]] && item.imageView.image == h.covers[item.representedObject[@"id"]]) [realCovers addObject:item.representedObject[@"id"]];
+    for (MWAlbumItem *item in h.grid.visibleItems) {
+        NSString *key = item.representedObject[@"id"];
+        NSImage *image = [h.covers objectForKey:key];
+        if (image && item.imageView.image == image) [realCovers addObject:key];
+    }
     NSDictionary *state = @{@"visible":@(!h.pane.hidden),@"grid":@(h.gridMode),@"gridClass":NSStringFromClass([h.grid superclass]),
         @"tableClass":NSStringFromClass([h.table superclass]),@"searchClass":NSStringFromClass(h.query.class),
         @"albums":titles,@"tracks":[h.tracks valueForKey:@"title"],@"covers":realCovers,@"query":h.query.stringValue,@"artist":h.artists.titleOfSelectedItem ?: @"",

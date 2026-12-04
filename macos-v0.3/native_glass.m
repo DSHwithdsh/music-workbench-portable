@@ -912,3 +912,30 @@ void mw_glass_detach(void *handle) {
 #import "native_links.m"
 
 #import "native_library.m"
+
+#import "native_tags.m"
+// Exercise the same window minimise action and reopen AppleEvent that the Dock uses.
+// These probes run only in the installed-app GUI acceptance check.
+int mw_window_probe(void *handle, const char *action) {
+    MWChrome *chrome = (__bridge MWChrome *)handle;
+    NSWindow *window = chrome.window;
+    if (!NSThread.isMainThread || !window) return 0;
+    NSString *key = MWText(action);
+    if ([key isEqual:@"minimise"]) {
+        [window performMiniaturize:nil];
+        return 1;
+    }
+    if ([key isEqual:@"reopen"]) {
+        NSAppleEventDescriptor *event = [NSAppleEventDescriptor appleEventWithEventClass:'aevt' eventID:'rapp'
+            targetDescriptor:[NSAppleEventDescriptor descriptorWithProcessIdentifier:NSProcessInfo.processInfo.processIdentifier]
+            returnID:-1 transactionID:0];
+        NSError *error = nil;
+        [event sendEventWithOptions:NSAppleEventSendNoReply timeout:5 error:&error];
+        return event != nil && !error;
+    }
+    if ([key isEqual:@"minimised"]) return window.miniaturized;
+    if ([key isEqual:@"visible"]) return window.visible && !window.miniaturized && !NSApp.hidden;
+    if ([key isEqual:@"windowNumber"]) return (int)window.windowNumber;
+    return 0;
+}
+

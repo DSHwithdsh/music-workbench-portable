@@ -76,6 +76,7 @@ class NativeLibrary:
 
     def set_cover(self, path, data):
         if self.handle:
+            self.browser.cover_cache.pop(path, None)
             self.lib.mw_library_image(self.handle, str(path).encode(), data, len(data))
 
     def receive(self, event):
