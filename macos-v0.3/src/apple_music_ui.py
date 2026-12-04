@@ -15,6 +15,7 @@ import app_updater
 import mac_glass
 import mac_theme
 from mac_page_symbols import SymbolButton
+from mac_artwork import RETINA_COVER_EDGE, fallback_preview
 from mac_task_tables import TaskTree
 from music_library_ui import LibraryBrowser
 from freac_engine import DspOptions, delete_custom_preset, parse_cue, profiles, save_custom_preset
@@ -1262,10 +1263,12 @@ class AppleMusicApp(MusicApp):
         self.reset_cover()
         self.art_image = None
         ffmpeg = self.settings.ffmpeg
+        fallback_edge = None if getattr(self.native_glass, "discover", None) else self.px(192)
         def worker():
             try:
-                data = artwork_png(item, ffmpeg, self.px(192))
-                self.catalog_events.put(("art", generation, data))
+                data = artwork_png(item, ffmpeg, max(RETINA_COVER_EDGE, fallback_edge or 0))
+                if data:
+                    self.catalog_events.put(("art", generation, (data, fallback_preview(data, fallback_edge, ffmpeg))))
             except Exception:
                 pass
         self.start_ui_worker(worker)
@@ -1508,9 +1511,10 @@ class AppleMusicApp(MusicApp):
                         self.links.delete("1.0", "end")
                         self.links.insert("1.0", url)
                 elif kind == "art" and generation == self.art_generation and value:
-                    self.native_cover = value
-                    self.art_image = tk.PhotoImage(master=self.root, data=value)
-                    self.cover.configure(image=self.art_image, text="")
+                    self.native_cover, fallback = value
+                    if fallback and not getattr(self.native_glass, "discover", None):
+                        self.art_image = tk.PhotoImage(master=self.root, data=fallback)
+                        self.cover.configure(image=self.art_image, text="")
         except queue.Empty:
             pass
         if self.native_glass:

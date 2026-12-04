@@ -274,7 +274,8 @@ const char *mw_discover_snapshot(void *handle) {
     NSDictionary *s=@{@"visible":@(!d.page.hidden),@"footer_visible":@(!d.footer.hidden),
         @"radios":radios,@"backing_scale":@(d.chrome.window.backingScaleFactor),
         @"table":[d.table isKindOfClass:NSTableView.class] ? @"NSTableView" : @"",
-        @"cover":NSStringFromClass(d.cover.class),@"title":d.title.stringValue,@"selected":[d selection],
+        @"cover":NSStringFromClass(d.cover.class), @"cover_pixels":MWArtworkPixels(d.cover.image),
+        @"title":d.title.stringValue,@"selected":[d selection],
         @"rows":@(d.table.numberOfRows),@"menu":d.table.menu.itemArray.count ? [d.table.menu.itemArray valueForKey:@"title"] : @[],
         @"album":MWControlInfo(d.album,d.album.title),@"open":MWControlInfo(d.open,d.open.title),
         @"duration":MWRect([d.table rectOfColumn:4]),@"visible_rect":MWRect(d.table.visibleRect)};

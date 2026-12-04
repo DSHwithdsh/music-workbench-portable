@@ -2,6 +2,7 @@
 import ctypes
 import json
 from pathlib import Path
+from mac_artwork import RETINA_COVER_EDGE
 
 
 class NativeLibrary:
@@ -86,7 +87,7 @@ class NativeLibrary:
         action, value = event["action"], event.get("value", "")
         if action == "cover":
             if value in self.by_cover:
-                b.request_cover(value, 256)
+                b.request_cover(value, RETINA_COVER_EDGE)
             return
         if action in ("query", "artist", "fmt"):
             variable = getattr(b, action)
@@ -178,7 +179,7 @@ def verify_native_library(app, report):
         with tempfile.TemporaryDirectory() as tmp, ExitStack() as fixtures:
             directory = Path(tmp)
             songs = (("潮声", "海边", "林", "#124488"), ("归途", "山间", "周", "#b27529"))
-            image = tk.PhotoImage(master=root, width=56, height=56)
+            image = tk.PhotoImage(master=root, width=640, height=640)
             for title, album, artist, color in songs:
                 folder = directory / album
                 folder.mkdir()
@@ -186,8 +187,8 @@ def verify_native_library(app, report):
                 with wave.open(str(song), "wb") as f:
                     f.setparams((1, 2, 8000, 0, "NONE", "not compressed"))
                     f.writeframes(bytes(1600))
-                image.put(color, to=(0, 0, 56, 56))
-                image.put("#eeeeee", to=(7, 20, 48, 36))
+                image.put(color, to=(0, 0, 640, 640))
+                image.put("#eeeeee", to=(80, 220, 560, 418))
                 png = directory / (album + ".png")
                 image.write(str(png), format="png")
                 audio = WAVE(song)
@@ -205,6 +206,7 @@ def verify_native_library(app, report):
             wait_for(root, lambda: set(native.snapshot()["albums"]) == {"海边", "山间"}, "Native album list did not scan both records")
             wait_for(root, lambda: len(native.snapshot()["covers"]) == 2, "Embedded album art did not reach reusable AppKit items")
             grid = native.snapshot()
+            assert all(min(pair) >= 272 for pair in grid["cover_pixels"]), grid["cover_pixels"]
             assert [grid[k] for k in ("gridClass", "tableClass", "searchClass")] == ["NSCollectionView", "NSTableView", "NSSearchField"]
             assert "在「标签与歌词」中批量编辑整专" in grid["menu"]
             capture("albums")
@@ -234,6 +236,7 @@ def verify_native_library(app, report):
             wait_for(root, lambda: set(native.snapshot()["tracks"]) == {"潮声", "归途"}, "All-track control did not restore both rows")
             return {"classes": [grid["gridClass"], grid["tableClass"], grid["searchClass"]],
                     "scanned_albums": len(grid["albums"]), "embedded_covers": len(grid["covers"]),
+                    "cover_pixels": grid["cover_pixels"], "cover_source_pixels": [640, 640],
                     "album_menu": grid["menu"], "track_menu": table["menu"], "screenshots": shots,
                     "verified": ["scan", "query", "artist", "format", "album", "back", "all_tracks", "preview", "tag_editor"]}
     finally:

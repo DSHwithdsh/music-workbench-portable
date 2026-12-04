@@ -943,6 +943,16 @@ int mw_window_probe(void *handle, const char *action) {
 }
 
 // Built in the same translation unit so the table shares the existing window and action bridge.
+static NSArray<NSNumber *> *MWArtworkPixels(NSImage *image) {
+    NSInteger width = 0, height = 0;
+    for (NSImageRep *rep in image.representations) {
+        if (rep.pixelsWide > width && rep.pixelsHigh > 0) {
+            width = rep.pixelsWide;
+            height = rep.pixelsHigh;
+        }
+    }
+    return @[@(width), @(height)];
+}
 #import "native_tables.m"
 #import "native_links.m"
 #import "native_discover.m"

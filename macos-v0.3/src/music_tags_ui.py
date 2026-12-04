@@ -7,6 +7,7 @@ import tkinter as tk
 from tkinter import filedialog, messagebox, scrolledtext, ttk
 
 from music_core import ROOT
+from mac_artwork import RETINA_COVER_EDGE, fallback_preview
 from music_app import bind_context_menu, focused_selection
 from music_catalog import artwork_png, fetch_artwork, lookup
 from music_matching import Matcher, MatchCancelled, lyric_text
@@ -702,15 +703,18 @@ class TagPanel(ttk.Frame):
             return
         self.cover_info.set(prefix + f"{track['cover_width']} × {track['cover_height']} px · "
                             f"{track['cover_mime']} · {track['cover_size_bytes'] / 1024:.1f} KiB")
-        ffmpeg, edge = self.app.read_settings().ffmpeg, self.app.px(144)
+        ffmpeg = self.app.read_settings().ffmpeg
+        fallback_edge = None if getattr(self, "native", None) else self.app.px(144)
         def thumbnail():
             data, _ = extract_cover_bytes(track["path"])
-            return resize_image(data, edge, ffmpeg, thumbnail=True)
-        def show(data):
+            png = resize_image(data, max(RETINA_COVER_EDGE, fallback_edge or 0), ffmpeg, thumbnail=True)
+            return png, fallback_preview(png, fallback_edge, ffmpeg)
+        def show(result):
             if self.editor_key == key:
-                self.native_cover_png = data
-                self.cover_image = tk.PhotoImage(master=self, data=data)
-                self.cover_view.configure(text="", image=self.cover_image)
+                self.native_cover_png, fallback = result
+                if fallback and not getattr(self, "native", None):
+                    self.cover_image = tk.PhotoImage(master=self, data=fallback)
+                    self.cover_view.configure(text="", image=self.cover_image)
         def failed(error):
             if self.editor_key == key:
                 self.cover_view.configure(text="预览不可用")

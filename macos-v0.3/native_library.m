@@ -314,14 +314,19 @@ const char *mw_library_snapshot(void *handle) {
     NSMutableArray *titles = [NSMutableArray array];
     for (NSDictionary *album in h.albums) [titles addObject:album[@"title"]];
     NSMutableArray *realCovers = [NSMutableArray array];
+    NSMutableArray *coverPixels = [NSMutableArray array];
     for (MWAlbumItem *item in h.grid.visibleItems) {
         NSString *key = item.representedObject[@"id"];
         NSImage *image = [h.covers objectForKey:key];
-        if (image && item.imageView.image == image) [realCovers addObject:key];
+        if (image && item.imageView.image == image) {
+            [realCovers addObject:key];
+            [coverPixels addObject:MWArtworkPixels(item.imageView.image)];
+        }
     }
     NSDictionary *state = @{@"visible":@(!h.pane.hidden),@"grid":@(h.gridMode),@"gridClass":NSStringFromClass([h.grid superclass]),
         @"tableClass":NSStringFromClass([h.table superclass]),@"searchClass":NSStringFromClass(h.query.class),
-        @"albums":titles,@"tracks":[h.tracks valueForKey:@"title"],@"covers":realCovers,@"query":h.query.stringValue,@"artist":h.artists.titleOfSelectedItem ?: @"",
+        @"albums":titles,@"tracks":[h.tracks valueForKey:@"title"],@"covers":realCovers,@"cover_pixels":coverPixels,
+        @"query":h.query.stringValue,@"artist":h.artists.titleOfSelectedItem ?: @"",
         @"fmt":h.formats.titleOfSelectedItem ?: @"",@"note":h.note.stringValue,@"menu":[[h menuForRow:0].itemArray valueForKey:@"title"]};
     h.snapshotData = MWLinksJSON(state); return h.snapshotData.bytes;
 }

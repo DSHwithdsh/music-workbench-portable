@@ -310,13 +310,15 @@ class NativeTags:
             data = fetch_artwork(item, 1200)
             if not data:
                 raise ValueError("该候选没有可用封面")
-            return data, resize_image(data, 200, ffmpeg, thumbnail=True)
+            # Decode-validate the source once without reducing it to the former
+            # 200 px preview. The sheet and its Apply command share the same art.
+            return resize_image(data, None, ffmpeg)
         def current():
             return self.sheet is session and session.get("index") == index and self.handle
-        def done(result):
+        def done(data):
             if current():
-                session["data"], preview = result
-                self.update_sheet(preview=_image(preview), note=f"{len(result[0])/1024:.1f} KiB",
+                session["data"] = data
+                self.update_sheet(preview=_image(data), note=f"{len(data)/1024:.1f} KiB",
                                   **{"enabled.accept": True})
         p.background(fetch, done, passive=True, on_error=lambda msg: self.update_sheet(note=msg) if current() else None)
 
@@ -425,11 +427,12 @@ def verify_native_tags(app, report):
                         "sine=frequency=330:sample_rate=44100:duration=0.30", str(file)], check=True)
         second.write_bytes(file.read_bytes())
         png = base / "art.png"
-        photo = tk.PhotoImage(master=r, width=8, height=8)
-        photo.put("#1676d2", to=(0, 0, 8, 8))
+        photo = tk.PhotoImage(master=r, width=640, height=640)
+        photo.put("#1676d2", to=(0, 0, 640, 640))
+        photo.put("#9fdafc", to=(72, 232, 568, 400))
         photo.write(str(png), format="png")
         art = Picture()
-        art.type, art.mime, art.width, art.height, art.depth = 3, "image/png", 8, 8, 24
+        art.type, art.mime, art.width, art.height, art.depth = 3, "image/png", 640, 640, 24
         art.data = png.read_bytes()
         original = FLAC(file)
         original["title"], original["artist"], original["lyrics"] = ["原生标签测试"], ["本地艺人"], ["[00:01.00] 编辑稿"]
@@ -471,7 +474,19 @@ def verify_native_tags(app, report):
                 press("tabs", "edit", 1)
                 wait(lambda: native.snapshot()["values"].get("art") is True, "native cover thumbnail")
                 cover = native.snapshot()
-                assert cover["shown"]["art"] and "8 × 8" in cover["values"]["coverInfo"]
+                assert cover["shown"]["art"] and "640 × 640" in cover["values"]["coverInfo"]
+                assert min(cover["image_pixels"]["art"]) >= 296 and p.cover_image is None, cover["image_pixels"]
+                exported = base / "原尺寸封面.png"
+                with patch("music_tags_ui.filedialog.asksaveasfilename", return_value=str(exported)):
+                    press("saveCover")
+                    wait(lambda: exported.is_file() and not p.busy, "cover export at original resolution")
+                assert exported.read_bytes() == art.data
+                with patch("mac_native_tags.fetch_artwork", return_value=art.data) as fetched:
+                    p.pick_online([{"collectionName":"高清封面","artistName":"本地艺人"}], p.editor_key, covers=True)
+                    wait(lambda: native.snapshot().get("sheet", {}).get("image_pixels", {}).get("preview") == [640, 640],
+                         "full-resolution online artwork in the native candidate sheet")
+                    assert native.sheet["data"] == art.data and fetched.call_args.args[1] == 1200
+                    press("close", sheet=True)
                 press("tabs", "edit", 2)
                 wait(lambda: "本地 LRC" in native.snapshot()["values"].get("sidecar", ""), "local sidecar text")
                 press("lyrics", "edit", "[00:01.00] 已编辑")
@@ -520,6 +535,8 @@ def verify_native_tags(app, report):
                     raise AssertionError("MusicTag page screenshot is blank")
                 return {"controls":before["classes"], "track_table":before["tables"]["tracks"],
                         "selected_field_saved":True, "lyrics_offset_and_save":True, "cover_thumbnail":True,
+                        "cover_pixels":cover["image_pixels"]["art"], "cover_source_pixels":[640, 640],
+                        "online_cover_pixels":[640, 640], "cover_export_matches_source":True,
                         "embedded_cover_sha256":cover_hashes,
                         "native_options_and_lyrics_candidate":True, "rename_preview":True, "context_copy":True,
                         "screenshot":shot.name, "capture_method":method,

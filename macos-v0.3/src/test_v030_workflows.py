@@ -119,18 +119,30 @@ class LocalWorkflowTests(unittest.TestCase):
             app.show_page("convert")
             custom = self.base / "转码 输出"
             custom.mkdir()
-            def click(label):
-                bar = next(w for w in app.pages["convert"].winfo_children()
+            def click(key, label, applied):
+                # Starting a conversion opens the task queue; return to the
+                # conversion page as a user must before touching its controls.
+                app.show_page("convert")
+                app.root.update()
+                forms = getattr(app.native_glass, "forms", None)
+                if forms:
+                    forms.sync()
+                    self.wait(app, lambda: forms.snapshot()["convert"]["visible"])
+                    self.assertTrue(forms.press("convert", key))
+                    self.wait(app, applied)
+                    return
+                bar = next(w for w in app.convert_fallback.winfo_children()
                            if any(b.winfo_class() == "TButton" and b["text"] == "选择目录…" for b in w.winfo_children()))
                 next(b for b in bar.winfo_children() if b.winfo_class() == "TButton" and b["text"] == label).invoke()
+                self.assertTrue(applied())
             self.assertIn("(默认)", app.transcode_path_text.get())
             with patch("apple_music_ui.filedialog.askdirectory", return_value=str(custom)):
-                click("选择目录…")
+                click("chooseOutput", "选择目录…", lambda: app.transcode_path_text.get() == str(custom))
             self.assertEqual(core.Settings.load().effective_transcode_output, custom)
             self.assertEqual(json.loads(core.CONFIG.read_text(encoding="utf-8"))["transcode_output"], custom.name)
             self.assertEqual(app.transcode_path_text.get(), str(custom))
             with patch.object(app, "open_folder") as opened:
-                click("打开目录")
+                click("openDest", "打开目录", lambda: opened.called)
                 opened.assert_called_once_with(custom)
             app.source_mode.set("files")
             app.file_selection = [self.src]
@@ -158,12 +170,12 @@ class LocalWorkflowTests(unittest.TestCase):
             target = Path(app.last_report["results"][0]["output"])
             self.assertTrue(target.is_relative_to(custom))
             self.assertEqual(target.parent.name, cue.stem)
-            click("恢复默认")
+            click("resetOutput", "恢复默认", lambda: not app.settings.transcode_output)
             restored = core.Settings.load()
             self.assertEqual(restored.transcode_output, "")
             self.assertEqual(restored.effective_transcode_output, Path(self.settings.output))
             with patch.object(app, "open_folder") as opened:
-                click("打开目录")
+                click("openDest", "打开目录", lambda: opened.called)
                 opened.assert_called_once_with(restored.effective_transcode_output)
             self.assertIn("(默认)", app.transcode_path_text.get())
             writer = music_tags.TagWriter(self.settings)
@@ -363,7 +375,10 @@ class LocalWorkflowTests(unittest.TestCase):
         app.root.update()
 
     def test_offline_context_menus_library_tags_convert_and_delete(self):
-        app = self.offline_app()
+        # This exercises Tk right-click bindings and their popup commands. The
+        # installed GUI tests drive the AppKit library and MusicTag menus.
+        with patch("apple_music_ui.mac_glass.install"):
+            app = self.offline_app()
         lib, tags = app.library, app.tag_panel
         root = Path(self.settings.output)
         root.mkdir()

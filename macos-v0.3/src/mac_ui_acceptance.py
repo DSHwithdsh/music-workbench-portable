@@ -10,6 +10,7 @@ import platform
 from statistics import median
 import subprocess
 import sys
+import tempfile
 import time
 import tkinter as tk
 from tkinter import ttk
@@ -759,10 +760,17 @@ def check_native(app, report):
               "artistName": "约翰·塞巴斯蒂安·巴赫", "collectionName": "键盘作品选",
               "trackTimeMillis": (146 + n * 23) * 1000, "primaryGenreName": "古典音乐"}
              for n, title in enumerate(titles)]
-    # Use the regular search action, event queue, selection and renderer. Only
-    # the remote catalogue response is substituted with deterministic sample data.
-    with patch("apple_music_ui.lookup", return_value={"mode": "search", "country": "gb",
-               "url": "", "items": songs}) as lookup:
+    art = tk.PhotoImage(master=root, width=640, height=640)
+    art.put("#374f72", to=(0, 0, 640, 640))
+    art.put("#aecde1", to=(80, 230, 560, 410))
+    with tempfile.TemporaryDirectory() as tmp:
+        fixture = Path(tmp) / "cover.png"
+        art.write(str(fixture), format="png")
+        cover_source = fixture.read_bytes()
+    # Substitute the catalogue and artwork download only; exercise real decoding and display.
+    with (patch("apple_music_ui.lookup", return_value={"mode": "search", "country": "gb",
+               "url": "", "items": songs}) as lookup,
+          patch("music_catalog.fetch_artwork", return_value=cover_source) as fetched_art):
         app.query.set(query)
         app.search_type.set("歌曲")
         app.catalog_country.set("gb")
@@ -778,6 +786,10 @@ def check_native(app, report):
         wait_for(root, lambda: app.current_page == "discover" and len(app.catalog_items) == len(songs),
                  "The native search action did not populate the catalogue")
         lookup.assert_called_once_with(query, "gb", "song")
+        wait_for(root, lambda: app.native_cover and min(bridge.discover.snapshot()["cover_pixels"]) >= 292,
+                 "Discovery did not display Retina artwork from the large catalogue image")
+        discovery_cover = bridge.discover.snapshot()["cover_pixels"]
+        assert fetched_art.call_args.args[1] >= 292 and app.art_image is None
     assert tuple(app.catalog_tree.item(row, "values")[1] for row in app.catalog_tree.get_children()) == titles
 
     images = {}
@@ -893,7 +905,8 @@ def check_native(app, report):
     from mac_stability import verify_native_stability
     native_pages = {"library": verify_native_library(app, report), "tags": verify_native_tags(app, report),
                     "forms": verify_native_forms(app, report), "discover": {"table": "NSTableView",
-                    "catalog_selection": True, "context_copy": True, "output_modes": 5, "radio_renders": radio_samples},
+                    "catalog_selection": True, "context_copy": True, "output_modes": 5, "radio_renders": radio_samples,
+                    "cover_pixels": discovery_cover, "cover_source_pixels": [640, 640]},
                     "window_restore": verify_native_stability(app, report)}
     button_audit = {"light": {}, "dark": {}}
     task_controls = check_queue_actions(app)

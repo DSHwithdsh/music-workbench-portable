@@ -366,13 +366,18 @@
         }
     }
     NSMutableDictionary *values = [self.values mutableCopy];
+    NSMutableDictionary *imagePixels = [NSMutableDictionary dictionary];
     for (NSString *key in self.controls) {
         NSView *v = self.controls[key];
         if ([v isKindOfClass:NSTextView.class]) values[key] = [(NSTextView *)v string];
         if ([v isKindOfClass:NSTextField.class]) values[key] = [(NSTextField *)v stringValue];
-        if ([v isKindOfClass:NSImageView.class]) values[key] = [(NSImageView *)v image] ? @YES : @NO;
+        if ([v isKindOfClass:NSImageView.class]) {
+            NSImage *art = [(NSImageView *)v image];
+            values[key] = art ? @YES : @NO;
+            imagePixels[key] = MWArtworkPixels(art);
+        }
     }
-    return @{@"classes":classes, @"shown":shown, @"tables":tables, @"values":values, @"tab":@(self.tab),
+    return @{@"classes":classes, @"shown":shown, @"tables":tables, @"values":values, @"image_pixels":imagePixels, @"tab":@(self.tab),
              @"visible":@(!self.outer.hidden && self.outer.window != nil), @"viewport":MWRect(self.outer.frame)};
 }
 - (BOOL)press:(NSDictionary *)event {
