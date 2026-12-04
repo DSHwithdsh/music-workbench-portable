@@ -9,6 +9,7 @@ on:
         type: choice
         options:
           - macos-26
+          - xcode-27
           - macos-15
       storage_probe:
         description: Run only the native filesystem diagnostic

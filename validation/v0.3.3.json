@@ -1,0 +1,91 @@
+{
+  "version": "0.3.3",
+  "upgrade_from": "0.3.2",
+  "previous_notice_and_settings_preserved": true,
+  "variants": {
+    "installer": {
+      "manifest_entries": 731,
+      "source_files": 30,
+      "gui_pages": [
+        "discover",
+        "library",
+        "tags",
+        "queue",
+        "convert",
+        "settings"
+      ],
+      "release_notes_text": "Music 工作台 v0.3.3\n通用\n\n- 首次启动的更新弹窗和「设置 → 本版更新日志」只显示当前版本的通用更新与本机系统的改动。离线时也可以查看。\n- 点「关闭」后，同一版本不会重复提醒。「以后更新时不再自动显示」的选择在升级后继续生效。\n- 下载后的「自动补全标签和封面」逐字段补空。已有标签和封面会保留，设置页也注明了这条规则。\n- 修复了多值标签第一项为空、有效封面排在空记录之后时的误判，同时识别 WAV 的 RIFF INFO 标题和艺人。预览后文件已被其他程序修改时，自动写入会停止。\n\nWindows 安装版和便携版\n\n- 安装版和便携版随程序携带当前 Windows 版本的日志。即使更换数据目录，弹窗也会读取与程序版本对应的说明。",
+      "normal_launch": {
+        "previous_seen_retained": true,
+        "first_launch_visible": true,
+        "close_button_or_window": "WM_CLOSE",
+        "second_launch_suppressed": true,
+        "version": "0.3.3"
+      },
+      "self_tests": 95,
+      "FLAC_AAC": "passed",
+      "packaged_tests_confirmed": [
+        "test_automatic_completion_preserves_raw_tags_and_all_covers",
+        "test_automatic_completion_respects_wav_info_with_no_id3",
+        "test_edit_during_tag_read_is_preserved",
+        "test_only_matching_sections_and_version_are_shown",
+        "test_close_mute_and_reenable_across_versions"
+      ],
+      "skipped": [
+        "test_wsl_exec_argument_and_session_fidelity"
+      ]
+    },
+    "portable": {
+      "manifest_entries": 730,
+      "source_files": 30,
+      "gui_pages": [
+        "discover",
+        "library",
+        "tags",
+        "queue",
+        "convert",
+        "settings"
+      ],
+      "release_notes_text": "Music 工作台 v0.3.3\n通用\n\n- 首次启动的更新弹窗和「设置 → 本版更新日志」只显示当前版本的通用更新与本机系统的改动。离线时也可以查看。\n- 点「关闭」后，同一版本不会重复提醒。「以后更新时不再自动显示」的选择在升级后继续生效。\n- 下载后的「自动补全标签和封面」逐字段补空。已有标签和封面会保留，设置页也注明了这条规则。\n- 修复了多值标签第一项为空、有效封面排在空记录之后时的误判，同时识别 WAV 的 RIFF INFO 标题和艺人。预览后文件已被其他程序修改时，自动写入会停止。\n\nWindows 安装版和便携版\n\n- 安装版和便携版随程序携带当前 Windows 版本的日志。即使更换数据目录，弹窗也会读取与程序版本对应的说明。",
+      "normal_launch": {
+        "previous_seen_retained": true,
+        "first_launch_visible": true,
+        "close_button_or_window": "WM_CLOSE",
+        "second_launch_suppressed": true,
+        "version": "0.3.3"
+      },
+      "self_tests": 95,
+      "FLAC_AAC": "passed",
+      "packaged_tests_confirmed": [
+        "test_automatic_completion_preserves_raw_tags_and_all_covers",
+        "test_automatic_completion_respects_wav_info_with_no_id3",
+        "test_edit_during_tag_read_is_preserved",
+        "test_only_matching_sections_and_version_are_shown",
+        "test_close_mute_and_reenable_across_versions"
+      ],
+      "skipped": [
+        "test_wsl_exec_argument_and_session_fidelity"
+      ]
+    }
+  },
+  "archives": {
+    "MusicWorkbench-0.3.3-Setup-x64.exe": {
+      "bytes": 207904506,
+      "sha256": "685373800aaf2b857b08601f90b2e5b0cd2974d9aebe54bea2e62d295f30039a"
+    },
+    "MusicWorkbench-0.3.3-Portable-Windows-x64.zip": {
+      "bytes": 248150666,
+      "sha256": "5be7fc78b91543d44fff1a2b5f7045aca56476308547bd345dba5fe5ad71eab9"
+    }
+  },
+  "source_files": 30,
+  "source_manifest_sha256": "415868569fdcd643a2cf56fa1a617cd2d996a4768c3fc73af1aa6133a0bcffa8",
+  "source_tests": {
+    "run": 163,
+    "passed": 162,
+    "skipped": [
+      "test_wsl_exec_argument_and_session_fidelity"
+    ]
+  },
+  "release_notes_sha256": "7f1b09adfdd2355ac14e87dc92feaebd542ffbd60efb9c0f023aee9665e1ec27"
+}

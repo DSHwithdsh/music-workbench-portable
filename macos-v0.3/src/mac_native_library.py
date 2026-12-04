@@ -144,6 +144,7 @@ def verify_native_library(app, report):
     from contextlib import ExitStack
     import hashlib
     import shutil
+    import subprocess
     import sys
     import tempfile
     import tkinter as tk
@@ -161,10 +162,18 @@ def verify_native_library(app, report):
     def capture(key):
         path = Path(report).with_name(f"{Path(report).stem}-library-native-{key}.png")
         root.update_idletasks()
-        assert app.native_glass.capture_png(path)
+        # The compositor includes the sidebar's glass material and the title bar in the picture.
+        method = "windowserver"
+        try:
+            subprocess.run(["/usr/sbin/screencapture", "-x", "-o", "-t", "png", "-l",
+                            str(app.native_glass.snapshot()["window_number"]), str(path)],
+                           check=True, capture_output=True, timeout=10)
+        except (OSError, subprocess.SubprocessError):
+            method = "appkit"
+            assert app.native_glass.capture_png(path)
         pic = tk.PhotoImage(master=root, file=str(path))
         assert pic.width() >= 400 and pic.height() >= 300
-        shots[key] = {"file": path.name, "sha256": hashlib.sha256(path.read_bytes()).hexdigest()}
+        shots[key] = {"file": path.name, "sha256": hashlib.sha256(path.read_bytes()).hexdigest(), "method": method}
     try:
         with tempfile.TemporaryDirectory() as tmp, ExitStack() as fixtures:
             directory = Path(tmp)
