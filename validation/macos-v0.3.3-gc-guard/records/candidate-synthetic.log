@@ -1,0 +1,19 @@
+[2026-12-05T03:44:02Z] A/B harness app=/Volumes/MusicWorkbench v0.3.3 candidate/MusicWorkbench.app label=candidate-synthetic rounds=3 idle=60s mode=synthetic synth_delay=20s
+[2026-12-05T03:44:02Z] baseline crash reports: /Users/seiya/Library/Logs/DiagnosticReports/MusicWorkbench-2026-12-05-034341.ips /Users/seiya/Library/Logs/DiagnosticReports/MusicWorkbench-2026-12-05-034304.ips /Users/seiya/Library/Logs/DiagnosticReports/MusicWorkbench-2026-12-05-034227.ips 
+[2026-12-05T03:44:02Z] stream --style compact --info --debug --predicate process == "MusicWorkbench" AND (subsystem == "com.apple.gamecontroller" OR eventMessage CONTAINS "[synth]")
+[2026-12-05T03:44:02Z] === round 1 (cold-launch) launch at 2026-12-05T03:44:02Z
+[2026-12-05T03:44:10Z] round 1: pid=66263 inner_runtime_app=2 frontmost=unknown
+[2026-12-05T03:44:19Z] round 1: GameControllerUI present at t=12s
+[2026-12-05T03:45:19Z] round 1: survived 60s, closed (method=appleevent)
+[2026-12-05T03:45:31Z] === round 2 (reopen) launch at 2026-12-05T03:45:31Z
+[2026-12-05T03:45:38Z] round 2: pid=67149 inner_runtime_app=2 frontmost=unknown
+[2026-12-05T03:45:47Z] round 2: GameControllerUI present at t=11s
+[2026-12-05T03:46:55Z] round 2: survived 66s, closed (method=appleevent)
+[2026-12-05T03:47:07Z] === round 3 (reopen) launch at 2026-12-05T03:47:07Z
+[2026-12-05T03:47:12Z] round 3: pid=68068 inner_runtime_app=1 frontmost=unknown
+[2026-12-05T03:47:46Z] round 3: GameControllerUI present at t=34s
+[2026-12-05T03:48:28Z] round 3: survived 63s, closed (method=appleevent)
+[2026-12-05T03:48:40Z] harness done
+{"round":1,"kind":"cold-launch","mode":"synthetic","result":"survived","launch":"2026-12-05T03:44:02Z","end":"2026-12-05T03:45:02Z","elapsed":60,"pid":"66263","inner_runtime_app":2,"gcui_loaded":1,"focus_changes":0,"gc_session_events":0,"gc_controller_events":0,"induced":0,"crash":null}
+{"round":2,"kind":"reopen","mode":"synthetic","result":"survived","launch":"2026-12-05T03:45:31Z","end":"2026-12-05T03:46:37Z","elapsed":66,"pid":"67149","inner_runtime_app":2,"gcui_loaded":1,"focus_changes":0,"gc_session_events":0,"gc_controller_events":0,"induced":0,"crash":null}
+{"round":3,"kind":"reopen","mode":"synthetic","result":"survived","launch":"2026-12-05T03:47:07Z","end":"2026-12-05T03:48:10Z","elapsed":63,"pid":"68068","inner_runtime_app":1,"gcui_loaded":1,"focus_changes":0,"gc_session_events":0,"gc_controller_events":0,"induced":0,"crash":null}

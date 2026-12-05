@@ -36,7 +36,7 @@ def build_glass_bridge():
     binary.parent.mkdir(parents=True, exist_ok=True)
     run(["xcrun", "--sdk", "macosx", "clang", "-dynamiclib", "-arch", "arm64", "-mmacosx-version-min=13.0",
          "-fobjc-arc", "-O2", "-install_name", "@rpath/libWorkbenchGlass.dylib", BASE / "native_glass.m",
-         BASE / "native_symbols.m", "-framework", "Cocoa", "-framework", "QuartzCore", "-framework", "CoreGraphics", "-o", binary])
+         BASE / "native_symbols.m", BASE / "native_gc_guard.m", "-framework", "Cocoa", "-framework", "QuartzCore", "-framework", "CoreGraphics", "-o", binary])
     run(["lipo", binary, "-verify_arch", "arm64"])
     run(["codesign", "--force", "--sign", "-", "--timestamp=none", binary])
     return binary

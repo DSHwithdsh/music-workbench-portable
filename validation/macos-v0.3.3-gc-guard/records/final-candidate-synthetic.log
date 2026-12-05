@@ -1,0 +1,14 @@
+[2026-12-05T13:48:12Z] A/B harness app=/Volumes/MusicWorkbench v0.3.3 candidate/MusicWorkbench.app label=final-candidate-synthetic rounds=2 idle=60s mode=synthetic synth_delay=20s
+[2026-12-05T13:48:12Z] baseline crash reports: /Users/seiya/Library/Logs/DiagnosticReports/MusicWorkbench-2026-12-05-034341.ips /Users/seiya/Library/Logs/DiagnosticReports/MusicWorkbench-2026-12-05-034304.ips /Users/seiya/Library/Logs/DiagnosticReports/MusicWorkbench-2026-12-05-034227.ips 
+[2026-12-05T13:48:12Z] stream --style compact --info --debug --predicate process == "MusicWorkbench" AND (subsystem == "com.apple.gamecontroller" OR eventMessage CONTAINS "[synth]")
+[2026-12-05T13:48:12Z] === round 1 (cold-launch) launch at 2026-12-05T13:48:12Z
+[2026-12-05T13:48:16Z] round 1: pid=64091 inner_runtime_app=2 frontmost=MusicWorkbench
+[2026-12-05T13:48:19Z] round 1: GameControllerUI present at t=4s
+[2026-12-05T13:49:18Z] round 1: survived 64s, closed (method=close-button)
+[2026-12-05T13:49:30Z] === round 2 (reopen) launch at 2026-12-05T13:49:30Z
+[2026-12-05T13:49:33Z] round 2: pid=64856 inner_runtime_app=2 frontmost=MusicWorkbench
+[2026-12-05T13:49:35Z] round 2: GameControllerUI present at t=4s
+[2026-12-05T13:50:34Z] round 2: survived 62s, closed (method=close-button)
+[2026-12-05T13:50:46Z] harness done
+{"round":1,"kind":"cold-launch","mode":"synthetic","result":"survived","launch":"2026-12-05T13:48:12Z","end":"2026-12-05T13:49:16Z","elapsed":64,"pid":"64091","inner_runtime_app":2,"gcui_loaded":1,"focus_changes":0,"gc_session_events":0,"gc_controller_events":0,"induced":0,"crash":null}
+{"round":2,"kind":"reopen","mode":"synthetic","result":"survived","launch":"2026-12-05T13:49:30Z","end":"2026-12-05T13:50:32Z","elapsed":62,"pid":"64856","inner_runtime_app":2,"gcui_loaded":1,"focus_changes":0,"gc_session_events":0,"gc_controller_events":0,"induced":0,"crash":null}

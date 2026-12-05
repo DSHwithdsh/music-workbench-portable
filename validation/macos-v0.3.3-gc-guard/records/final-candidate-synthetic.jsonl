@@ -1,0 +1,2 @@
+{"round":1,"kind":"cold-launch","mode":"synthetic","result":"survived","launch":"2026-12-05T13:48:12Z","end":"2026-12-05T13:49:16Z","elapsed":64,"pid":"64091","inner_runtime_app":2,"gcui_loaded":1,"focus_changes":0,"gc_session_events":0,"gc_controller_events":0,"induced":0,"crash":null}
+{"round":2,"kind":"reopen","mode":"synthetic","result":"survived","launch":"2026-12-05T13:49:30Z","end":"2026-12-05T13:50:32Z","elapsed":62,"pid":"64856","inner_runtime_app":2,"gcui_loaded":1,"focus_changes":0,"gc_session_events":0,"gc_controller_events":0,"induced":0,"crash":null}
