@@ -1,0 +1,16 @@
+[2026-12-05T13:44:55Z] A/B harness app=/Volumes/MusicWorkbench v0.3.3 candidate/MusicWorkbench.app label=final-candidate-idle rounds=1 idle=180s mode=idle synth_delay=20s
+[2026-12-05T13:44:55Z] baseline crash reports: /Users/seiya/Library/Logs/DiagnosticReports/MusicWorkbench-2026-12-05-034341.ips /Users/seiya/Library/Logs/DiagnosticReports/MusicWorkbench-2026-12-05-034304.ips /Users/seiya/Library/Logs/DiagnosticReports/MusicWorkbench-2026-12-05-034227.ips 
+[2026-12-05T13:44:55Z] stream --style compact --info --debug --predicate process == "MusicWorkbench" AND (subsystem == "com.apple.gamecontroller" OR eventMessage CONTAINS "[synth]")
+[2026-12-05T13:44:55Z] === round 1 (cold-launch) launch at 2026-12-05T13:44:55Z
+[2026-12-05T13:44:57Z] round 1: pid=62324 inner_runtime_app=2 frontmost=Google Chrome
+[2026-12-05T13:45:06Z] round 1: frontmost MusicWorkbench -> Google Chrome at t=11s
+[2026-12-05T13:45:07Z] round 1: GameControllerUI present at t=11s
+[2026-12-05T13:45:24Z] round 1: frontmost Google Chrome -> MusicWorkbench at t=29s
+[2026-12-05T13:45:29Z] round 1: frontmost MusicWorkbench -> QQ at t=34s
+[2026-12-05T13:46:23Z] round 1: frontmost QQ -> Antigravity at t=87s
+[2026-12-05T13:47:21Z] round 1: frontmost Antigravity -> DeepSeek Harness at t=146s
+[2026-12-05T13:47:39Z] round 1: frontmost DeepSeek Harness -> MoonlightEnhanced at t=163s
+[2026-12-05T13:47:45Z] round 1: frontmost MoonlightEnhanced -> ChatGPT at t=170s
+[2026-12-05T13:48:00Z] round 1: survived 182s, closed (method=close-button)
+[2026-12-05T13:48:12Z] harness done
+{"round":1,"kind":"cold-launch","mode":"idle","result":"survived","launch":"2026-12-05T13:44:55Z","end":"2026-12-05T13:47:57Z","elapsed":182,"pid":"62324","inner_runtime_app":2,"gcui_loaded":1,"focus_changes":7,"gc_session_events":0,"gc_controller_events":0,"induced":0,"crash":null}

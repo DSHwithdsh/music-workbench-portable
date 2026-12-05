@@ -21,6 +21,7 @@ git switch -c feature/your-change
 | 本地音乐库 | [music_library.py](src/music_library.py)、[music_library_ui.py](src/music_library_ui.py)；Mac 网格与表格见 [native_library.m](macos-v0.3/native_library.m) | [音乐库测试](src/test_music_library.py)、[Mac 界面验收](macos-v0.3/src/mac_ui_acceptance.py) |
 | 下载服务与登录 | Windows 用 [service_manager.py](src/service_manager.py)、[credentials_store.py](src/credentials_store.py)；Mac 用 [mac_service.py](macos-v0.3/src/mac_service.py)、[mac_docker_setup.py](macos-v0.3/src/mac_docker_setup.py) | [Windows 冻结版登录测试](validation/windows_login/README.md) 使用合成输入；Mac 有 [ARM 离线服务验收](macos-v0.3/verify_service_arm64.py) |
 | Mac 安装、窗口和退出 | [launcher.m](macos-v0.3/launcher.m) 挂载随包运行环境及转发复开；[mac_stability.py](macos-v0.3/src/mac_stability.py) 恢复窗口 | [真实安装与退出测试](macos-v0.3/verify_mac_storage.py) 验证恢复同一窗口、独立诊断及运行映像卸载 |
+| Mac 闪退（[Issue #2](https://github.com/DSHwithdsh/music-workbench-portable/issues/2)） | [native_gc_guard.m](macos-v0.3/native_gc_guard.m) 在 GameControllerUI 载入时让 `AlertPresentationAssertion` 不再析构；触发条件是手柄接入后应用失去前台 | [复现、最小复现与原版/候选对照](validation/macos-v0.3.3-gc-guard/README.md)；手柄真实接入与搜索框 SIGABRT 仍待真机复核 |
 | 更新及版本日志 | 两平台均有 `app_updater.py`、`release_notice.py`。Mac 更新检查从 Release 选择 ARM DMG | [当前更新日志](CHANGELOG-v0.3.3.md)、[更新提示测试](src/test_release_notice.py)、[Mac 更新测试](macos-v0.3/src/test_app_updater.py) |
 
 ## 构建、证据与外部输入
@@ -35,5 +36,7 @@ git switch -c feature/your-change
 1. Windows 服务登录的项目回归覆盖模拟 WSL 协议。首装启用 WSL1、重启和真实账号登录下载需要有权限的 Windows 用户另行实测。关联反馈见 [GitHub Issue #1](https://github.com/DSHwithdsh/music-workbench-portable/issues/1)，v0.3.2 的修复记录见 [变更日志](CHANGELOG-v0.3.2.md)。
 2. Mac v0.3.3 的完整安装验收在 macOS 27.0.1 arm64 进行，四种 APFS/exFAT 组合各通过 188 项。外置文件系统由挂载的 exFAT 测试卷提供。1× 和 2× 原生控件及封面已检查，实体双屏之间拖动窗口仍待复核。Mac 验收机成功安装 Docker，但引擎未就绪。离线服务启动通过独立 Linux ARM 回归，Mac 上用真实账号完成下载仍需真机复核。[Docker 安装报告](validation/macos-v0.3.3/reports/docker-install.json) · [ARM 离线回归](validation/macos-v0.3.3/reports/service-startup.json)
 3. 已验证最小化后恢复原窗口。旧版另有一次偶发异常退出，没有对应的系统崩溃报告。若复现，记录版本、最后操作、异常类型和崩溃线程，分享前去掉用户名与本机路径。
+
+4. Mac v0.3.3 的 GameControllerUI 主线程 SIGTRAP（[Issue #2](https://github.com/DSHwithdsh/music-workbench-portable/issues/2)）已定位：手柄接入后应用失去前台，`GCUINavigationSession` 发出的 `AlertPresentationAssertion` token 未 `-invalidate` 即被 Tk 的自动释放池析构，deinit 触发 `brk #1`。候选修复与原版/候选对照见 [GameControllerUI 断言守卫验收](validation/macos-v0.3.3-gc-guard/README.md)。仍待真机复核：手柄真实接入 + 失去前台的多轮结果、v0.3.2 搜索框 SIGABRT（`PyEval_RestoreThread` NULL tstate）、守卫泄漏 token 的长期影响。
 
 协作入口为 [AGENTS.md](AGENTS.md)。提交新任务时，把与其相关的模块、测试和报告链接放进问题或 PR，其他 AI 即可按同一基线接续。
