@@ -38,6 +38,14 @@ jobs:
         run: |
           curl.exe --retry 3 -fsSL https://github.com/DSHwithdsh/music-workbench-portable/releases/download/v0.3.3/MusicWorkbench-0.3.3-Setup-x64.exe -o previous.exe
           python validation/windows/verify_release.py --previous-setup previous.exe --previous-version 0.3.3 --previous-sha256 685373800aaf2b857b08601f90b2e5b0cd2974d9aebe54bea2e62d295f30039a --zip build/portable/MusicWorkbench-0.3.4-Portable-Windows-x64.zip --setup build/installer/release/MusicWorkbench-0.3.4-Setup-x64.exe --output build/check
+      - name: Collect source failures independently of frozen checks
+        if: failure()
+        run: |
+          if (!(Test-Path build/portable/MusicWorkbench) -or (Test-Path build/check/source-tests.log)) { exit 0 }
+          $env:MUSIC_WORKBENCH_ROOT = (Resolve-Path build/portable/MusicWorkbench).Path
+          $env:MUSIC_WORKBENCH_CRED_DIR = "$env:RUNNER_TEMP\profile"
+          New-Item -Force -ItemType Directory build/check | Out-Null
+          python -m unittest discover -s src -v *> build/check/source-tests.log
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -48,6 +56,8 @@ jobs:
             build/check/*/reports/*.json
             build/check/*/reports/*.log
             build/check/upgrade.log
+            build/check/**/diagnostics/startup-error.log
+            build/check/**/logs/*.json
       - uses: actions/upload-artifact@v4
         with:
           name: MusicWorkbench-0.3.4-Windows-x64
