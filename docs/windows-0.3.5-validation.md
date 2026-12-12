@@ -31,4 +31,10 @@
 
 1. 合入主线获准后，Mac 端从同一提交同步适用的回归用例，重点检查清空单个语言标签、孤立校验记录、写入时发生冲突及失败后的状态。保留平台各自的文件提交、进程、服务和窗口处理。共享目录提案待确认。
 2. 建议分别采用 `v0.3.5+windows` 和 `v0.3.5+macos`。Windows 更新器要求同一发布页有本仓库对应版本的 x64 EXE 和 ZIP。Mac 端需按标签和 DMG 独立筛选。旧版依赖全局 Latest，首次迁移应提供各自的直达链接。在[发布核验](releasing.md)适配及两端实测前，避免将单个平台设为全局 Latest。
-3. 本次未改动 Mac 源码，未创建标签或发布附件。原始日志、配置、会话、音频均留在仓库外。
+3. 候选验收阶段未改动 Mac 源码，未创建标签或发布附件。原始日志、配置、会话、音频均留在仓库外。
+
+## 正式发布复核（2026-12-12）
+
+获准后将上述本地验收包发布至 [v0.3.5+windows](https://github.com/DSHwithdsh/music-workbench-portable/releases/tag/v0.3.5%2Bwindows)，标签指向含验收记录的 `4861272`，发布编号为 479656779。已匿名下载全部四个文件并核对字节数和 SHA-256，结果与[公开附件清单](../validation/releases/v0.3.5%2Bwindows.json)一致。可运行 `python tools/verify_release.py validation/releases/v0.3.5+windows.json --download` 复核。
+
+通过公开 API 运行更新检测，Windows 0.3.5 正确识别本平台标签。用该检测逻辑传入 0.3.4 时提示升级，传入 0.3.5 时无更新。实际旧版 Windows 和 Mac 0.3.4 的检测逻辑仍指向统一版 0.3.4，已复核其全局 Latest 状态及原清单。Windows 0.3.4 用户首次跨版本升级需手动访问上述发布页。
