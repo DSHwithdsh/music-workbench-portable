@@ -119,6 +119,27 @@ class ServiceTests(unittest.TestCase):
             self.call.side_effect = responses
             self.assertEqual(sm.inspect_environment()["status"], status)
 
+    def test_wsl_denial_never_offers_feature_installation(self):
+        for responses in (
+            [result(4294967295, stdout="拒绝访问。\r\n错误代码： Wsl/E_ACCESSDENIED", encoding="utf-16-le")],
+            [result(1), result(1, stderr="Wsl/Service/STATUS_ACCESS_DENIED")],
+            [result(1, stderr="0x80070005")],
+        ):
+            with self.subTest(responses=responses), patch.object(sm, "request_feature_setup") as enable:
+                self.call.side_effect = responses
+                info = sm.inspect_environment()
+                self.assertEqual(info["status"], "state_error")
+                self.assertIn("拒绝", info["detail"])
+                self.call.side_effect = responses
+                with self.assertRaises(PermissionError):
+                    sm.setup()
+                enable.assert_not_called()
+                self.assertIsNone(sm.read_state())
+
+    def test_unexpected_probe_failure_is_not_a_missing_component(self):
+        self.call.side_effect = [result(1, stderr="unknown"), result(1)]
+        self.assertEqual(sm.inspect_environment()["status"], "state_error")
+
     def test_registered_state_and_foreign_distributions(self):
         sm.write_state(self.state)
         names = self.state["name"].upper() + "\r\nUbuntu\r\n"
@@ -212,7 +233,8 @@ class ServiceTests(unittest.TestCase):
         for build, responses, command, expected in (
             (19045, [result(3010)], dism, 3010),
             (22631, [result(stdout="old help"), result()], dism, 0),
-            (22631, [flags, result(1), result(1), result(stdout="System is rebooted")], modern, 3010),
+            (22631, [flags, result(1), result(1, stderr="WSL_E_WSL_OPTIONAL_COMPONENT_REQUIRED"),
+                     result(stdout="System is rebooted")], modern, 3010),
             (22631, [flags, result(), result()], dism, 0),
         ):
             with patch.object(sys, "getwindowsversion", create=True, return_value=SimpleNamespace(build=build)):
