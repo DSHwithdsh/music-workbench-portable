@@ -46,4 +46,8 @@ e5ffc21fee5e692f346dbfdb06c4587cb4c072ee0bb9d957de73ebd87f39129e  MusicWorkbench
 
 [完整工作流](https://github.com/DSHwithdsh/music-workbench-portable/actions/runs/49018457886)六个常规作业通过，两项可选调试作业未启用。macOS 27.0.1 的 APFS 和 exFAT 应用与两种音乐库交叉组合均为 299/299，无跳过。两份应用正常退出后运行镜像均已卸载。托管 Mac 的 Docker 引擎在等待期内未就绪，未在该 Mac 实装下载服务。独立 ARM64 服务作业通过。
 
-本次仅交付开发分支及候选包，未合并主线或发布正式版。
+## 正式发布
+
+[Mac 0.3.6 正式发行页](https://github.com/DSHwithdsh/music-workbench-portable/releases/tag/v0.3.6%2Bmacos) · [公开附件清单](../validation/releases/v0.3.6+macos.json)
+
+标签指向已验收的 2566a02。发布前核对草稿的两个附件，发布后重新下载并比对公开 DMG 和校验文件，摘要与上述候选包一致。用实际发行列表回放 0.3.5 的 Mac 更新检查，选中 v0.3.6+macos。0.3.5 用户仍需手动安装这次更新。未合并主线，未修改 Windows 发布及全局 Latest。
