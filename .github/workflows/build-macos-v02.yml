@@ -324,6 +324,7 @@ jobs:
         working-directory: macos-v0.3
         run: bash evidence/ci_install.sh ${{ matrix.scenario }}
       - name: Check system playback with synthetic WAV and Opus
+        if: ${{ !cancelled() && env.PKG_VERIFIED == 'yes' }}
         working-directory: macos-v0.3
         run: |
           python -m pip install mutagen==1.48.1

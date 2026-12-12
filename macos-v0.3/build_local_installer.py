@@ -57,7 +57,7 @@ def verify_payload(package, expanded, name, version, source):
     if {x.name for x in payload.iterdir()} != {name} or inventory(payload / name) != source:
         raise ValueError('Payload differs from the input application')
     run('/usr/bin/codesign', '--verify', '--deep', '--strict', payload / name)
-    run('/usr/bin/lipo', '-verify_arch', 'arm64', payload / name / 'Contents/MacOS/MusicWorkbench')
+    run('/usr/bin/lipo', payload / name / 'Contents/MacOS/MusicWorkbench', '-verify_arch', 'arm64')
 
 
 def build(archive, digest, output):

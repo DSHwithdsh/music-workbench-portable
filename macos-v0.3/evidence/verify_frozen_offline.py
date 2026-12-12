@@ -19,7 +19,7 @@ def verify(archive, expected):
         app = dest / 'MusicWorkbench.app'
         exe = app / 'Contents/MacOS/MusicWorkbench'
         subprocess.run(['/usr/bin/codesign', '--verify', '--deep', '--strict', app], check=True, timeout=60)
-        subprocess.run(['/usr/bin/lipo', '-verify_arch', 'arm64', exe], check=True, timeout=30)
+        subprocess.run(['/usr/bin/lipo', exe, '-verify_arch', 'arm64'], check=True, timeout=30)
         return dict(run_offline(exe, root, state, report), zip_sha256=digest)
 
 

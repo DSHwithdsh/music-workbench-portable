@@ -34,7 +34,7 @@ def compare_bundle(reference, installed):
             info.get('CFBundleIdentifier') != 'io.github.dshwithdsh.musicworkbench'):
         raise ValueError('Unexpected application identity')
     run('/usr/bin/codesign', '--verify', '--deep', '--strict', installed)
-    run('/usr/bin/lipo', '-verify_arch', 'arm64', installed / 'Contents/MacOS/MusicWorkbench')
+    run('/usr/bin/lipo', installed / 'Contents/MacOS/MusicWorkbench', '-verify_arch', 'arm64')
     return len(actual)
 
 

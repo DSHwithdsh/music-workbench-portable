@@ -49,6 +49,7 @@ if [[ $1 == coexist ]]; then
   check_old > "$out/after.txt"
   diff "$out/before.txt" "$out/after.txt"
 fi
+echo "PKG_VERIFIED=yes" >> "$GITHUB_ENV"
 export MUSIC_WORKBENCH_ROOT="$work/gui-state"
 status=0
 "$app/Contents/MacOS/MusicWorkbench" --gui-smoke "$out/gui-smoke.json" || status=$?

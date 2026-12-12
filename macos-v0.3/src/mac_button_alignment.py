@@ -53,6 +53,20 @@ def glyph_alignment(picture, rect_px, *, scale, label, symbol, primary=False, bu
                 break
             ink.extend(rows[y])
             y += direction
+    # Older SDKs draw the native bezel inside the NSButton frame. Its
+    # contrasting exterior can occupy both edges across the entire body.
+    # Remove only contiguous edge runs on those rows, never isolated glyphs.
+    if button_class == "NSButton":
+        points = set(ink)
+        edges = (xs.start, xs.stop - 1)
+        paired = [y for y in rows if all((x, y) in points for x in edges)]
+        if len(paired) >= height / 2:
+            for y in paired:
+                for x, step in zip(edges, (1, -1)):
+                    while (x, y) in points:
+                        points.remove((x, y))
+                        x += step
+            ink = sorted(points)
     assert ink, (label, symbol, "no visible symbol/title ink", rect_px)
     counts = Counter(x for x, _ in ink)
     columns = sorted(x for x, count in counts.items() if count >= max(1, round(scale * .65)))

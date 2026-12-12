@@ -33,7 +33,7 @@ def mounted(image, point):
 
 def check(app):
     run('codesign', '--verify', '--deep', '--strict', app)
-    run('lipo', '-verify_arch', 'arm64', app / 'Contents/MacOS/MusicWorkbench')
+    run('lipo', app / 'Contents/MacOS/MusicWorkbench', '-verify_arch', 'arm64')
     info = plistlib.loads((app / 'Contents/Info.plist').read_bytes())
     if info['CFBundleShortVersionString'] != build.VERSION:
         raise ValueError('Unexpected app version')

@@ -21,7 +21,7 @@ set -eu
 app='/Applications/MusicWorkbench 0.3.4 Candidate.app'
 test -d "$app"
 /usr/bin/codesign --verify --deep --strict "$app"
-/usr/bin/lipo -verify_arch arm64 "$app/Contents/MacOS/MusicWorkbench"
+/usr/bin/lipo "$app/Contents/MacOS/MusicWorkbench" -verify_arch arm64
 /usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app/Contents/Info.plist"
 /usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Contents/Info.plist"
 /usr/sbin/pkgutil --pkg-info local.musicworkbench.candidate
