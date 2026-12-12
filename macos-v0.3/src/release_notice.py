@@ -5,7 +5,64 @@ from pathlib import Path
 import tkinter as tk
 from tkinter import messagebox, scrolledtext, ttk
 
-from app_updater import APP_VERSION
+import webbrowser
+
+from app_updater import APP_VERSION, release_page
+
+
+UPDATE_ACTIONS = {"updateChanges": "查看更新内容", "updatePage": "打开下载页", "updateDetails": "查看详情"}
+
+
+def enabled_update_actions(result):
+    if result.get("status") == "error":
+        return ("updateDetails",)
+    if result.get("status") == "update_available":
+        try:
+            release_page(result.get("latest"))
+        except (TypeError, ValueError):
+            return ()
+        return ("updateChanges", "updatePage")
+    return ()
+
+
+def perform_update_action(app, key):
+    result = getattr(app, "update_result", {})
+    if key not in enabled_update_actions(result):
+        return
+    if key == "updateDetails":
+        messagebox.showinfo("检查更新", result.get("message", "检查更新失败"),
+                            detail=result.get("detail", ""), parent=app.root)
+    elif key == "updateChanges" and result.get("notes"):
+        dialog = tk.Toplevel(app.root)
+        dialog.transient(app.root)
+        dialog.title(f"{result['latest']} 更新内容")
+        text = scrolledtext.ScrolledText(dialog, wrap="word", width=64, height=16, padx=9, pady=8)
+        text.insert("1.0", result["notes"])
+        text.configure(state="disabled")
+        text.pack(fill="both", expand=True)
+        ttk.Button(dialog, text="关闭", command=dialog.destroy).pack(anchor="e", padx=8, pady=6)
+        dialog.bind("<Escape>", lambda _: dialog.destroy())
+    else:
+        # Open the verified version's release page; never launch URLs from its notes.
+        page = release_page(result["latest"])
+        if not webbrowser.open(page):
+            messagebox.showinfo("打开发布页", "请在浏览器中打开此地址：", detail=page, parent=app.root)
+
+
+def install_update_actions(app, parent):
+    app.update_action_buttons = {key: ttk.Button(parent, text=title, command=lambda k=key: perform_update_action(app, k))
+                                 for key, title in UPDATE_ACTIONS.items()}
+    set_update_result(app, {})
+
+
+def set_update_result(app, result):
+    app.update_result = dict(result)
+    available = enabled_update_actions(result)
+    for key, widget in getattr(app, "update_action_buttons", {}).items():
+        if key in available:
+            widget.pack(side="right")
+        else:
+            widget.pack_forget()
 
 
 def platform_notes(markdown, version, platform):

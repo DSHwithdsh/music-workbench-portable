@@ -1,5 +1,14 @@
 # Music 工作台维护交接
 
+## macOS 0.3.4 开发交接（候选，未正式发行）
+
+基于 `ae97f3d`，分支 `dev/macos-0.3.4`，Windows 保持原版。先读[用户可见变化](CHANGELOG-v0.3.4.md)、[回归对照](validation/macos-v0.3.4/AUDIT-TRACE.md)和[构建及复验步骤](validation/macos-v0.3.4/README.md)。其中 `build/local-candidates/` 下的链接仅指构建机产物，不随 Git 克隆；新构建须使用自己的摘要及报告。
+
+- 发现页多选与焦点：`native_discover.m` 发出 `ids` 与 `focus`，`src/mac_native_discover.py` 验证条目，独立工具栏动作忽略旧选区。任务准备、失败恢复及取消见 `src/apple_music_ui.py`、`src/music_app.py` 和 `src/music_core.py`（均在 `macos-v0.3` 下）。
+- 在已准备 Mac 依赖的 `macos-v0.3` 下运行 `w=$(mktemp -d) && MUSIC_WORKBENCH_ROOT="$w/state" .venv/bin/python -B src/mac_entry.py --offline-self-test "$w/report.json"`。本地源码、冻结版、镜像与 exFAT 副本均通过同一批 140 项。PKG 展开与 ZIP 比对 814 项一致，非实装。
+- 额外媒体联测限制子进程仅运行随包 FFmpeg，42 项中 40 项通过、2 项失败；其中标签回执测试请求 FLAC/AAC 转码。需在专用机开放正常 fre:ac 路径复测并确认原因，不视作完整媒体验收通过。
+- 下一步：补齐原始 P0/P1/P2 清单逐条核对，按[桌面验收](validation/macos-v0.3.4/DESKTOP-ACCEPTANCE.md)和[安装验收](validation/macos-v0.3.4/INSTALL-ACCEPTANCE.md)检查独立图形会话、旧系统回退及 0.3.3 共存。暂不打正式标签。
+
 从 GitHub 普通克隆可获得当前 Windows 和 Mac 的源码、测试、打包配方、历史设计资料及发布验收证据。正式发行的二进制和大型固定依赖保存在 GitHub Releases。现行基线为 [v0.3.3](https://github.com/DSHwithdsh/music-workbench-portable/releases/tag/v0.3.3)，对应的发布源码为 [b3a1d02](https://github.com/DSHwithdsh/music-workbench-portable/tree/b3a1d02a75a71815384de786efd6814984183737)。
 
 ## 从一份新克隆开始

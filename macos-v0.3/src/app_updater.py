@@ -3,12 +3,12 @@ import http.client
 import json
 import re
 from time import monotonic
-from urllib.error import HTTPError
+from urllib.error import HTTPError, URLError
 from urllib.parse import quote
 from urllib.request import Request, urlopen
 
 
-APP_VERSION = "0.3.3"
+APP_VERSION = "0.3.4"
 REPOSITORY = "DSHwithdsh/music-workbench-portable"
 RELEASES = f"https://github.com/{REPOSITORY}/releases"
 API_URL = f"https://api.github.com/repos/{REPOSITORY}/releases/latest"
@@ -38,16 +38,41 @@ def _release_json(url, timeout):
         return json.loads(response.read(2 * 1024 * 1024))
 
 
+def release_page(tag):
+    # Do not use externally supplied html_url or links in release notes.
+    parse_version(tag)
+    return f"{RELEASES}/tag/{quote(tag, safe='')}"
+
+
 def _mac_download(release):
     tag = release.get("tag_name", "")
+    if not isinstance(tag, str) or not isinstance(release.get("assets", []), list):
+        raise ValueError("GitHub 发布信息格式异常")
     prefix = f"{RELEASES}/download/{quote(tag, safe='')}/"
     for asset in release.get("assets", []):
-        name = asset.get("name", "")
+        if not isinstance(asset, dict) or not isinstance(asset.get("name"), str):
+            raise ValueError("GitHub 安装文件信息格式异常")
+        name = asset["name"]
         if (re.fullmatch(r"MusicWorkbench[-_.A-Za-z0-9]*[-_](?:arm64|aarch64|universal(?:2)?)[-_.A-Za-z0-9]*\.dmg",
                          name, re.I) and asset.get("state", "uploaded") == "uploaded"
                 and asset.get("browser_download_url") == prefix + quote(name, safe="")):
             return asset["browser_download_url"]
     return None
+
+
+ERROR_HINTS = {
+    "rate_limit": "GitHub 暂时限制了请求频率，请稍后重试。",
+    "not_found": "没有找到 GitHub 发布页，请稍后重试。",
+    "offline": "未能连接 GitHub，请检查网络后重试。",
+    "timeout": "检查更新超时，请稍后重试。",
+    "invalid_response": "GitHub 发布信息解析失败，请查看详情。",
+    "http_error": "GitHub 未能处理更新请求，请查看详情。",
+}
+
+
+def _error(reason, detail):
+    return {"status": "error", "reason": reason, "message": ERROR_HINTS[reason],
+            "detail": str(detail) or ERROR_HINTS[reason]}
 
 
 def check_latest_release(current_version=APP_VERSION, *, url=API_URL, timeout=5.0):
@@ -95,12 +120,28 @@ def check_latest_release(current_version=APP_VERSION, *, url=API_URL, timeout=5.
         result = {"status": "update_available" if newer else "up_to_date", "latest": latest, "url": download}
         if release.get("prerelease"):
             result["prerelease"] = True
+        if newer and isinstance(release.get("body"), str) and release["body"].strip():
+            result["notes"] = release["body"].strip()
         return result
     except HTTPError as exc:
         exc.close()
-        return {"status": "error", "detail": str(exc)}
-    except (OSError, ValueError, KeyError, TypeError, http.client.HTTPException) as exc:
-        return {"status": "error", "detail": str(exc)}
+        headers = exc.headers or {}
+        if exc.code == 429 or (exc.code == 403 and (headers.get("X-RateLimit-Remaining") == "0"
+                or headers.get("Retry-After") or "rate limit" in str(exc.reason).lower())):
+            reason = "rate_limit"
+        elif exc.code == 404:
+            reason = "not_found"
+        else:
+            reason = "http_error"
+        return _error(reason, exc)
+    except TimeoutError as exc:
+        return _error("timeout", exc)
+    except URLError as exc:
+        return _error("timeout" if isinstance(exc.reason, TimeoutError) else "offline", exc)
+    except (OSError, http.client.HTTPException) as exc:
+        return _error("offline", exc)
+    except (ValueError, KeyError, TypeError, RecursionError) as exc:
+        return _error("invalid_response", exc)
 
 
 check_for_updates = check_latest_release

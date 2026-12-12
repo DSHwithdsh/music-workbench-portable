@@ -92,8 +92,19 @@ def inner_fixture(work):
     return app
 
 
+def baseline_image(baseline):
+    # The selected run may precede this checkout. Never silently choose one of
+    # several archives or assume its version is the current source version.
+    import re
+    images = [p for p in (baseline / "dist").glob("MusicWorkbench-*-arm64.dmg")
+              if p.is_file() and re.fullmatch(r"MusicWorkbench-\d+\.\d+\.\d+-arm64\.dmg", p.name)]
+    if len(images) != 1:
+        raise ValueError(f"Expected one release DMG from the selected run; found {len(images)}")
+    return images[0]
+
+
 def rebuilt_outer(work, baseline):
-    dmg = baseline / "dist/MusicWorkbench-0.3.3-arm64.dmg"
+    dmg = baseline_image(baseline)
     with dmg.open("rb") as stream:
         assert hashlib.file_digest(stream, "sha256").hexdigest() == dmg.with_suffix(".dmg.sha256").read_text().split()[0]
     app = work / "MusicWorkbench.app"

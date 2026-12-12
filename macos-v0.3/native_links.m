@@ -196,11 +196,21 @@ void mw_links_set(void *handle, const char *utf8) {
         NSRange range = host.editor.selectedRange;
         [host.editor breakUndoCoalescing];
         if (host.editor.hasMarkedText) [host.editor unmarkText];
-        host.editor.string = value;
+        NSString *old = host.editor.string;
+        BOOL appended = old.length && [value hasPrefix:old] && value.length > old.length;
+        if (appended) {
+            // Treat discovery-page additions as one native edit. Do not discard
+            // the user's earlier typing history just because the model grew.
+            [host.editor insertText:[value substringFromIndex:old.length]
+                   replacementRange:NSMakeRange(old.length, 0)];
+            [host.editor breakUndoCoalescing];
+        } else {
+            host.editor.string = value;
+            [host.editUndo removeAllActions];
+        }
         host.published = value;
         NSUInteger pos = MIN(range.location, value.length);
         host.editor.selectedRange = NSMakeRange(pos, MIN(range.length, value.length - pos));
-        [host.editUndo removeAllActions];
         [host resizeEditor];
         host.editor.needsDisplay = YES;
     } @finally { host.applying = NO; }

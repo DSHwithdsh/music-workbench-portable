@@ -637,7 +637,7 @@ def check_task_table(app, view, ids):
     assert all(rows[i] == [str(v) for v in tree.item(i, "values")] for i in ids), (view, rows)
     if downloads:
         app.update_queue_row(dict(url=ids[0], progress=100, status="完成"))
-        wait_for(root, lambda: any(r["id"] == ids[0] and r["values"][2:] == ["100%", "完成"]
+        wait_for(root, lambda: any(r["id"] == ids[0] and r["values"][2:4] == ["100%", "完成"]
                                    and r["cells"][2]["progress"] == 100.0
                                    for r in native()["rows"]), "A live download update did not reach NSTableView")
 
@@ -669,10 +669,36 @@ def check_task_table(app, view, ids):
         popup.assert_called_once()
         if downloads:
             assert str(menu.entrycget(1, "state")) == "normal", "Failed download row has no Retry action"
+    sort_verified = False
+    if downloads:
+        def sample_order():
+            return [row["id"] for row in native()["rows"] if row["id"] in ids]
+
+        # Exercise the AppKit header delegate, not global pointer events.
+        assert press({"type": "sortHeader", "column": "progress"})
+        wait_for(root, lambda: sample_order() == [second, first] and selected(second),
+                 "Ascending progress sort did not preserve selected ID")
+        assert press({"type": "sortHeader", "column": "progress"})
+        wait_for(root, lambda: sample_order() == [first, second] and selected(second),
+                 "Descending progress sort did not preserve selected ID")
+        # Descending order should react to an incremental update, not only a click.
+        app.update_queue_row(dict(url=first, progress=20, status="下载中"))
+        app.update_queue_row(dict(url=second, progress=50))
+        wait_for(root, lambda: sample_order() == [second, first] and selected(second),
+                 "A progress update did not reorder the sorted table")
+        assert bridge.press("queueResults")
+        wait_for(root, lambda: native()["view"] == "results", "Could not switch to the results table")
+        assert bridge.press("queueDownloads")
+        wait_for(root, lambda: native()["view"] == view and sample_order() == [second, first] and selected(second),
+                 "Returning to downloads did not restore sort and selection")
+        app.update_queue_row(dict(url=first, progress=100, status="完成"))
+        app.update_queue_row(dict(url=second, progress=0))
+        sort_verified = True
     return {"class": state["class"], "scroll_class": state["scroll_class"], "columns": state["columns"],
             "visible": state["visible"], "hit_test": state["hit_test"], "vertical_scroller": state["vertical_scroller"],
             "sample_rows": len(ids), "programmatic_selection": True, "multi_selection": True, "arrow_key": True,
-            "return_key": True, "double_click": True, "context_menu": True}
+            "return_key": True, "double_click": True, "context_menu": True,
+            "progress_sort_delegate": sort_verified if downloads else None}
 
 
 def capture_task_rows(app, report):
@@ -980,6 +1006,64 @@ def probe_queue(app, report):
     return {"footer": footer, "controls": controls, "link_editor": editor, "tables": tables, "screenshots": pictures}
 
 
+def check_compact_task_strip(app):
+    root = app.root
+    page, geometry = app.current_page, root.geometry()
+    phase = app.phase.get()
+    stop_options = {key: app.stop_button.cget(key) for key in ("text", "state")}
+    progress_options = {key: app.progress.cget(key) for key in ("mode", "maximum", "value")}
+    assert not app.busy and not app.preparing_download
+    evidence = {}
+    try:
+        width, height = root.minsize()
+        root.geometry(f"{width}x{height}")
+        wait_for(root, lambda: (root.winfo_width(), root.winfo_height()) == (width, height),
+                 f"Window did not reach minimum geometry {width}x{height}")
+        app.preparing_download = True
+        app.stop_button.configure(text="取消准备", state="normal")
+        app.phase.set("正在解析合成任务：" + "很长的曲目名称" * 32)
+        for name in ("tags", "library", "settings"):
+            app.show_page(name)
+            root.update_idletasks()
+            strip = app.task_strip
+            assert strip.winfo_ismapped(), f"Task strip hidden on {name}"
+            bounds = {}
+            for key, widget in (("stop", app.task_strip_stop), ("view", app.task_strip_view),
+                                ("progress", app.task_strip_progress)):
+                x, size = widget.winfo_x(), widget.winfo_width()
+                assert widget.winfo_ismapped() and size >= widget.winfo_reqwidth(), (name, key, size)
+                assert 0 <= x and x + size <= strip.winfo_width(), (name, key, x, size)
+                bounds[key] = [x, size]
+            assert str(app.task_strip_stop.cget("state")) == "normal"
+            assert app.task_strip_progress_mode == "indeterminate"
+            evidence[name] = {"strip_width": strip.winfo_width(), "controls": bounds}
+        app.preparing_download = False
+        app.busy = True
+        app.progress.configure(mode="determinate", maximum=8, value=3)
+        app.stop_button.configure(text="正在停止…", state="disabled")
+        app.sync_task_strip()
+        root.update_idletasks()
+        assert app.task_strip_progress_mode == "determinate"
+        assert float(app.task_strip_progress.cget("maximum")) == 8
+        assert float(app.task_strip_progress.cget("value")) == 3
+        assert str(app.task_strip_stop.cget("state")) == "disabled"
+        evidence["determinate"] = {"maximum": 8, "value": 3, "stop_disabled": True}
+        app.busy = False
+        app.sync_task_strip()
+        root.update_idletasks()
+        assert not app.task_strip.winfo_ismapped() and app.task_strip_progress_mode is None
+        evidence["window_points"] = [width, height]
+        return evidence
+    finally:
+        app.preparing_download = app.busy = False
+        app.progress.configure(**progress_options)
+        app.stop_button.configure(**stop_options)
+        app.phase.set(phase)
+        root.geometry(geometry)
+        app.show_page(page)
+        root.update_idletasks()
+
+
 def run_gui_smoke(report, probe_page=None):
     if probe_page is not None:
         from mac_native_tags import verify_native_tags
@@ -1019,6 +1103,7 @@ def run_gui_smoke(report, probe_page=None):
                     assert app.current_page == page and app.pages[page].winfo_ismapped(), page
                 native = {"status": "fallback", "material": bridge.snapshot()["material"] if bridge else None}
             if probe_page is None:
+                native["compact_task_strip"] = check_compact_task_strip(app)
                 app.smoke_download_environment()
             root.update()
             for guard in guards:

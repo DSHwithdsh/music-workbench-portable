@@ -17,7 +17,7 @@
     self.view = [[NSView alloc] initWithFrame:NSMakeRect(0,0,148,192)];
     self.view.wantsLayer = YES;
     self.view.layer.cornerRadius = 8;
-    NSImageView *art = [[NSImageView alloc] initWithFrame:NSMakeRect(6,61,136,126)];
+    NSImageView *art = [[NSImageView alloc] initWithFrame:NSMakeRect(6,61,126,126)];
     [self.view addSubview:art];
     self.imageView = art;
     self.imageView.imageScaling = NSImageScaleProportionallyUpOrDown;
@@ -83,7 +83,7 @@
     if (event.modifierFlags & NSEventModifierFlagControl) { [super mouseDown:event]; return; }
     NSIndexPath *ip = [self indexPathForItemAtPoint:[self convertPoint:event.locationInWindow fromView:nil]];
     [super mouseDown:event];
-    if (ip && event.clickCount == 1) [self.host emit:@"openAlbum" value:nil row:ip.item];
+    if (ip && event.clickCount == 2) [self.host emit:@"openAlbum" value:nil row:ip.item];
 }
 - (void)keyDown:(NSEvent *)event {
     NSIndexPath *ip = self.selectionIndexPaths.anyObject;
@@ -211,6 +211,7 @@
     NSTextField *cell = [table makeViewWithIdentifier:col.identifier owner:self];
     if (!cell) { cell = MWLabel(@"",13,NSFontWeightRegular,NSColor.labelColor); cell.identifier = col.identifier; }
     cell.stringValue = self.tracks[row][col.identifier]; cell.lineBreakMode = NSLineBreakByTruncatingTail;
+    cell.toolTip = cell.stringValue;
     if ([col.identifier isEqualToString:@"duration"]) cell.alignment = NSTextAlignmentRight;
     return cell;
 }
@@ -274,8 +275,26 @@
         if (rescan || ![self.albums isEqual:s[@"albums"]]) {
             self.albums = s[@"albums"]; [self.grid reloadData];
         }
-        if (![self.tracks isEqual:s[@"tracks"]]) { self.tracks = s[@"tracks"]; [self.table deselectAll:nil]; [self.table reloadData]; }
+        if (![self.tracks isEqual:s[@"tracks"]]) {
+            self.tracks = s[@"tracks"];
+            self.table.usesAlternatingRowBackgroundColors = self.tracks.count != 0;
+            [self.table reloadData];
+        }
+        if (self.gridMode && s[@"selectedAlbum"]) {
+            NSUInteger index = [self.albums indexOfObjectPassingTest:^BOOL(NSDictionary *album, NSUInteger i, BOOL *stop) {
+                return [album[@"id"] isEqual:s[@"selectedAlbum"]];
+            }];
+            NSSet *chosen = index == NSNotFound ? [NSSet set] : [NSSet setWithObject:[NSIndexPath indexPathForItem:index inSection:0]];
+            if (![chosen isEqual:self.grid.selectionIndexPaths]) self.grid.selectionIndexPaths = chosen;
+        }
         self.empty.hidden = (self.gridMode ? self.albums.count : self.tracks.count) > 0;
+    }
+    if (s[@"selected"]) {
+        NSSet *wanted = [NSSet setWithArray:s[@"selected"]];
+        NSIndexSet *rows = [self.tracks indexesOfObjectsPassingTest:^BOOL(NSDictionary *track, NSUInteger i, BOOL *stop) {
+            return [wanted containsObject:track[@"id"]];
+        }];
+        if (![rows isEqual:self.table.selectedRowIndexes]) [self.table selectRowIndexes:rows byExtendingSelection:NO];
     }
     self.applying = NO; self.pane.needsLayout = YES;
 }

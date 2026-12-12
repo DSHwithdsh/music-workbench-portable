@@ -1,7 +1,18 @@
 """Present the two task models in the same AppKit table, one section at a time."""
 import ctypes
 import json
+from pathlib import Path
 from tkinter import ttk
+
+
+def task_drag_path(row):
+    """Only published output paths may leave the table, not source/staging paths."""
+    if row.get("status") not in ("完成", "已跳过", "已验证并跳过"):
+        return ""
+    output = row.get("output")
+    if isinstance(output, str) and "\0" not in output and Path(output).is_absolute():
+        return output
+    return ""
 
 
 class TaskTree(ttk.Treeview):
@@ -116,9 +127,13 @@ class NativeTaskTables:
             item = tree.item(iid)
             tags = item["tags"]
             state = next((role for role, aliases in (("failed", ("failed", "失败")),
+                          ("cancelled", ("canceled", "已取消")), ("review", ("pending", "review", "待归档")),
                           ("success", ("ok", "完成")), ("muted", ("skipped", "已跳过")),
+                          ("waiting", ("等待中", "排队中")),
                           ("active", ("下载中", "处理中"))) if any(t in tags for t in aliases)), "normal")
-            return {"id": iid, "values": [str(v) for v in item["values"]], "state": state}
+            models = self.app.queue_rows if view == "downloads" else self.app.row_results
+            return {"id": iid, "values": [str(v) for v in item["values"]], "state": state,
+                    "dragPath": task_drag_path(models.get(iid, {}))}
         if payload or tree.reset_needed:
             payload["rows"] = [row(iid) for iid in tree.get_children()]
         else:
@@ -164,9 +179,17 @@ class NativeTaskTables:
             else:
                 app.show_result_by_id(iid)
         elif event["type"] == "context":
+            # Menu commands use both the live selection and focus (for single-item retry).
+            # Another right click can move focus without changing a multi-selection.
+            tree = self.trees[view]
+            if (set(tree.selection()) != set(event.get("selected", ())) or
+                    tree.focus() != (event.get("focus") or iid)):
+                return
             menu = app.queue_menu if view == "downloads" else app.result_menu
             if view == "downloads":
                 app.prepare_queue_menu(menu)
+            else:
+                app.prepare_result_menu(menu)
             try:
                 menu.tk_popup(round(app.root.winfo_rootx() + event["root_x"]),
                               round(app.root.winfo_rooty() + event["root_y"]))

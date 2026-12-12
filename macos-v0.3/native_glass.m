@@ -3,6 +3,8 @@
 #import <CoreGraphics/CoreGraphics.h>
 #import <math.h>
 
+#define MW_GLASS_HOST 1
+
 
 static NSString *MWText(const char *s) {
     return s ? ([NSString stringWithUTF8String:s] ?: @"") : @"";
@@ -12,10 +14,89 @@ static NSArray *MWRect(NSRect r) {
     return @[@(r.origin.x), @(r.origin.y), @(r.size.width), @(r.size.height)];
 }
 
-static BOOL MWDark(NSWindow *window) {
-    NSAppearanceName name = [window.effectiveAppearance bestMatchFromAppearancesWithNames:
+// One type scale for the whole native shell. mac_theme.py mirrors these sizes
+// so the AppKit chrome and the Tk content agree on 13pt body text.
+typedef NS_ENUM(NSInteger, MWType) {
+    MWTypeBrand = 0,   // 23 brand wordmark
+    MWTypePageTitle,   // 27 page heading
+    MWTypeHeadline,    // 23 album headline
+    MWTypeArtist,      // 14 secondary headline
+    MWTypeBody,        // 13 body text
+    MWTypeBodySmall,   // 12 secondary body
+    MWTypeCaption,     // 11 section captions
+    MWTypeBadge,       // 12 service badge
+    MWTypeNavIcon,     // 15 navigation symbols
+    MWTypeControlIcon, // 13 control symbols
+    MWTypeBrandIcon,   // 22 brand symbol
+    MWTypeBadgeIcon,   // 14 badge symbol
+    MWTypeHeadingIcon, // 21 page heading symbol
+};
+static const CGFloat MWTypeSizes[] = {23, 27, 23, 14, 13, 12, 11, 12, 15, 13, 22, 14, 21};
+
+static CGFloat MWTypeSize(MWType type) {
+    NSInteger count = (NSInteger)(sizeof(MWTypeSizes) / sizeof(MWTypeSizes[0]));
+    return type >= 0 && type < count ? MWTypeSizes[type] : 13;
+}
+
+static NSFont *MWFont(MWType type, NSFontWeight weight) {
+    return [NSFont systemFontOfSize:MWTypeSize(type) weight:weight];
+}
+
+// The system accessibility switches are read once per change instead of on
+// every repaint. displayOptionsChanged: refreshes both caches.
+static BOOL MWDisplayOptionsLoaded = NO;
+static BOOL MWIncreaseContrastCached = NO;
+static BOOL MWReduceMotionCached = NO;
+
+static void MWReloadDisplayOptions(void) {
+    NSWorkspace *workspace = NSWorkspace.sharedWorkspace;
+    MWIncreaseContrastCached = workspace.accessibilityDisplayShouldIncreaseContrast;
+    MWReduceMotionCached = workspace.accessibilityDisplayShouldReduceMotion;
+    MWDisplayOptionsLoaded = YES;
+}
+
+static BOOL MWIncreaseContrast(void) {
+    if (!MWDisplayOptionsLoaded) MWReloadDisplayOptions();
+    return MWIncreaseContrastCached;
+}
+
+static BOOL MWReduceMotion(void) {
+    if (!MWDisplayOptionsLoaded) MWReloadDisplayOptions();
+    return MWReduceMotionCached;
+}
+
+static BOOL MWDarkAppearance(NSAppearance *appearance) {
+    NSAppearanceName name = [appearance bestMatchFromAppearancesWithNames:
         @[NSAppearanceNameAqua, NSAppearanceNameDarkAqua]];
     return [name isEqualToString:NSAppearanceNameDarkAqua];
+}
+
+static BOOL MWDark(NSWindow *window) {
+    return window && MWDarkAppearance(window.effectiveAppearance);
+}
+
+// Views own an effective appearance before they reach a window, and it stays
+// correct while the window changes appearance underneath them.
+static BOOL MWDarkView(NSView *view) {
+    return view && MWDarkAppearance(view.effectiveAppearance);
+}
+
+// Cross-fade helpers. NSAnimationContext runs on the run loop, so Tk's timer
+// callbacks keep firing while a transition plays.
+static void MWFadeIn(NSView *view, CGFloat duration) {
+    if (MWReduceMotion()) { view.alphaValue = 1; return; }
+    view.alphaValue = 0;
+    [NSAnimationContext runAnimationGroup:^(NSAnimationContext *context) {
+        context.duration = duration;
+        view.animator.alphaValue = 1;
+    } completionHandler:nil];
+}
+
+static void MWSetVisible(NSView *view, BOOL visible) {
+    if (view.hidden != visible) return;
+    if (!visible) { view.hidden = YES; view.alphaValue = 1; return; }
+    view.hidden = NO;
+    MWFadeIn(view, 0.14);
 }
 
 @interface MWFlipped : NSView
@@ -63,7 +144,7 @@ static BOOL MWDark(NSWindow *window) {
 - (void)mouseEntered:(NSEvent *)event { self.hovered = YES; self.needsDisplay = YES; }
 - (void)mouseExited:(NSEvent *)event { self.hovered = NO; self.needsDisplay = YES; }
 - (void)drawRect:(NSRect)dirty {
-    BOOL contrast = NSWorkspace.sharedWorkspace.accessibilityDisplayShouldIncreaseContrast;
+    BOOL contrast = MWIncreaseContrast();
     if (self.chosen || (self.hovered && self.enabled) || self.highlighted) {
         NSBezierPath *pill = [NSBezierPath bezierPathWithRoundedRect:NSInsetRect(self.bounds, 1, 1)
                                                               xRadius:9 yRadius:9];
@@ -137,6 +218,8 @@ static NSTextField *MWLabel(NSString *title, CGFloat size, NSFontWeight weight, 
     field.font = [NSFont systemFontOfSize:size weight:weight];
     field.textColor = color;
     field.lineBreakMode = NSLineBreakByTruncatingTail;
+    // A truncated single line stays reachable: the full text is one hover away.
+    field.toolTip = title.length ? title : nil;
     return field;
 }
 
@@ -174,7 +257,7 @@ static NSArray<NSString *> *MWSectionSymbols(void) { return @[@"list.bullet", @"
     self = [super initWithFrame:rect];
     if (!self) return nil;
     self.icon = [NSImageView new];
-    self.label = MWLabel(@"", 12, NSFontWeightSemibold, NSColor.labelColor);
+    self.label = MWLabel(@"", MWTypeSize(MWTypeBadge), NSFontWeightSemibold, NSColor.labelColor);
     [self.icon setAccessibilityElement:NO];
     [self.label setAccessibilityElement:NO];
     [self addSubview:self.icon];
@@ -190,9 +273,12 @@ static NSArray<NSString *> *MWSectionSymbols(void) { return @[@"list.bullet", @"
         self.state = state;
         self.symbol = @{@"ready":@"checkmark.circle.fill", @"partial":@"exclamationmark.triangle.fill",
                         @"offline":@"stop.circle", @"unknown":@"questionmark.circle"}[state] ?: @"questionmark.circle";
-        self.icon.image = MWSymbol(self.symbol, 14, NSFontWeightSemibold);
-        [self refreshColors];
+        self.icon.image = MWSymbol(self.symbol, MWTypeSize(MWTypeBadgeIcon), NSFontWeightSemibold);
     }
+    // The first state arrives before the view reaches a window, and the Tk
+    // bridge keeps sending "unknown" afterwards. Repaint unconditionally so a
+    // dark window never keeps the light capsule it was built with.
+    [self refreshColors];
     if (![self.label.stringValue isEqualToString:message]) {
         self.label.stringValue = message;
         self.toolTip = message;
@@ -201,8 +287,8 @@ static NSArray<NSString *> *MWSectionSymbols(void) { return @[@"list.bullet", @"
     }
 }
 - (void)refreshColors {
-    BOOL dark = MWDark(self.window);
-    BOOL contrast = NSWorkspace.sharedWorkspace.accessibilityDisplayShouldIncreaseContrast;
+    BOOL dark = MWDarkView(self);
+    BOOL contrast = MWIncreaseContrast();
     unsigned fg, bg;
     if ([self.state isEqualToString:@"ready"]) {
         fg = dark ? (contrast ? 0xbbffd3 : 0x9aefb7) : (contrast ? 0x0a4524 : 0x145c32);
@@ -223,13 +309,17 @@ static NSArray<NSString *> *MWSectionSymbols(void) { return @[@"list.bullet", @"
     [super viewDidChangeEffectiveAppearance];
     [self refreshColors];
 }
+- (void)viewDidMoveToWindow {
+    [super viewDidMoveToWindow];
+    [self refreshColors];
+}
 - (void)drawRect:(NSRect)dirty {
     NSRect rect = NSInsetRect(self.bounds, 1, 1);
     NSBezierPath *pill = [NSBezierPath bezierPathWithRoundedRect:rect xRadius:NSHeight(rect) / 2
                                                         yRadius:NSHeight(rect) / 2];
     [self.fill setFill];
     [pill fill];
-    if (NSWorkspace.sharedWorkspace.accessibilityDisplayShouldIncreaseContrast) {
+    if (MWIncreaseContrast()) {
         [self.label.textColor setStroke];
         pill.lineWidth = 1.5;
         [pill stroke];
@@ -243,16 +333,37 @@ static NSArray<NSString *> *MWSectionSymbols(void) { return @[@"list.bullet", @"
 }
 @end
 
-static NSView *MWGlass(NSView *content, CGFloat radius) {
+static const CGFloat MWGlassSidebarRadius = 20;
+static const CGFloat MWGlassSearchRadius = 19;
+
+// One glass host for both shells. macOS 26 keeps NSGlassEffectView; earlier
+// systems get an NSVisualEffectView with the same corner radius so the native
+// shell never silently disappears on macOS 13-25. `content` sits inside a
+// plain host so MWLayout can offset it from the panel's edges.
+static NSView *MWGlass(NSView *content, CGFloat radius, NSVisualEffectMaterial material) {
+    MWFlipped *host = [MWFlipped new];
+    host.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
+    content.autoresizingMask = NSViewNotSizable;
+    [host addSubview:content];
+    NSView *glass = nil;
     if (@available(macOS 26.0, *)) {
-        NSGlassEffectView *glass = [[NSGlassEffectView alloc] initWithFrame:NSZeroRect];
-        glass.cornerRadius = radius;
-        content.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
-        glass.contentView = content;
-        glass.hidden = YES;  // Tk reports its reserved rectangle after mapping the window.
-        return glass;
+        NSGlassEffectView *effect = [[NSGlassEffectView alloc] initWithFrame:NSZeroRect];
+        effect.cornerRadius = radius;
+        effect.contentView = host;
+        glass = effect;
+    } else {
+        NSVisualEffectView *effect = [[NSVisualEffectView alloc] initWithFrame:NSZeroRect];
+        effect.material = material;
+        effect.state = NSVisualEffectStateFollowsWindowActiveState;
+        effect.blendingMode = NSVisualEffectBlendingModeBehindWindow;
+        effect.wantsLayer = YES;
+        effect.layer.cornerRadius = radius;
+        effect.layer.masksToBounds = YES;
+        [effect addSubview:host];
+        glass = effect;
     }
-    return nil;
+    glass.hidden = YES;  // Tk reports its reserved rectangle after mapping the window.
+    return glass;
 }
 
 @implementation MWChrome
@@ -263,20 +374,20 @@ static NSView *MWGlass(NSView *content, CGFloat radius) {
     _events = [NSMutableArray array];
     _sidebar = [MWFlipped new];
     _bar = [MWFlipped new];
-    _sidebarGlass = MWGlass(_sidebar, 20);
-    _searchGlass = MWGlass(_bar, 19);
+    _sidebarGlass = MWGlass(_sidebar, MWGlassSidebarRadius, NSVisualEffectMaterialSidebar);
+    _searchGlass = MWGlass(_bar, MWGlassSearchRadius, NSVisualEffectMaterialHeaderView);
     if (!_sidebarGlass || !_searchGlass) return nil;
 
     _buttons = [NSMutableDictionary dictionary];
-    _brandMark = [NSImageView imageViewWithImage:MWSymbol(@"music.note", 22, NSFontWeightSemibold)];
+    _brandMark = [NSImageView imageViewWithImage:MWSymbol(@"music.note", MWTypeSize(MWTypeBrandIcon), NSFontWeightSemibold)];
     _brandMark.contentTintColor = NSColor.systemPinkColor;
     [_brandMark setAccessibilityElement:NO];
-    _brand = MWLabel(@"Music", 23, NSFontWeightBold, NSColor.labelColor);
+    _brand = MWLabel(@"Music", MWTypeSize(MWTypeBrand), NSFontWeightBold, NSColor.labelColor);
     [_sidebar addSubview:_brandMark];
     [_sidebar addSubview:_brand];
     NSMutableArray *headings = [NSMutableArray array];
     for (NSString *name in @[@"探索", @"资料库", @"工作台", @"解密服务"]) {
-        NSTextField *heading = MWLabel(name, 11, NSFontWeightSemibold, NSColor.secondaryLabelColor);
+        NSTextField *heading = MWLabel(name, MWTypeSize(MWTypeCaption), NSFontWeightSemibold, NSColor.secondaryLabelColor);
         [_sidebar addSubview:heading];
         [headings addObject:heading];
     }
@@ -288,7 +399,8 @@ static NSView *MWGlass(NSView *content, CGFloat radius) {
         @[@"queue", @"下载与任务", @"arrow.down.circle"],
         @[@"convert", @"本地转码", @"waveform"],
         @[@"settings", @"设置", @"gearshape"],
-        @[@"prepare", @"", @"shippingbox"],
+        // The Tk bridge replaces this caption once it reports the service state.
+        @[@"prepare", @"准备下载环境", @"shippingbox"],
         @[@"refresh", @"刷新服务状态", @"arrow.clockwise"],
         @[@"update", @"发现新版本", @"arrow.up.right.circle"]
     ];
@@ -297,16 +409,20 @@ static NSView *MWGlass(NSView *content, CGFloat radius) {
         b.key = item[0];
         b.title = item[1];
         b.symbol = item[2];
-        b.image = MWSymbol(b.symbol, 15, NSFontWeightMedium);
+        b.image = MWSymbol(b.symbol, MWTypeSize(MWTypeNavIcon), NSFontWeightMedium);
         b.imagePosition = NSImageLeft;
         b.imageScaling = NSImageScaleProportionallyDown;
         b.bordered = NO;
         b.alignment = NSTextAlignmentLeft;
-        b.font = [NSFont systemFontOfSize:13 weight:NSFontWeightMedium];
+        b.font = MWFont(MWTypeBody, NSFontWeightMedium);
         b.lineBreakMode = NSLineBreakByTruncatingTail;
+        // A borderless button draws no ring by default, so Tab would look dead.
+        b.focusRingType = NSFocusRingTypeExterior;
         b.target = self;
         b.action = @selector(activate:);
         b.toolTip = b.title;
+        [b setAccessibilityElement:YES];
+        [b setAccessibilityRole:NSAccessibilityButtonRole];
         [b setAccessibilityLabel:b.title];
         b.hidden = [b.key isEqualToString:@"update"];
         _buttons[b.key] = b;
@@ -321,6 +437,7 @@ static NSView *MWGlass(NSView *content, CGFloat radius) {
     _query = [[MWSearchField alloc] initWithFrame:NSZeroRect];
     _query.owner = self;
     _query.placeholderString = @"搜索歌曲、艺人、专辑或链接";
+    [_query setAccessibilityElement:YES];
     [_query setAccessibilityLabel:@"搜索歌曲、艺人、专辑或链接"];
     _query.sendsWholeSearchString = YES;
     _query.sendsSearchStringImmediately = NO;
@@ -333,6 +450,7 @@ static NSView *MWGlass(NSView *content, CGFloat radius) {
     _country = [self makePopup:@"商店地区"];
     _submit = [NSButton buttonWithTitle:@"搜索 / 解析" target:self action:@selector(submitSearch:)];
     _submit.bezelStyle = NSBezelStyleRounded;
+    [_submit setAccessibilityElement:YES];
     [_submit setAccessibilityLabel:_submit.title];
     [_bar addSubview:_submit];
     _query.nextKeyView = _kind;
@@ -342,8 +460,19 @@ static NSView *MWGlass(NSView *content, CGFloat radius) {
     [window.contentView addSubview:_sidebarGlass positioned:NSWindowAbove relativeTo:nil];
     [window.contentView addSubview:_searchGlass positioned:NSWindowAbove relativeTo:nil];
     [self installQueueControls];
+    [self linkKeyViews];
+    // Publish only our own containers. Replacing accessibilityChildren on a Tk
+    // or AppKit class changes every window and survives detaching this bridge.
+    [_sidebar setAccessibilityElement:YES];
+    [_sidebar setAccessibilityRole:NSAccessibilityGroupRole];
+    [_sidebar setAccessibilityLabel:@"工作台导航"];
+    [_bar setAccessibilityElement:YES];
+    [_bar setAccessibilityRole:NSAccessibilityGroupRole];
+    [_bar setAccessibilityLabel:@"目录搜索"];
+    NSAccessibilityPostNotification(window, NSAccessibilityLayoutChangedNotification);
     [NSWorkspace.sharedWorkspace.notificationCenter addObserver:self selector:@selector(displayOptionsChanged:)
         name:NSWorkspaceAccessibilityDisplayOptionsDidChangeNotification object:nil];
+    MWReloadDisplayOptions();
     // Tk draws its own entries inside one NSView. Give first responder back
     // to that view when a click leaves the native field editor for Tk content.
     __weak MWChrome *weakController = self;
@@ -365,6 +494,7 @@ static NSView *MWGlass(NSView *content, CGFloat radius) {
 }
 - (NSPopUpButton *)makePopup:(NSString *)label {
     NSPopUpButton *popup = [[NSPopUpButton alloc] initWithFrame:NSZeroRect pullsDown:NO];
+    [popup setAccessibilityElement:YES];
     [popup setAccessibilityLabel:label];
     popup.toolTip = label;
     popup.target = self;
@@ -374,8 +504,27 @@ static NSView *MWGlass(NSView *content, CGFloat radius) {
 }
 - (void)emit:(NSString *)key { if (key) [self.events addObject:key]; }
 - (void)displayOptionsChanged:(NSNotification *)notice {
+    MWReloadDisplayOptions();
     for (MWNavButton *button in self.buttons.allValues) button.needsDisplay = YES;
     [self.serviceBadge refreshColors];
+}
+// Close the Tab ring explicitly: sidebar → search bar → queue toolbar → sidebar.
+// AppKit skips hidden and disabled links, so the ring stays usable while the
+// queue toolbar is parked on another page.
+- (void)linkKeyViews {
+    NSArray<NSString *> *order = @[@"discover", @"library", @"tags", @"queue", @"convert",
+                                   @"settings", @"prepare", @"refresh", @"update"];
+    NSView *previous = nil;
+    for (NSString *key in order) {
+        NSView *button = self.buttons[key];
+        if (!button) continue;
+        if (previous) previous.nextKeyView = button;
+        previous = button;
+    }
+    if (previous) previous.nextKeyView = self.query;
+    self.submit.nextKeyView = self.queueButtons[@"queueStart"] ?: self.buttons[@"discover"];
+    NSView *last = self.queueButtons[@"queueCode"] ?: self.submit;
+    last.nextKeyView = self.buttons[@"discover"];
 }
 - (void)activate:(MWNavButton *)sender { [self emit:sender.key]; }
 - (void)controlTextDidChange:(NSNotification *)notice {
@@ -549,20 +698,17 @@ static NSRect MWParentFrame(NSView *parent, NSRect slot, CGFloat tkWidth, CGFloa
 void *mw_glass_attach(const char *title) {
     if (!NSThread.isMainThread || !title || !title[0]) return NULL;
     @autoreleasepool {
-        if (@available(macOS 26.0, *)) {
-            NSString *unique = MWText(title);
-            NSWindow *window = nil;
-            for (NSWindow *candidate in NSApp.windows) {
-                if ([candidate.title isEqualToString:unique]) {
-                    if (window) return NULL;
-                    window = candidate;
-                }
+        NSString *unique = MWText(title);
+        NSWindow *window = nil;
+        for (NSWindow *candidate in NSApp.windows) {
+            if ([candidate.title isEqualToString:unique]) {
+                if (window) return NULL;
+                window = candidate;
             }
-            if (!window.contentView) return NULL;
-            MWChrome *controller = [[MWChrome alloc] initWithWindow:window];
-            return (__bridge_retained void *)controller;
         }
-        return NULL;
+        if (!window.contentView) return NULL;
+        MWChrome *controller = [[MWChrome alloc] initWithWindow:window];
+        return (__bridge_retained void *)controller;
     }
 }
 

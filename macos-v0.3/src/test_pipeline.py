@@ -17,6 +17,191 @@ from music_library import scan_music_library
 from mac_files import remove_entry, remove_private_tree
 
 
+class ProcessLifetimeTests(unittest.TestCase):
+    def setUp(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.enterContext(patch('music_core.ROOT', root))
+        self.pipeline = Pipeline(Settings())
+
+    def test_staged_failure_keeps_status_but_does_not_expose_path(self):
+        from music_core import visible_result
+        library = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        for status, expected in (('完成', '待归档'), ('失败', '失败'), ('已取消', '已取消')):
+            with self.subTest(status=status):
+                staged = str(library / '.staging' / 'fixture.flac')
+                original = dict(status=status, output=staged, detail='fixture detail')
+                self.assertEqual(visible_result(original, library), dict(status=expected, output='', detail='fixture detail'))
+                self.assertEqual(original['output'], staged)
+
+    def test_receipt_hash_can_be_canceled_between_blocks(self):
+        import hashlib
+        from unittest.mock import Mock
+        from music_core import TaskCanceled, file_hash
+        path = Path(self.enterContext(tempfile.TemporaryDirectory())) / 'fixture.bin'
+        data = b'x' * (2 * 1024 * 1024)
+        path.write_bytes(data)
+        cancel = Mock()
+        cancel.is_set.side_effect = [False, False, True]
+        with self.assertRaisesRegex(TaskCanceled, '已取消文件校验'):
+            file_hash(path, cancel=cancel)
+        self.assertEqual(file_hash(path), hashlib.sha256(data).hexdigest())
+
+    def test_service_wait_stop_before_first_probe(self):
+        self.pipeline.stop.set()
+        with patch('music_core.service_status') as probe:
+            self.assertFalse(self.pipeline.wait_for_service())
+        probe.assert_not_called()
+
+    def test_service_wait_stop_during_ready_probe_wins(self):
+        def ready():
+            self.pipeline.stop.set()
+            return {10020: True, 20020: True}
+
+        with patch('music_core.service_status', side_effect=ready) as probe:
+            self.assertFalse(self.pipeline.wait_for_service())
+        probe.assert_called_once_with()
+
+    def test_service_wait_stop_during_partial_probe_wins_over_timeout(self):
+        def partial():
+            self.pipeline.stop.set()
+            return {10020: True, 20020: False}
+
+        with patch('music_core.service_status', side_effect=partial):
+            self.assertFalse(self.pipeline.wait_for_service(timeout=0))
+
+    def test_service_wait_stop_during_helper_check_wins_over_exit(self):
+        def exited():
+            self.pipeline.stop.set()
+            return False
+
+        with patch('music_core.service_status', return_value={10020: True, 20020: False}):
+            self.assertFalse(self.pipeline.wait_for_service(timeout=0, service_alive=exited))
+
+    def test_service_wait_distinguishes_exited_helper_and_timeout(self):
+        for alive, failure, message in ((False, RuntimeError, '服务窗口已退出'),
+                                        (True, TimeoutError, '等待解密服务超时')):
+            with self.subTest(alive=alive), patch('music_core.service_status', return_value={10020: True, 20020: False}):
+                with self.assertRaisesRegex(failure, message):
+                    self.pipeline.wait_for_service(timeout=0, service_alive=lambda: alive)
+
+    def test_unstarted_links_marked_canceled_in_report_and_queue(self):
+        pipe = self.pipeline
+        pipe.settings.output = self.enterContext(tempfile.TemporaryDirectory())
+        items = [{'url': key} for key in ('first', 'second')]
+        pipe.stop.set()
+        with patch.object(pipe.settings, 'check') as check, patch('music_core.service_status') as service, \
+                patch.object(pipe, 'run_process') as run, patch.object(pipe, 'emit') as emit:
+            pipe.download(items, [], prepared=True)
+        check.assert_not_called()
+        service.assert_not_called()
+        run.assert_not_called()
+        self.assertFalse((Path(pipe.settings.output) / '.staging').exists())
+        self.assertEqual([(r['url'], r['status']) for r in pipe.downloads], [('first', '已取消'), ('second', '已取消')])
+        self.assertEqual([c.args[1]['status'] for c in emit.call_args_list if c.args[0] == 'queue_item'], ['已取消'] * 2)
+
+    def test_unstarted_failure_is_persisted_without_raw_auth_detail(self):
+        import json
+        pipe = self.pipeline
+        message = 'authorization: fixture-secret'
+        with patch.object(pipe, 'emit') as emit:
+            pipe.record_failed_download({'url': 'fixture', 'output': 'old.flac', 'progress': 90}, RuntimeError(message))
+        report = pipe.finish(message)
+        stored = pipe.report_path.read_text(encoding='utf-8')
+        self.assertNotIn('fixture-secret', stored)
+        self.assertEqual(json.loads(stored), report)
+        row, = report['downloads']
+        self.assertEqual((row['url'], row['status'], row['audio_files']), ('fixture', '失败', 0))
+        kind, event = emit.call_args.args
+        self.assertEqual(kind, 'queue_item')
+        self.assertEqual((event['detail'], event['progress'], event['output']), (row['detail'], 0, ''))
+        self.assertEqual(row['detail'], report['fatal'])
+
+    def test_graceful_stop_preserves_downloaded_file_and_engine_error(self):
+        pipe = self.pipeline
+        for code, expected in ((0, '已取消'), (2, '失败')):
+            pipe.settings.output = self.enterContext(tempfile.TemporaryDirectory())
+            pipe.stop.clear()
+            def finish(*args, **kwargs):
+                pipe.stop.set()
+                return code, ''
+            def fixture(folder, root):
+                track = folder / 'fixture.m4a'
+                track.write_bytes(b'fixture')
+                return [track]
+            with self.subTest(code=code), patch.object(pipe.settings, 'check'), \
+                    patch('music_core.service_status', return_value={1: True}), \
+                    patch('music_core.scan_folder', side_effect=fixture), \
+                    patch('music_core.download_command', return_value=[]), patch.object(pipe, 'run_process', side_effect=finish):
+                pipe.download([{'url': 'fixture', 'kind': 'song'}], [], prepared=True)
+                record = pipe.downloads[-1]
+                self.assertEqual(record['status'], expected)
+                self.assertEqual((Path(record['folder']) / 'fixture.m4a').read_bytes(), b'fixture')
+
+    def test_stop_during_transcode_preserves_cancel_or_completed_outcome(self):
+        from music_core import Result
+        for status in ('完成', '已取消', '失败'):
+            with self.subTest(status=status):
+                output_root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+                pipe = Pipeline(Settings(output=str(output_root)))
+                final = output_root / 'published.flac'
+                final.write_bytes(b'fixture')
+                def convert(files, *args, **kwargs):
+                    pipe.stop.set()
+                    pipe.results.append(Result(str(files[0]), 'flac', status,
+                                               str(final) if status == '完成' else '', 'fixture detail'))
+                with patch.object(pipe.settings, 'check'), patch('music_core.service_status', return_value={1: True}), \
+                        patch('music_core.download_command', return_value=[]), \
+                        patch('music_core.scan_folder', side_effect=lambda folder, root: [folder / 'fixture.m4a']), \
+                        patch.object(pipe, 'run_process', return_value=(0, '')), \
+                        patch.object(pipe, 'convert', side_effect=convert), patch.object(pipe, 'after_download'):
+                    pipe.download([{'url': 'fixture', 'kind': 'song'}], ['flac'], prepared=True)
+                self.assertEqual(pipe.downloads[-1]['status'], status)
+                if status == '完成':
+                    self.assertEqual(pipe.downloads[-1]['verified'][0]['path'], str(final))
+
+    def test_active_download_distinguishes_force_stop_from_timeout(self):
+        from music_core import TaskCanceled, ProcessInterrupted
+        pipe = self.pipeline
+        pipe.settings.output = self.enterContext(tempfile.TemporaryDirectory())
+        for error, expected in ((TaskCanceled('手动停止'), '已取消'), (ProcessInterrupted('超时'), '失败')):
+            with self.subTest(expected=expected), patch.object(pipe.settings, 'check'), \
+                    patch('music_core.service_status', return_value={1: True}), \
+                    patch('music_core.download_command', return_value=[]), \
+                    patch.object(pipe, 'run_process', side_effect=error), patch.object(pipe, 'emit') as emit:
+                pipe.download([{'url': 'fixture', 'kind': 'song'}], [], prepared=True)
+                self.assertEqual(pipe.downloads[-1]['status'], expected)
+                rows = [c.args[1] for c in emit.call_args_list if c.args[0] == 'queue_item']
+                self.assertEqual((rows[-1]['status'], rows[-1]['detail']), (expected, str(error)))
+
+    def test_stream_delimiters_and_final_line(self):
+        with patch.object(self.pipeline, 'log') as log:
+            code, output = self.pipeline.run_process(['/usr/bin/printf', '一\\r二\\n三'], stream=True)
+        self.assertEqual((code, output), (0, '一\r二\n三'))
+        self.assertEqual([c.args[0] for c in log.call_args_list], ['一', '二', '三'])
+
+    def test_deadline_still_applies_after_eof_and_to_inherited_pipe(self):
+        from music_core import ProcessInterrupted
+        for script in ('exec 1>&- 2>&-; exec /bin/sleep 10', '/bin/sleep 10 & exit 0'):
+            with self.subTest(script=script), self.assertRaisesRegex(ProcessInterrupted, '超时'):
+                self.pipeline.run_process(['/bin/sh', '-c', script], timeout=0.15)
+
+    def test_force_stop_reaches_all_workers(self):
+        import concurrent.futures
+        import threading
+        from music_core import ProcessInterrupted
+        started = threading.Barrier(3, timeout=5)
+        with patch.object(self.pipeline, 'log', side_effect=lambda line: started.wait()), \
+                concurrent.futures.ThreadPoolExecutor(max_workers=2) as workers:
+            command = ['/bin/sh', '-c', 'echo ready; exec /bin/sleep 10']
+            tasks = [workers.submit(self.pipeline.run_process, command, stream=True) for _ in range(2)]
+            started.wait()
+            self.pipeline.force_stop()
+            for task in tasks:
+                with self.assertRaisesRegex(ProcessInterrupted, '强制终止'):
+                    task.result(timeout=5)
+        self.assertTrue(self.pipeline.stop.is_set())
+
+
 class UnicodeFilesystemTests(unittest.TestCase):
     @unittest.skipUnless(sys.platform == "darwin", "APFS symlink safety")
     def test_private_cleanup_leaves_linked_library_untouched(self):
