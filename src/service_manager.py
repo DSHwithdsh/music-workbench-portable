@@ -106,10 +106,21 @@ def missing_feature(message):
         "未安装适用于 linux", "未启用"))
 
 
+def _probe_message(result):
+    message = output(result).casefold()
+    if result.returncode and any(token in message for token in (
+            "e_accessdenied", "status_access_denied", "0x80070005", "0xd0000022",
+            "access is denied", "拒绝访问")):
+        # A blocked caller cannot determine feature state. Do not offer DISM.
+        raise PermissionError("Windows 拒绝访问 WSL。请用当前用户运行 wsl --list --verbose，"
+                              "检查工作台的访问权限后重试。")
+    return message
+
+
 def list_distributions():
     try:
         result = probe(["--list", "--quiet"])
-        message = output(result).casefold()
+        message = _probe_message(result)
         if missing_feature(message):
             return 1, []
         if any(s in message for s in ("no installed distributions", "没有已安装的分发",
@@ -118,9 +129,12 @@ def list_distributions():
         if result.returncode == 0:
             return 0, [line.strip() for line in decode(result.stdout).splitlines() if line.strip()]
         status = probe(["--status"])
-        if status.returncode == 0 and not missing_feature(output(status)):
+        if missing_feature(_probe_message(status)):
+            return 1, []
+        if status.returncode == 0:
             return 0, []
-        return 1, []
+        raise OSError(f"无法查询 WSL 状态（列表返回 {result.returncode}，状态返回 {status.returncode}）。"
+                      "请检查 wsl --status 后重试。")
     except FileNotFoundError:
         return 1, []
 
