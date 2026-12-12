@@ -1,6 +1,6 @@
 # macOS 0.3.4 发布复验
 
-从交接提交 `8d95f8a` 继续。本记录适用于 macOS。后续按双端发布计划单独移植 Windows 公共修复。正式发布须单独确认。
+从交接提交 `8d95f8a` 继续。本记录对应 Mac 首发构建 304.1。后续双端构建另行记录。
 
 ## 复现与修复
 
@@ -42,6 +42,6 @@
 
 两个临时系统从同一个 DMG 提取内层应用，生成相同 ZIP `7349372b…`，分别制作并安装未签名的测试 PKG。静态清单和实际安装收据分开保存。候选使用独立安装路径，启动时使用隔离状态。共存验证不包括两个版本同时写同一配置，也不代表原位升级、开发者签名或公证。正式附件仅准备 DMG 和对应 SHA-256 文件。
 
-以 `ae97f3d` 的两端更新器模拟 latest 分别为 0.3.3 和 0.3.4，前者均返回已是最新，后者均提示更新。本次计划随 Windows 0.3.4 共同发布。旧版手柄连接后切走前台的问题见 [#2](https://github.com/DSHwithdsh/music-workbench-portable/issues/2)，未在 0.3.4 复现或宣称修复。
+以 `ae97f3d` 的两端更新器模拟 latest 分别为 0.3.3 和 0.3.4，前者均返回已是最新，后者均提示更新。首发时为避免 Windows 误报，Latest 暂留在 0.3.3。旧版手柄连接后切走前台的问题见 [#2](https://github.com/DSHwithdsh/music-workbench-portable/issues/2)，未在 0.3.4 复现或宣称修复。
 
 [macOS 27 磁盘组合](b7c1ada/storage/storage-matrix.json)全部通过。应用和音乐库分别放在 APFS 与挂载的 exFAT 测试卷，四种组合各 278 项、零跳过。[正常退出](b7c1ada/storage/launcher-exit.json)确认主程序、监控进程和内层镜像释放。[Docker 安装](b7c1ada/storage/docker-install.json)及凭据助手通过，临时机引擎未就绪，未部署实际下载服务。[独立 Linux ARM 离线服务测试](b7c1ada/storage/service-startup.json)使用合成输入通过。未使用真实账号登录或下载。

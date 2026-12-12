@@ -1,11 +1,11 @@
 # Music 工作台开发入口
 
-本仓库同时维护 Windows x64 和 Apple Silicon macOS。接手时先读 [维护交接](HANDOVER.md)，再查看当前任务涉及的平台代码。当前正式版为 [v0.3.3](https://github.com/DSHwithdsh/music-workbench-portable/releases/tag/v0.3.3)。
+本仓库同时维护 Windows x64 和 Apple Silicon macOS。接手时先读 [维护交接](HANDOVER.md)，再查看当前任务涉及的平台代码。Mac 正式版为 [v0.3.4](https://github.com/DSHwithdsh/music-workbench-portable/releases/tag/v0.3.4)，Windows 正式版为 [v0.3.3](https://github.com/DSHwithdsh/music-workbench-portable/releases/tag/v0.3.3)。
 
 ## 在哪里修改
 
 - Windows 桌面入口在 `src/portable_entry.py`，主界面在 `src/apple_music_ui.py`。构建与验证命令见 [Windows 指南](packaging/windows/README.md)。
-- Mac 桌面入口在 `macos-v0.3/src/mac_entry.py`，AppKit 原生控件由 `macos-v0.3/native_*.m` 和 `macos-v0.3/src/mac_*.py` 接入。参照 [Mac 验收资料](validation/macos-v0.3.3/README.md)。历史移植位于 `macos-v0.2/`。
+- Mac 桌面入口在 `macos-v0.3/src/mac_entry.py`，AppKit 原生控件由 `macos-v0.3/native_*.m` 和 `macos-v0.3/src/mac_*.py` 接入。参照 [Mac 验收资料](validation/macos-v0.3.4/RELEASE-CHECK.md)。历史移植位于 `macos-v0.2/`。
 - 两个平台各自打包自己的 Python 源码。修改共享的标签、流水线或更新规则时，请检查两个目录中的同名模块和测试；平台差异见 [维护交接](HANDOVER.md)。
 
 ## 现有用户依赖的行为
