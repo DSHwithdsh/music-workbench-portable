@@ -6,15 +6,17 @@ Music 工作台把 AMDL 下载、fre:ac 本地转码、标签与歌词编辑放�
 
 ## 下载与安装
 
-[Mac 0.3.4 正式版](https://github.com/DSHwithdsh/music-workbench-portable/releases/tag/v0.3.4) 已发布，见[更新日志](CHANGELOG-v0.3.4.md)和[公开附件校验记录](validation/releases/v0.3.4.json)。Windows 仍为 0.3.3。两端共用 Latest，Mac 用户暂请通过下方链接手动更新。
+[双端 0.3.4 发布页](https://github.com/DSHwithdsh/music-workbench-portable/releases/tag/v0.3.4) · [更新日志](CHANGELOG-v0.3.4.md) · [文件大小与 SHA-256](validation/releases/v0.3.4.json)
+
+已安装 Mac 0.3.4 首发版（304.1）的用户请手动下载 304.2 并替换应用。版本号相同，更新检查不会再次提醒。
 
 | 平台 | 下载文件 | 使用方式 |
 | --- | --- | --- |
-| Windows 10 / 11 x64 | [安装程序](https://github.com/DSHwithdsh/music-workbench-portable/releases/download/v0.3.3/MusicWorkbench-0.3.3-Setup-x64.exe) | 运行 EXE，按向导安装或更新。 |
-| Windows 10 / 11 x64 | [便携版 ZIP](https://github.com/DSHwithdsh/music-workbench-portable/releases/download/v0.3.3/MusicWorkbench-0.3.3-Portable-Windows-x64.zip) | 完整解压到可写目录，双击 MusicWorkbench.exe。 |
+| Windows 10 / 11 x64 | [安装程序](https://github.com/DSHwithdsh/music-workbench-portable/releases/download/v0.3.4/MusicWorkbench-0.3.4-Setup-x64.exe) | 运行 EXE，按向导安装或更新。 |
+| Windows 10 / 11 x64 | [便携版 ZIP](https://github.com/DSHwithdsh/music-workbench-portable/releases/download/v0.3.4/MusicWorkbench-0.3.4-Portable-Windows-x64.zip) | 完整解压到可写目录，双击 MusicWorkbench.exe。 |
 | macOS / Apple Silicon | [0.3.4 DMG](https://github.com/DSHwithdsh/music-workbench-portable/releases/download/v0.3.4/MusicWorkbench-0.3.4-arm64.dmg) | 打开 DMG，将 MusicWorkbench.app 拖到应用程序目录或外置盘。 |
 
-Windows 文件的 SHA-256 校验值见[0.3.3 发布页](https://github.com/DSHwithdsh/music-workbench-portable/releases/tag/v0.3.3)。Windows 安装和升级方式见[使用说明](使用说明.md)。Mac 的安装步骤、服务准备和日常操作见 [Mac 安装说明](macos-v0.3/Mac安装说明.txt)和 [Mac 使用说明](macos-v0.3/Mac使用说明.txt)。
+Windows 安装和升级方式见[使用说明](使用说明.md)。Mac 的安装步骤、服务准备和日常操作见 [Mac 安装说明](macos-v0.3/Mac安装说明.txt)和 [Mac 使用说明](macos-v0.3/Mac使用说明.txt)。
 
 ## 工作台功能
 
@@ -23,15 +25,15 @@ Windows 文件的 SHA-256 校验值见[0.3.3 发布页](https://github.com/DSHwi
 - **音乐库**支持按专辑或曲目浏览、搜索、试听与按标签归档。上述本地功能可独立于下载服务使用。
 - **Apple Music 下载**需要用户自己的有效订阅。Windows 使用 WSL1，Mac 使用 Docker Desktop，可从工作台准备本机下载环境。
 
-Windows 安装目录和 Mac DMG 中都附有「更新日志.md」。自动补全的字段保留规则、按系统显示的更新弹窗和 Mac 原生界面改动见 [v0.3.3 更新日志](CHANGELOG-v0.3.3.md)。
+两端首次启动会显示各自平台的更新内容，同一版本只提醒一次。Windows 下载服务使用 WSL1，Mac 版采用 ad hoc 签名，未经 Apple 公证。
 
 ## 源码、构建与验收
 
 | 平台 | 源码与构建 | 验收记录 |
 | --- | --- | --- |
-| Windows x64 | [工作台源码](src)、[重建指南](packaging/windows/README.md)、[构建输入摘要](BUILD-INFO.json) | [Windows 0.3.3 本地验收摘要](validation/v0.3.3.json) |
-| macOS arm64 | [Mac 源码和构建入口](macos-v0.3)、[GitHub Actions 工作流](.github/workflows/build-macos-v02.yml) | [macOS 15 和 27 复验](validation/macos-v0.3.4/RELEASE-CHECK.md) |
+| Windows x64 | [工作台源码](src)、[重建指南](packaging/windows/README.md)、[构建输入摘要](BUILD-INFO.json) | [Windows 11 真机](validation/windows/v0.3.4-desktop.md) · [正式构建](validation/v0.3.4.json) |
+| macOS arm64 | [Mac 源码和构建入口](macos-v0.3)、[GitHub Actions 工作流](.github/workflows/build-macos-v02.yml) | [macOS 15 和 27 复验](validation/macos-v0.3.4/UNIFIED.md) |
 
-Windows 安装版与便携版均验证了按系统显示更新、同版本只提醒一次，以及 FLAC、ALAC/MP4 和 WAV 的标签与封面保护。安装升级使用 v0.3.2 作为起点。Mac 验收记录包含 AppKit 原生页面交互、系统盘和 exFAT 卷的组合，以及窗口最小化后的恢复结果。
+Windows 本轮真机验收覆盖 Windows 11 x64。Windows 10 未纳入测试。Mac 已在 Apple Silicon 上验证 macOS 15 与 27、原生界面，以及 APFS 与 exFAT 卷的四种组合。
 
 第三方组件及许可证见[第三方说明](THIRD-PARTY.md)和发行包中的 licenses 目录。

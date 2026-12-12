@@ -1,46 +1,21 @@
 {
   "version": "0.3.4",
-  "sha256": "a95c1e0634090f78d1437feafd9bc28b4b1c1a56fd428a393147b634f3d3634b",
-  "bytes": 140354043,
-  "build_commit": "b7c1ada72627a4c8d5e0d8da34adceec60cfde19",
-  "actions_run": "https://github.com/DSHwithdsh/music-workbench-portable/actions/runs/48984921040",
-  "macOS_27_storage": [
-    {
-      "app_filesystem": "exfat",
-      "app": "/Volumes/MWEXFAT/应用程序 External/MusicWorkbench.app",
-      "library_filesystem": "exfat",
-      "library": "/Volumes/MWEXFAT/应用程序 External/离线音乐库",
-      "tests": 278,
-      "report": "self-test.json"
-    },
-    {
-      "app_filesystem": "exfat",
-      "app": "/Volumes/MWEXFAT/应用程序 External/MusicWorkbench.app",
-      "library_filesystem": "apfs",
-      "library": "/Users/runner/Music/工作台 验证音乐库",
-      "tests": 278,
-      "report": "exfat-to-apfs.json"
-    },
-    {
-      "app_filesystem": "apfs",
-      "app": "/Users/runner/Applications/MusicWorkbench.app",
-      "library_filesystem": "exfat",
-      "library": "/Volumes/MWEXFAT/应用程序 External/离线音乐库",
-      "tests": 278,
-      "report": "apfs-to-exfat.json"
-    },
-    {
-      "app_filesystem": "apfs",
-      "app": "/Users/runner/Applications/MusicWorkbench.app",
-      "library_filesystem": "apfs",
-      "library": "/Users/runner/Music/工作台 验证音乐库",
-      "tests": 278,
-      "report": "system-self-test.json"
-    }
-  ],
-  "native_gui": [
-    {
-      "host": "macOS-27.0.1-arm64-arm-64bit-Mach-O",
+  "build_number": "304.2",
+  "build_commit": "b50f8337f05196c74ff8957ee0d885f462d31b85",
+  "actions_run": "https://github.com/DSHwithdsh/music-workbench-portable/actions/runs/48994600570",
+  "sha256": "f2f8a63fa77f2f46999726e25d21c067bcc82891d000d220b86442916628b37a",
+  "bytes": 140325271,
+  "signing": "ad hoc",
+  "notarized": false,
+  "source_tests": 279,
+  "frozen_tests": 279,
+  "first_launch": "Mac only, once per version",
+  "install": {
+    "clean": {
+      "os": "15.8.3",
+      "inventory_entries": 1038,
+      "runtime_zip": "00cf8ce76fbeea8b1a702877c82a9af2820ad9900ae4692e3c9816c9d6833290",
+      "gui": "NSVisualEffectView",
       "pages": [
         "discover",
         "library",
@@ -49,11 +24,24 @@
         "convert",
         "settings"
       ],
-      "material": "NSGlassEffectView",
-      "report": "storage/gui-smoke.json"
+      "playback": [
+        {
+          "format": ".wav",
+          "pause_resume": true,
+          "finished": true
+        },
+        {
+          "format": ".opus",
+          "pause_resume": true,
+          "finished": true
+        }
+      ]
     },
-    {
-      "host": "macOS-27.0.1-arm64-arm-64bit-Mach-O",
+    "coexist": {
+      "os": "27.0.1",
+      "inventory_entries": 1038,
+      "runtime_zip": "00cf8ce76fbeea8b1a702877c82a9af2820ad9900ae4692e3c9816c9d6833290",
+      "gui": "NSGlassEffectView",
       "pages": [
         "discover",
         "library",
@@ -62,69 +50,50 @@
         "convert",
         "settings"
       ],
-      "material": "NSGlassEffectView",
-      "report": "storage/system-gui-smoke.json"
-    },
-    {
-      "host": "macOS-15.8.3-arm64-arm-64bit-Mach-O",
-      "pages": [
-        "discover",
-        "library",
-        "tags",
-        "queue",
-        "convert",
-        "settings"
+      "playback": [
+        {
+          "format": ".wav",
+          "pause_resume": true,
+          "finished": true
+        },
+        {
+          "format": ".opus",
+          "pause_resume": true,
+          "finished": true
+        }
       ],
-      "material": "NSVisualEffectView",
-      "report": "clean/gui-smoke.json"
-    },
-    {
-      "host": "macOS-27.0.1-arm64-arm-64bit-Mach-O",
-      "pages": [
-        "discover",
-        "library",
-        "tags",
-        "queue",
-        "convert",
-        "settings"
-      ],
-      "material": "NSGlassEffectView",
-      "report": "coexist/gui-smoke.json"
-    }
-  ],
-  "normal_quit": {
-    "exfat": {
-      "route": "WM_DELETE_WINDOW",
-      "window_destroyed": true,
-      "gui_pid": 16742,
-      "launcher_pid": 16742,
-      "monitor_pid": 16768,
-      "runtime_mount": "/private/var/folders/5n/5t77mfb93jd7q8v9s6f0dn0m0000gn/T/MusicWorkbench-mounts/45D9959C-1425-4CCB-89AE-2D94699B6951-1000015-13/volume",
-      "explicit_doctor_with_running_gui": true,
-      "app_exited": true,
-      "monitor_exited": true,
-      "runtime_unmounted": true,
-      "runtime_image_detached": true,
-      "app_volume_available": true,
-      "cleanup_wait_seconds": 0.36
-    },
-    "apfs": {
-      "route": "WM_DELETE_WINDOW",
-      "window_destroyed": true,
-      "gui_pid": 32616,
-      "launcher_pid": 32616,
-      "monitor_pid": 33000,
-      "runtime_mount": "/private/var/folders/5n/5t77mfb93jd7q8v9s6f0dn0m0000gn/T/MusicWorkbench-mounts/45D9959C-1425-4CCB-89AE-2D94699B6951-100000d-1fa22a/volume",
-      "explicit_doctor_with_running_gui": true,
-      "app_exited": true,
-      "monitor_exited": true,
-      "runtime_unmounted": true,
-      "runtime_image_detached": true,
-      "app_volume_available": true,
-      "cleanup_wait_seconds": 0.37
+      "v033_unchanged": true
     }
   },
-  "signing": "ad hoc",
-  "Apple_Music_account_download": "not exercised",
-  "evidence_directory": "validation/macos-v0.3.4/b7c1ada"
+  "account_download": "not exercised",
+  "evidence_directory": "validation/macos-v0.3.4/b50f833",
+  "storage": [
+    {
+      "app_filesystem": "exfat",
+      "library_filesystem": "exfat",
+      "tests": 279
+    },
+    {
+      "app_filesystem": "exfat",
+      "library_filesystem": "apfs",
+      "tests": 279
+    },
+    {
+      "app_filesystem": "apfs",
+      "library_filesystem": "exfat",
+      "tests": 279
+    },
+    {
+      "app_filesystem": "apfs",
+      "library_filesystem": "apfs",
+      "tests": 279
+    }
+  ],
+  "launcher_cleanup": true,
+  "docker": {
+    "engine_ready": false,
+    "official_checksum_verified": true,
+    "installed_signature_and_arm64_verified": true
+  },
+  "offline_arm_service": "passed"
 }
