@@ -5,10 +5,21 @@ import os
 import sys
 import tempfile
 import time
+from mac_files import remove_private_tree
+from contextlib import contextmanager
+
+
+@contextmanager
+def sandbox(folder):
+    path = tempfile.mkdtemp(dir=folder, prefix="更新 & # ")
+    try:
+        yield path
+    finally:
+        remove_private_tree(path)
 
 
 def exercise(folder, fail):
-    with tempfile.TemporaryDirectory(dir=folder, prefix="更新 & # ") as temp:
+    with sandbox(folder) as temp:
         root = Path(temp)
         stage = root / ".mwb-update-test"
         app = root / "工作 台.app"

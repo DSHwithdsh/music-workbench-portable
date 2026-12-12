@@ -51,7 +51,8 @@ def main(archive, digest):
     with tempfile.TemporaryDirectory(dir='/private/tmp', prefix='mwb-portable-') as tmp:
         work = Path(tmp).resolve()
         (work / 'build').mkdir()
-        shutil.copyfile(BASE / 'launcher.m', work / 'launcher.m')
+        for name in ('launcher.m', 'native_update.m'):
+            shutil.copyfile(BASE / name, work / name)
         stage = work / 'stage'
         stage.mkdir()
         run('ditto', '-x', '-k', archive, work / 'source')

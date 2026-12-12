@@ -12,7 +12,18 @@ static BOOL same(NSString *path, struct stat original) {
 }
 
 static BOOL moveNew(NSString *a, NSString *b) {
-    return renamex_np(a.fileSystemRepresentation, b.fileSystemRepresentation, RENAME_EXCL) == 0;
+    const char *src = a.fileSystemRepresentation, *dst = b.fileSystemRepresentation;
+    if (!renamex_np(src, dst, RENAME_EXCL)) return YES;
+    if (errno != ENOTSUP && errno != EINVAL && errno != ENOSYS) { perror("exclusive move"); return NO; }
+    // FSKit exFAT lacks RENAME_EXCL. Reserve an empty directory exclusively.
+    // POSIX directory rename cannot replace another file or populated folder.
+    if (mkdir(dst,0700)) return NO;
+    struct stat placeholder;
+    if (lstat(dst,&placeholder)) return NO;
+    if (!rename(src,dst)) return YES;
+    perror("reserved move");
+    if (same(b,placeholder)) rmdir(dst);
+    return NO;
 }
 
 static NSTask *launch(NSString *app, NSString *token) {
