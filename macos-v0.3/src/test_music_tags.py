@@ -90,6 +90,75 @@ class TagTests(unittest.TestCase):
         with patch("music_tags.ROOT", self.base):
             return TagWriter(self.settings)
 
+    def test_translation_described_frames_back_cover_and_pcm_survive_edit(self):
+        from mutagen.id3 import APIC, COMM, USLT
+        path = self.source("mp3")
+        audio = mutagen.File(path)
+        audio.tags.add(COMM(encoding=3, desc="iTunSMPB", lang="eng", text=["gapless"]))
+        audio.tags.add(COMM(encoding=3, desc="", lang="jpn", text=["別の備考"]))
+        audio.tags.add(USLT(encoding=3, desc="", lang="jpn", text="原文"))
+        audio.tags.add(USLT(encoding=3, desc="translation", lang="eng", text="translation"))
+        audio.tags.add(APIC(encoding=3, mime="image/png", type=4, desc="Cover", data=self.cover))
+        audio.save()
+        before = path.read_bytes()
+        writer = self.writer()
+        record = writer.write(read_track(path), {"comment": "备注"}, "中文", "纯文本",
+                              self.cover, replace_lyrics=True)
+        tags = mutagen.File(path).tags
+        self.assertEqual(tags["COMM:iTunSMPB:eng"].text, ["gapless"])
+        self.assertEqual(tags["USLT::jpn"].text, "原文")
+        self.assertEqual(tags["USLT:translation:eng"].text, "translation")
+        self.assertEqual(tags["USLT::und"].text, "中文")
+        self.assertEqual(sorted(int(f.type) for f in tags.getall("APIC")), [3, 4])
+        self.assertEqual(tags["APIC:Cover"].type, 4)
+        self.assertEqual(read_track(path)["lyrics"], "中文")
+        writer.restore(path, Path(record["backup"]) / "manifest.json")
+        self.assertEqual(before, path.read_bytes())
+        set_tags(path, {"comment": "备注"})
+        set_tags(path, {"comment": ""})
+        self.assertEqual(read_track(path)["comment"], "別の備考")
+        self.assertEqual(mutagen.File(path).tags["COMM:iTunSMPB:eng"].text, ["gapless"])
+        set_tags(path, {"lyrics": "新主歌词"})
+        set_tags(path, {"lyrics": ""})
+        self.assertEqual(read_track(path)["lyrics"], "原文")
+        self.assertEqual(mutagen.File(path).tags["USLT:translation:eng"].text, "translation")
+
+    def test_secondary_flac_and_mp4_artwork_survives_front_replacement(self):
+        from mutagen.flac import Picture
+        from mutagen.mp4 import MP4Cover
+        for ext in ("flac", "m4a"):
+            path = self.source(ext)
+            audio = mutagen.File(path)
+            second = (self.fixtures / "large.jpg").read_bytes()
+            if ext == "flac":
+                pic = Picture()
+                pic.type, pic.mime, pic.data = 4, "image/jpeg", second
+                audio.add_picture(pic)
+            else:
+                audio["covr"] = [MP4Cover(second), MP4Cover(second)]
+            audio.save()
+            self.writer().write(read_track(path), {}, cover=self.cover)
+            out = mutagen.File(path)
+            self.assertEqual([p.data for p in out.pictures] if ext == "flac" else list(out["covr"]),
+                             [self.cover, second])
+
+    def test_unrelated_receipt_cannot_be_restored(self):
+        path = self.source("flac")
+        writer = self.writer()
+        record = writer.write(read_track(path), {"title": "更改"})
+        manifest = Path(record["backup"]) / "manifest.json"
+        data = json.loads(manifest.read_text(encoding="utf-8"))
+        other = path.parent.resolve() / "other.amdl.json"
+        other.write_bytes(b"{}")
+        data["originals"][str(other)] = {"sha256": None, "backup": None}
+        data["after_sha256"][str(other)] = file_hash(other)
+        manifest.write_text(json.dumps(data), encoding="utf-8")
+        before = file_hash(path)
+        with self.assertRaisesRegex(ValueError, "无关"):
+            writer.restore(path, manifest)
+        self.assertEqual(other.read_bytes(), b"{}")
+        self.assertEqual(file_hash(path), before)
+
     def test_actual_tag_cover_synced_lyrics_roundtrip_and_pcm(self):
         for extension in ("m4a", "flac", "mp3"):
             with self.subTest(extension=extension):

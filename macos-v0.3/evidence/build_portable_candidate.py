@@ -68,7 +68,7 @@ def main(archive, digest):
         finally:
             build.BASE = BASE
         (stage / 'Applications').symlink_to('/Applications')
-        docs = {'更新日志.md': build.CHANGELOG, **{n: BASE / n for n in ('Mac安装说明.txt','Mac使用说明.txt')}}
+        docs = {'更新日志.md': build.mac_changelog(), **{n: BASE / n for n in ('Mac安装说明.txt','Mac使用说明.txt')}}
         for name, source in docs.items():
             shutil.copyfile(source, stage / name)
         disk = work / f'MusicWorkbench-{build.VERSION}-local-portable-arm64.dmg'

@@ -1,7 +1,7 @@
-"""Build a LOCAL CANDIDATE from current sources + the official, SHA-pinned 0.3.3 DMG.
+"""Build a LOCAL CANDIDATE from current sources + the official, SHA-pinned 0.3.4 DMG.
 
 Run on arm64 with a trusted CPython >=3.11 with Tk, e.g.:
-  python3 -IB build_local_candidate.py /path/to/MusicWorkbench-0.3.3-arm64.dmg
+  python3 -IB build_local_candidate.py /path/to/MusicWorkbench-0.3.4-arm64.dmg
 An isolated APFS temp tree holds Python, signed bundles and symlinks. The output
 under build/local-candidates is always marked candidate. This is NOT the formal
 release test suite. Nothing here launches a GUI, prepares Docker or logs in.
@@ -25,8 +25,8 @@ SOURCE = Path(__file__).resolve().parent
 sys.path.insert(0, str(SOURCE))
 import build_macos as recipe
 
-BASELINE = '83c2abad8c237014ba133065b6249683e59783d63144de88547cf3116d3d9298'
-SIGNED_DOWNLOADER = '6cfa1140e6c7f70f7ff285c5438c57c23b2c98e63c97d4d4a2388a4045bbbf86'
+BASELINE = 'f2f8a63fa77f2f46999726e25d21c067bcc82891d000d220b86442916628b37a'
+SIGNED_DOWNLOADER = '9c5a30743b56c0ecbefe3a86b615d69b5be5dda9a85af7d6082819a748dc19b8'
 WHEELS = {
     'altgraph-0.17.5-py2.py3-none-any.whl': 'f3a22400bce1b0c701683820ac4f3b159cd301acab067c51c653e06961600597',
     'macholib-1.16.4-py2.py3-none-any.whl': 'da1a3fa8266e30f0ce7e97c6a54eefaae8edd1e5f86f3eb8b95457cae90265ea',
@@ -135,7 +135,7 @@ def diagnose(app, work, out, mode):
     report = out / (mode + '-doctor.json')
     recipe.run([entry, '--doctor', report], env=env, stdin=subprocess.DEVNULL, timeout=180)
     data = json.loads(report.read_text())
-    if (data['status'], data['frozen'], data['machine']) != ('passed', True, 'arm64') or data['launch_executable'] != str(entry):
+    if (data['status'], data['frozen'], data['machine']) != ('passed', True, 'arm64') or not entry.samefile(data['launch_executable']):
         raise RuntimeError('Unexpected doctor result: ' + mode)
 
 
@@ -212,7 +212,7 @@ def build(work, out, cache, disk, baseline_hash, runtime_only, static_only=False
     base, sources = snapshot(work)
     recipe.BASE, recipe.RES, recipe.CHANGELOG = base, base / 'resources', base.parent / recipe.CHANGELOG.name
     (base / 'build').mkdir()
-    manifest = dict(channel='local-candidate', baseline={'release': 'v0.3.3', 'sha256': baseline_hash}, wheels=WHEELS,
+    manifest = dict(channel='local-candidate', baseline={'release': 'v0.3.4', 'sha256': baseline_hash}, wheels=WHEELS,
                     sources=sources, staging_fs=fs, host=platform.platform(), python=sys.version,
                     python_sha256=recipe.sha(sys.executable), inputs={}, deferred=['full self-test (Tk)', 'GUI smoke', 'storage matrix', 'real account/service'])
     def save():
@@ -282,8 +282,8 @@ def build(work, out, cache, disk, baseline_hash, runtime_only, static_only=False
     (stage / 'Applications').symlink_to('/Applications', target_is_directory=True)
     for name in ('Mac安装说明.txt', 'Mac使用说明.txt'):
         copy_file(base / name, stage / name)
-    copy_file(recipe.CHANGELOG, stage / '更新日志.md')
-    (stage / '本地候选.txt').write_text('本地候选包：仅非交互验证，不是正式发布。\n')
+    copy_file(recipe.mac_changelog(), stage / '更新日志.md')
+    (stage / '本地候选.txt').write_text('本地候选包，仅供测试。\n')
     dmg = work / f'MusicWorkbench-{recipe.VERSION}-local-candidate-arm64.dmg'
     recipe.run(['hdiutil', 'create', '-fs', 'HFS+', '-volname', f'MusicWorkbench {recipe.VERSION} Candidate', '-srcfolder', stage, '-format', 'UDZO', dmg])
     # Verify the actual file delivered on the user's volume, not just the staging copy.
@@ -296,7 +296,7 @@ def build(work, out, cache, disk, baseline_hash, runtime_only, static_only=False
         info = plistlib.loads((installed / 'Contents/Info.plist').read_bytes())
         if (info['CFBundleShortVersionString'], info['MusicWorkbenchBuildChannel']) != (recipe.VERSION, 'local-candidate'):
             raise RuntimeError('Candidate version/channel mismatch')
-        if (installed.parent / '更新日志.md').read_bytes() != recipe.CHANGELOG.read_bytes():
+        if (installed.parent / '更新日志.md').read_bytes() != recipe.mac_changelog().read_bytes():
             raise RuntimeError('Candidate changelog mismatch')
         recipe.run(['lipo', installed / 'Contents/MacOS/MusicWorkbench', '-verify_arch', 'arm64'])
         with mounted(installed / 'Contents/Resources/WorkbenchRuntime.dmg', work / 'candidate-inner') as runtime:
@@ -322,7 +322,7 @@ def main():
     disk = args.baseline.resolve(strict=True)
     digest = recipe.sha(disk)
     if digest != BASELINE:
-        raise SystemExit('Not the official v0.3.3 baseline DMG: ' + digest)
+        raise SystemExit('Not the official v0.3.4 baseline DMG: ' + digest)
     root = SOURCE / 'build/local-candidates'
     root.mkdir(parents=True, exist_ok=True)
     out = Path(tempfile.mkdtemp(dir=root, prefix='candidate-'))

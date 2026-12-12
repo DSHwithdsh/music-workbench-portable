@@ -287,9 +287,10 @@ def _set_fields(audio, changes):
             frame = {"comment": COMM, "lyrics": USLT}.get(field) or ID3_CLASSES[legacy]
             if frame in (COMM, USLT):
                 # Described frames may contain translations, iTunNORM or gapless playback metadata.
-                for item in tags.getall(frame.__name__):
-                    if not item.desc and (not value or item.lang == "und"):
-                        del tags[item.HashKey]
+                frames = [f for f in tags.getall(frame.__name__) if not f.desc]
+                if not value and frames:
+                    shown = next((f for f in frames if f.lang == "und"), frames[0])
+                    del tags[shown.HashKey]
                 if value:
                     tags.add(frame(encoding=3, desc="", lang="und", text=value if frame is USLT else [value]))
             else:
@@ -351,9 +352,22 @@ def set_tags(path, fields, lyrics="", cover=None):
         _set_cover(audio, cover)
         changed = True
     if changed:
+        # Clearing the displayed language may reveal a different one on reopen.
+        preserved = {}
+        if isinstance(audio, (MP3, WAVE)):
+            for key, frame in (("lyrics", "USLT"), ("comment", "COMM")):
+                if changes.get(key) == "":
+                    preserved[key] = (frame, {f.HashKey: f.text for f in audio.tags.getall(frame)})
         audio.save()
-        saved = read_audio_fields(_open_audio(path))
+        reopened = _open_audio(path)
+        saved = read_audio_fields(reopened)
         for field, value in changes.items():
+            if field in preserved:
+                frame, expected = preserved[field]
+                remaining = reopened.tags.getall(frame) if reopened.tags else []
+                if {f.HashKey: f.text for f in remaining} != expected:
+                    raise ValueError("清空字段时其他语言标签发生变化：" + field)
+                continue
             if saved[field] != value:
                 raise ValueError("该格式无法保存此字段的值：" + field)
 
@@ -408,9 +422,9 @@ class TagWriter:
                         try:
                             data = json.loads(receipt.read_text(encoding="utf-8"))
                             source = data.get("source", {}).get("path")
-                            if source:
+                            if source and Path(source).is_absolute():
                                 self._receipt_sources.setdefault(path_spelling_key(Path(source).resolve()), set()).add(receipt)
-                        except (ValueError, OSError, TypeError):
+                        except (ValueError, OSError, TypeError, AttributeError, RuntimeError):
                             continue
         candidates.update(self._receipt_sources.get(path_spelling_key(path), set()))
         updates = {}
@@ -435,7 +449,7 @@ class TagWriter:
                 if changed:
                     updates[receipt] = (json.dumps(data, ensure_ascii=False, indent=2).encode("utf-8"),
                                         hashlib.sha256(raw).hexdigest())
-            except (ValueError, OSError, TypeError):
+            except (ValueError, OSError, TypeError, AttributeError, RuntimeError):
                 continue
         return updates
 
@@ -508,7 +522,7 @@ class TagWriter:
         originals, expected, applied = {}, {}, []
         try:
             for index, (target, temp) in enumerate(changes):
-                if target.is_symlink():
+                if _redirected(target):
                     raise ValueError("目标是符号链接，请选择原始文件")
                 previous = _existing_hash(target)
                 if previous != prior[target]:
@@ -521,7 +535,7 @@ class TagWriter:
                 originals[str(target)] = {"sha256": previous, "backup": str(saved) if previous else None}
                 expected[str(target)] = file_hash(temp) if temp else None
             for target, temp in changes:
-                if _existing_hash(target) != originals[str(target)]["sha256"]:
+                if _redirected(target) or _existing_hash(target) != originals[str(target)]["sha256"]:
                     raise ValueError("待写入文件被其他程序修改，已停止")
                 if temp:
                     if originals[str(target)]["sha256"] is None:
@@ -537,7 +551,7 @@ class TagWriter:
             return result
         except Exception:
             for target in reversed(applied):
-                if _existing_hash(target) != expected[str(target)]:
+                if _redirected(target) or _existing_hash(target) != expected[str(target)]:
                     raise RuntimeError("回滚时发现外部修改，请从标签备份手工恢复：" + str(backup))
                 saved = originals[str(target)]["backup"]
                 if saved:
@@ -550,6 +564,8 @@ class TagWriter:
 
     def restore(self, track_path, manifest_path):
         path = Path(track_path).resolve()
+        if Path(track_path).is_symlink() or Path(manifest_path).is_symlink():
+            raise ValueError("请使用原始音频和备份文件")
         manifest = Path(manifest_path).resolve()
         if manifest.name != "manifest.json" or not manifest.is_relative_to(self.backup_root.parent.resolve()):
             raise ValueError("请选择 tag-backups 中的 manifest.json")
@@ -567,7 +583,7 @@ class TagWriter:
             try:
                 for name, original in record["originals"].items():
                     target = Path(name)
-                    if target.is_symlink() or not target.is_absolute():
+                    if not target.is_absolute() or _redirected(target):
                         raise ValueError("备份目标路径无效")
                     target = target.resolve()
                     own_receipt = path.with_name(path.name + ".amdl.json")
@@ -575,7 +591,10 @@ class TagWriter:
                         if not target.name.endswith(".amdl.json") or not target.is_file():
                             raise ValueError("备份目标无效")
                         receipt = json.loads(target.read_text(encoding="utf-8"))
-                        if not same_path_spelling(Path(receipt.get("source", {}).get("path", "")).resolve(), path):
+                        source = receipt.get("source") if isinstance(receipt, dict) else None
+                        ref = source.get("path") if isinstance(source, dict) else None
+                        if (not isinstance(ref, str) or not Path(ref).is_absolute()
+                                or not same_path_spelling(Path(ref).resolve(), path)):
                             raise ValueError("备份收据与所选音频无关")
                     if _existing_hash(target) != record["after_sha256"][name]:
                         raise ValueError("备份后文件已修改，请重新选择备份")
@@ -583,12 +602,17 @@ class TagWriter:
                         raise ValueError("备份缺少原始音频")
                     temp = None
                     if original["backup"]:
-                        saved = Path(original["backup"]).resolve()
+                        saved = Path(original["backup"])
+                        if not saved.is_absolute() or saved.is_symlink():
+                            raise ValueError("备份文件路径无效")
+                        saved = saved.resolve()
                         if not same_path_spelling(saved.parent, manifest.parent) or file_hash(saved) != original["sha256"]:
                             raise ValueError("备份内容校验失败")
                         temp = target.with_name(".tag-restore-" + uuid.uuid4().hex + target.suffix)
                         temporary.append(temp)
                         shutil.copy2(saved, temp)
+                        if file_hash(temp) != original["sha256"]:
+                            raise ValueError("备份内容在复制期间变化")
                         if target == path:
                             self.pipeline.validate_audio(temp)
                             if self.pipeline.pcm_hash(temp) != pcm or self.pipeline.probe(temp) != self.pipeline.probe(path):
@@ -600,6 +624,12 @@ class TagWriter:
             finally:
                 for temp in temporary:
                     temp.unlink(missing_ok=True)
+
+
+def _redirected(path):
+    # Commit targets were canonicalized at preview time. Recheck parent links
+    # before publication and rollback, allowing equivalent APFS spellings.
+    return path.is_symlink() or not same_path_spelling(path.parent.resolve(strict=True), path.parent)
 
 
 def _existing_hash(path):

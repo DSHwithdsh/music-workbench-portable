@@ -797,18 +797,24 @@ class MusicApp:
         self.append_log(f"任务 {self.pipeline.id} 开始。输出目录：{destination}")
 
         def worker():
+            def log_error(message):
+                try:
+                    self.pipeline.log(message)
+                except OSError:
+                    self.events.put(("log", redact(message)))
+
             fatal = ""
             try:
                 work(self.pipeline)
             except Exception as exc:
                 fatal = str(exc)
-                self.pipeline.log("任务错误：" + fatal)
+                log_error("任务错误：" + fatal)
             finally:
                 if downloading and settings.auto_close_service_after_download:
                     try:
                         self.close_download_service(self.pipeline)
                     except Exception as exc:
-                        self.pipeline.log(f"自动关闭解密服务失败：{exc}")
+                        log_error(f"自动关闭解密服务失败：{exc}")
                 try:
                     report = self.pipeline.finish(fatal)
                     self.events.put(("done", report))

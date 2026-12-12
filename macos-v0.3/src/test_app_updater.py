@@ -28,7 +28,7 @@ class UpdateTests(unittest.TestCase):
         for current, status in (("0.2.2", "update_available"), ("0.3.0", "up_to_date"), ("1.0.0", "up_to_date")):
             data = release("v0.3.0", "MusicWorkbench-0.3.0-arm64.dmg")
             page = data["assets"][0]["browser_download_url"]
-            with patch.object(updater, "urlopen", return_value=io.BytesIO(json.dumps(data).encode())) as fetch:
+            with patch.object(updater, "urlopen", return_value=io.BytesIO(json.dumps([data]).encode())) as fetch:
                 result = updater.check_for_updates(current_version=current, timeout=0.3)
             self.assertEqual(result, {"status": status, "latest": "v0.3.0", "url": page})
             self.assertEqual(fetch.call_args.kwargs["timeout"], 0.3)
@@ -40,41 +40,68 @@ class UpdateTests(unittest.TestCase):
 
     def test_release_pages_share_timeout_budget(self):
         with patch.object(updater, "monotonic", side_effect=[10, 12, 16]), \
-             patch.object(updater, "_release_json", side_effect=[{}, [{}] * 30]) as fetch:
+             patch.object(updater, "_release_json", side_effect=[[{}] * 30, [{}] * 30]) as fetch:
             self.assertEqual(updater.check_latest_release()["status"], "error")
         self.assertEqual([call.args[1] for call in fetch.call_args_list], [5.0, 3.0])
 
     def test_invalid_json_and_tags(self):
-        for data in (b"html", b"[]", b"{}", b'{"tag_name":"nightly"}'):
+        for data in (b"html", b"{}", b'{"tag_name":"nightly"}'):
             with patch.object(updater, "urlopen", side_effect=lambda *args, **kwargs: io.BytesIO(data)):
                 self.assertEqual(updater.check_latest_release()["status"], "error")
 
-    def test_repository_with_only_preview_releases(self):
-        missing = HTTPError(updater.API_URL, 404, "not found", {}, None)
-        feed = [release("v0.2.0", "MusicWorkbench-0.2.0-arm64.dmg", prerelease=True),
-                release("v0.4.0", "MusicWorkbench-0.4.0-arm64.dmg", draft=True),
-                release("v0.2.1", "MusicWorkbench-0.2.1-arm64.dmg", prerelease=True),
-                {"tag_name": "unversioned"}]
-        with patch.object(updater, "urlopen", side_effect=[missing, io.BytesIO(json.dumps(feed).encode())]) as fetch:
-            result = updater.check_latest_release("0.2.0")
-        self.assertEqual((result["status"], result["latest"], result["prerelease"]), ("update_available", "v0.2.1", True))
-        self.assertIn("/releases?", fetch.call_args.args[0].full_url)
+    def test_staggered_platform_releases_across_pages(self):
+        old = release("v0.3.4", "MusicWorkbench-0.3.4-arm64.dmg")
+        win = self.platform_release("2.0.0", "windows")
+        mac = self.platform_release("0.3.6")
+        mac["body"] = "## Windows 安装版和便携版\nWindows only\n## Apple Silicon Mac\nMac only"
+        for encoded in (False, True):
+            if encoded:
+                for item in mac["assets"]:
+                    item["browser_download_url"] = item["browser_download_url"].replace("+", "%2B")
+            with patch.object(updater, "_release_json", side_effect=[[win] * 29 + [old], [mac]]) as fetch:
+                result = updater.check_latest_release("0.3.5")
+            self.assertEqual(result, dict(status="update_available", latest="v0.3.6+macos",
+                                            url=mac["assets"][0]["browser_download_url"], notes="Mac only"))
+            self.assertNotIn("/latest", fetch.call_args_list[0].args[0])
+            self.assertIn("page=2", fetch.call_args.args[0])
+        mac["tag_name"] = "v0.3.6%2Bmacos"
+        with patch.object(updater, "_release_json", return_value=[mac, old]):
+            self.assertEqual(updater.check_latest_release("0.3.6")["status"], "up_to_date")
 
+    def test_notes_are_limited_to_selected_version_and_platform(self):
+        body = ("# Music 工作台 v0.3.7\n## Apple Silicon Mac\nFuture\n"
+                "# Music 工作台 v0.3.6\n## Windows 安装版和便携版\nOther\n## Apple Silicon Mac\nCurrent")
+        with patch.object(updater, "_release_json", return_value=[dict(self.platform_release("0.3.6"), body=body)]):
+            self.assertEqual(updater.check_latest_release()["notes"], "Current")
+        with patch.object(updater, "_release_json", return_value=[dict(self.platform_release("0.3.8"), body=body)]):
+            self.assertNotIn("notes", updater.check_latest_release())
 
-    def test_windows_and_untrusted_downloads_are_not_offered(self):
-        windows = release("v1.0.0", "MusicWorkbench-1.0.0-Windows.exe")
-        intel = release("v0.6.0", "MusicWorkbench-0.6.0-x86_64.dmg")
-        bad = release("v0.5.0", "MusicWorkbench-0.5.0-arm64.dmg")
-        bad["assets"][0]["browser_download_url"] = "https://outside.invalid/installer.dmg"
-        mac = release("v0.4.0", "MusicWorkbench-0.4.0-arm64.dmg")
-        for feed, expected in (([windows, intel, bad, mac], "update_available"), ([windows, intel, bad], "no_mac_release")):
-            with patch.object(updater, "_release_json", side_effect=[windows, feed]):
-                result = updater.check_for_updates()
-            self.assertEqual(result["status"], expected)
-            if expected == "update_available":
-                self.assertEqual(result["url"], mac["assets"][0]["browser_download_url"])
-            else:
-                self.assertNotIn("url", result)
+    @staticmethod
+    def platform_release(version, platform="macos"):
+        tag = "v" + version + "+" + platform
+        name = f"MusicWorkbench-{version}-arm64.dmg"
+        entry = release(tag, name)
+        entry["assets"].extend(release(tag, name + ".sha256")["assets"])
+        return entry
+
+    def test_reject_incomplete_or_non_mac_releases(self):
+        fresh = lambda: self.platform_release("1.0.0")
+        missing, partial, wrong, outside, zero = (fresh() for _ in range(5))
+        missing["assets"].pop()
+        partial["assets"][0]["state"] = "new"
+        wrong["assets"][0]["name"] = "MusicWorkbench-0.3.4-arm64.dmg"
+        outside["assets"][1]["browser_download_url"] = "https://outside.invalid/a"
+        zero["assets"][0]["size"] = 0
+        feed = [missing, partial, wrong, outside, zero, self.platform_release("1.0.0", "windows"),
+                dict(fresh(), draft=True), dict(fresh(), prerelease=True), None, {"tag_name": []},
+                release("v0.3.1", "MusicWorkbench-0.3.1-arm64.dmg", prerelease=True),
+                release("v0.3.6", "MusicWorkbench-0.3.6-arm64.dmg"),
+                release("v0.3.4", "MusicWorkbench-0.3.4-x86_64.dmg")]
+        with patch.object(updater, "_release_json", return_value=feed):
+            self.assertEqual(updater.check_latest_release(), {"status": "no_mac_release"})
+        feed.append(release("v0.3.4", "MusicWorkbench-0.3.4-arm64.dmg"))
+        with patch.object(updater, "_release_json", return_value=feed):
+            self.assertEqual(updater.check_latest_release()["latest"], "v0.3.4")
 
     def test_classified_update_errors(self):
         def http(code, headers=None):
@@ -93,9 +120,9 @@ class UpdateTests(unittest.TestCase):
 
     def test_actions_only_open_selected_repository_release(self):
         from release_notice import enabled_update_actions, perform_update_action, set_update_result
-        entry = release("v9.0.0", "MusicWorkbench-9.0.0-arm64.dmg", body="Fixture notes")
+        entry = dict(self.platform_release("9.0.0"), body="Fixture notes")
         entry["html_url"] = "https://example.invalid/untrusted"
-        with patch.object(updater, "_release_json", return_value=entry):
+        with patch.object(updater, "_release_json", return_value=[entry]):
             result = updater.check_latest_release()
         self.assertEqual(result["notes"], "Fixture notes")
         app = SimpleNamespace(root=object())
@@ -104,7 +131,7 @@ class UpdateTests(unittest.TestCase):
             set_update_result(app, result)
             self.assertEqual(enabled_update_actions(result), ("updateChanges", "updatePage"))
             perform_update_action(app, "updatePage")
-            opened.assert_called_once_with(updater.RELEASES + "/tag/v9.0.0")
+            opened.assert_called_once_with(updater.RELEASES + "/tag/v9.0.0%2Bmacos")
             set_update_result(app, {"status": "error", "message": "正在限流", "detail": "HTTP 429"})
             perform_update_action(app, "updatePage")
             perform_update_action(app, "updateDetails")

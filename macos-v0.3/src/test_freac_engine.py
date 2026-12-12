@@ -25,6 +25,14 @@ class ProfileTests(unittest.TestCase):
             sidecar.touch()
             self.assertEqual(engine._cue_audio(root / "整轨.cue", "original.wav", None), audio)
 
+    def test_cue_automatic_selection_ignores_symlink(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "another.wav").touch()
+            (root / "disc.wav").symlink_to(root / "another.wav")
+            with self.assertRaises(FileNotFoundError):
+                engine._cue_audio(root / "disc.cue", "missing.wav", None)
+
     def test_windows_relative_cue_reference_keeps_subfolder(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

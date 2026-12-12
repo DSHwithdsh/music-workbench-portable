@@ -8,10 +8,10 @@ from urllib.parse import quote
 from urllib.request import Request, urlopen
 
 
-APP_VERSION = "0.3.4"
+APP_VERSION = "0.3.5"
 REPOSITORY = "DSHwithdsh/music-workbench-portable"
 RELEASES = f"https://github.com/{REPOSITORY}/releases"
-API_URL = f"https://api.github.com/repos/{REPOSITORY}/releases/latest"
+API_URL = f"https://api.github.com/repos/{REPOSITORY}/releases"
 
 
 def parse_version(value):
@@ -44,20 +44,53 @@ def release_page(tag):
     return f"{RELEASES}/tag/{quote(tag, safe='')}"
 
 
-def _mac_download(release):
-    tag = release.get("tag_name", "")
-    if not isinstance(tag, str) or not isinstance(release.get("assets", []), list):
-        raise ValueError("GitHub 发布信息格式异常")
-    prefix = f"{RELEASES}/download/{quote(tag, safe='')}/"
-    for asset in release.get("assets", []):
-        if not isinstance(asset, dict) or not isinstance(asset.get("name"), str):
-            raise ValueError("GitHub 安装文件信息格式异常")
-        name = asset["name"]
-        if (re.fullmatch(r"MusicWorkbench[-_.A-Za-z0-9]*[-_](?:arm64|aarch64|universal(?:2)?)[-_.A-Za-z0-9]*\.dmg",
-                         name, re.I) and asset.get("state", "uploaded") == "uploaded"
-                and asset.get("browser_download_url") == prefix + quote(name, safe="")):
-            return asset["browser_download_url"]
-    return None
+def _mac_release(entry):
+    if not isinstance(entry, dict) or entry.get("draft") or entry.get("prerelease"):
+        return None
+    raw = entry.get("tag_name")
+    tag = re.sub(r"%2[Bb]", "+", raw) if isinstance(raw, str) else ""
+    match = re.fullmatch(r"v([0-9]+[.][0-9]+[.][0-9]+)([+]macos)?", tag)
+    if not match or not isinstance(entry.get("assets"), list):
+        return None
+    version, platform = match.groups()
+    try:
+        key = parse_version(version)
+    except ValueError:
+        return None
+    if not platform and key[:3] > (0, 3, 4):
+        return None
+    dmg = f"MusicWorkbench-{version}-arm64.dmg"
+    required = {dmg, dmg + ".sha256"} if platform else {dmg}
+    urls = {}
+    for asset in entry["assets"]:
+        if not isinstance(asset, dict) or asset.get("state", "uploaded") != "uploaded":
+            continue
+        name, url = asset.get("name"), asset.get("browser_download_url")
+        if not isinstance(name, str) or name not in required or not isinstance(url, str):
+            continue
+        if "size" in asset and (type(asset["size"]) is not int or asset["size"] <= 0):
+            continue
+        if re.sub(r"%2[Bb]", "+", url) == f"{RELEASES}/download/{tag}/{name}":
+            urls[name] = url
+    if required == urls.keys():
+        return key, tag, urls[dmg]
+
+
+def _mac_notes(body, version):
+    # Also handle the mixed-platform 0.3.4 release description.
+    if not isinstance(body, str):
+        return ""
+    # A pasted multi-version changelog must not leak notes from another release.
+    versions = re.split(r"(?m)^# Music 工作台 v([^\s]+)[ \t]*\r?$", body)
+    if len(versions) > 1:
+        body = next((text for name, text in zip(versions[1::2], versions[2::2])
+                     if name in (version, version + "+macos")), "")
+    sections = re.split(r"(?m)^## (.+)$", body)
+    blocks = list(zip(sections[1::2], sections[2::2]))
+    if any(re.search(r"Windows|Apple Silicon Mac|macOS", title, re.I) for title, _ in blocks):
+        return "\n".join(text.strip() for title, text in blocks
+                         if re.search(r"macOS|Apple Silicon Mac|^通用$", title, re.I) and "windows" not in title.lower())
+    return body.strip()
 
 
 ERROR_HINTS = {
@@ -78,50 +111,30 @@ def _error(reason, detail):
 def check_latest_release(current_version=APP_VERSION, *, url=API_URL, timeout=5.0):
     deadline = monotonic() + timeout
     try:
-        try:
-            release = _release_json(url, timeout)
-        except HTTPError as exc:
-            if exc.code != 404 or not url.endswith("/releases/latest"):
-                raise
-            exc.close()
-            release = {}
-        if not isinstance(release, dict):
-            raise ValueError("GitHub 发布信息无效")
-        download = _mac_download(release)
-        if not download:
-            # A Windows-only release can be newer than the latest Mac package.
-            candidates = []
-            page = 1
-            while True:
-                remaining = deadline - monotonic()
-                if remaining <= 0:
-                    raise TimeoutError("检查更新超时")
-                feed = _release_json(url.removesuffix("/latest") + f"?per_page=30&page={page}", remaining)
-                if not isinstance(feed, list):
-                    raise ValueError("GitHub 版本列表无效")
-                for entry in feed:
-                    if not isinstance(entry, dict) or entry.get("draft"):
-                        continue
-                    try:
-                        version = parse_version(entry.get("tag_name"))
-                    except ValueError:
-                        continue
-                    asset = _mac_download(entry)
-                    if asset:
-                        candidates.append((not entry.get("prerelease"), version, entry, asset))
-                if len(feed) < 30:
-                    break
-                page += 1
-            if not candidates:
-                return {"status": "no_mac_release"}
-            _, _, release, download = max(candidates, key=lambda item: item[:2])
-        latest = release["tag_name"]
-        newer = is_newer_version(latest, current_version)
+        best = None
+        page = 1
+        while True:
+            remaining = timeout if page == 1 else deadline - monotonic()
+            if remaining <= 0:
+                raise TimeoutError("检查更新超时")
+            feed = _release_json(f"{url}?per_page=30&page={page}", remaining)
+            if not isinstance(feed, list):
+                raise ValueError("GitHub 版本列表无效")
+            for entry in feed:
+                candidate = _mac_release(entry)
+                if candidate and (not best or candidate > best):
+                    best, selected = candidate, entry
+            if len(feed) < 30:
+                break
+            page += 1
+        if not best:
+            return {"status": "no_mac_release"}
+        key, latest, download = best
+        newer = key > parse_version(current_version)
         result = {"status": "update_available" if newer else "up_to_date", "latest": latest, "url": download}
-        if release.get("prerelease"):
-            result["prerelease"] = True
-        if newer and isinstance(release.get("body"), str) and release["body"].strip():
-            result["notes"] = release["body"].strip()
+        notes = _mac_notes(selected.get("body"), latest[1:].split("+")[0])
+        if newer and notes:
+            result["notes"] = notes
         return result
     except HTTPError as exc:
         exc.close()

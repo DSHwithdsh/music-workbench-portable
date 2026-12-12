@@ -324,12 +324,12 @@ def rename_new(source, destination):
     return identity
 
 
-def atomic_json(path: Path, data):
+def atomic_json(path: Path, data, *, exclusive=False):
     path.parent.mkdir(parents=True, exist_ok=True)
     temp = path.with_name(path.name + "." + uuid.uuid4().hex + ".tmp")
     try:
         temp.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
-        os.replace(temp, path)
+        (rename_new if exclusive else os.replace)(temp, path)
     finally:
         temp.unlink(missing_ok=True)
 
@@ -567,9 +567,13 @@ class Pipeline:
                 row.update(update)
                 self.emit("queue_item", dict(row))
         if line:
-            with self.lock:
-                with self.log_path.open("a", encoding="utf-8") as handle:
+            try:
+                with self.lock, self.log_path.open("a", encoding="utf-8") as handle:
                     handle.write(f"[{datetime.now():%H:%M:%S}] {line}\n")
+            except OSError:
+                if not getattr(self, "log_write_failed", False):
+                    self.log_write_failed = True
+                    self.emit("log", "日志文件写入失败，任务将继续运行。")
             self.emit("log", line)
 
     @staticmethod
@@ -698,9 +702,17 @@ class Pipeline:
         info, identity = prepared
         preset = result_id or profile.id
         receipt = target.with_name(target.name + ".amdl.json")
+        if target.is_symlink() or receipt.is_symlink() or (receipt.exists() and not target.exists()):
+            raise FileExistsError(f"目标或校验记录存在冲突，未覆盖：{target}")
         spec = {"version": 2, "encoder": profile.format, "bitrate": profile.bitrate,
                 "compression": profile.compression, "vbr_quality": profile.vbr_quality, "dsp": dataclasses.asdict(dsp)}
         if profile.format == "aac":
+            # AAC-LC allows 6144 bits per channel per 1024 samples. FFmpeg
+            # silently caps higher requests at our error-only log level.
+            rate = info.rate if dsp.sample_rate == "original" else int(dsp.sample_rate)
+            channels = 1 if info.layout in ("mono", "1 channels") else 2
+            if profile.bitrate * 1000 > 6 * min(rate, 96000) * channels:
+                raise ValueError(f"{rate} Hz、{channels} 声道无法达到 AAC {profile.bitrate} kb/s，请降低码率或提高输出采样率")
             spec["aac_encoder"] = self.settings.aac_encoder
         if segment:
             spec.update(interval=[segment.start_sec, segment.end_sec], cue=cue_spec)
@@ -757,9 +769,11 @@ class Pipeline:
                       "sha256": file_hash(staged), "created": datetime.now().isoformat()}
             published = rename_new(staged, target)
             try:
-                atomic_json(receipt, record)
-            except OSError:
-                _unlink_if_owned(target, published)
+                atomic_json(receipt, record, exclusive=True)
+            except Exception:
+                # A competing writer may have edited the same inode in place.
+                if not target.is_symlink() and target.is_file() and file_hash(target) == record["sha256"]:
+                    _unlink_if_owned(target, published)
                 raise
             if not segment:
                 for suffix in (".lrc", ".txt"):
@@ -882,10 +896,20 @@ class Pipeline:
                 return []
             try:
                 for record in json.loads(report.read_text(encoding="utf-8")).get("downloads", []):
-                    if record.get("url") in wanted and record.get("verified") and record["status"] == "完成":
+                    if record.get("url") in wanted and record.get("verified") and record.get("status") == "完成":
                         receipts.setdefault(record["url"], record["verified"])
             except (ValueError, OSError, AttributeError, TypeError):
                 continue
+        def verified_output(entry):
+            raw = Path(entry["path"])
+            if not raw.is_absolute() or raw.is_symlink():
+                return False
+            path = raw.resolve(strict=True)
+            return (path.is_relative_to(library)
+                    and not any(part.startswith(".") for part in path.relative_to(library).parts)
+                    and path.suffix.lower() in AUDIO_EXTENSIONS and path.is_file()
+                    and file_hash(path, cancel=self.stop) == entry["sha256"])
+
         for item in items:
             url = item["url"]
             verified = []
@@ -894,10 +918,9 @@ class Pipeline:
             if not item.get("retry"):
                 try:
                     receipt = receipts.get(url, [])
-                    if receipt and all(Path(r["path"]).resolve().is_relative_to(library)
-                                       and file_hash(r["path"], cancel=self.stop) == r["sha256"] for r in receipt):
+                    if isinstance(receipt, list) and receipt and all(map(verified_output, receipt)):
                         verified = [r["path"] for r in receipt]
-                except (KeyError, TypeError, OSError):
+                except (KeyError, TypeError, OSError, ValueError):
                     pass
                 if not verified:
                     for path in candidates.get(url, []):
