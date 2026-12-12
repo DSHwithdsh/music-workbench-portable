@@ -1,0 +1,27 @@
+name: Build MusicWorkbench 0.3.4 for Windows x64
+on:
+  workflow_dispatch:
+  push:
+    branches: [dev/macos-0.3.4]
+    paths: ['src/**', 'packaging/windows/**', 'packaging/v0.2-local/installer.iss', 'validation/windows/**', '.github/workflows/build-windows.yml']
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 45
+    env:
+      PYTHONUTF8: '1'
+      PYTHONDONTWRITEBYTECODE: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.14.7'
+          architecture: x64
+      - name: Check desktop and build dependencies
+        run: |
+          python -c "import tkinter as tk; root=tk.Tk(); root.update(); print(root.winfo_screenwidth(), root.winfo_screenheight()); root.destroy()"
+          python -m pip install -r packaging/windows/requirements.txt
+          Get-ChildItem 'C:\Program Files*\Inno Setup*\ISCC.exe','C:\Program Files*\Inno Setup*\Languages\ChineseSimplified.isl'
+          choco search innosetup --exact
