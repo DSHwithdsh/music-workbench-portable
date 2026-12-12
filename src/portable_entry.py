@@ -33,6 +33,24 @@ def self_test(report_path):
 
 
 def main():
+    if sys.argv[1:2] == ["--apply-update"]:
+        import windows_update
+        windows_update.helper(int(sys.argv[2]), Path(sys.argv[3]).resolve())
+        return
+    if sys.argv[1:2] == ["--update-probe"]:
+        import app_updater
+        import apple_music_ui
+        import tkinter as tk
+        if sys.argv[2] != app_updater.APP_VERSION:
+            raise SystemExit(2)
+        window = tk.Tk()
+        window.withdraw()
+        window.destroy()
+        import windows_update
+        if ROOT != Path(sys.executable).resolve().parent or windows_update.version(ROOT) != app_updater.APP_VERSION:
+            raise SystemExit(3)
+        windows_update.registration(ROOT, app_updater.APP_VERSION)
+        return
     if "--tag-self-test" in sys.argv or "--online-match-test" in sys.argv:
         # Redirected logs must support Chinese on non-Chinese Windows hosts.
         for stream in (sys.stdout, sys.stderr):
@@ -94,6 +112,9 @@ def main():
         return
     if "--doctor" in sys.argv or "--service" in sys.argv:
         raise SystemExit("Unsupported desktop option")
+    import threading
+    import windows_update
+    threading.Thread(target=windows_update.cleanup, daemon=True).start()
     from apple_music_ui import main as ui_main
     ui_main()
 
@@ -106,7 +127,7 @@ if __name__ == "__main__":
         folder = ROOT / "diagnostics"
         folder.mkdir(exist_ok=True)
         (folder / "startup-error.log").write_text(error, encoding="utf-8")
-        if not any(flag in sys.argv for flag in ("--self-test", "--gui-smoke", "--tag-self-test", "--online-match-test")):
+        if not any(flag in sys.argv for flag in ("--self-test", "--gui-smoke", "--tag-self-test", "--online-match-test", "--update-probe")):
             import tkinter.messagebox
             tkinter.messagebox.showerror("Music 工作台", "启动失败，详见 diagnostics/startup-error.log\n" + error[-1200:])
         sys.exit(1)

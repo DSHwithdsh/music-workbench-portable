@@ -1,8 +1,8 @@
-name: Build MusicWorkbench 0.3.5 for Windows x64
+name: Build MusicWorkbench 0.3.6 for Windows x64
 on:
   workflow_dispatch:
   push:
-    branches: [dev/windows-0.3.5]
+    branches: [dev/windows-0.3.6]
     paths: ['src/**', 'packaging/windows/**', 'packaging/v0.2-local/installer.iss', 'validation/windows/**', '.github/workflows/build-windows.yml']
 permissions:
   contents: read
@@ -41,8 +41,8 @@ jobs:
           if ($recipe -notcontains 'AppId={{536C28F7-AC48-4543-A0DE-918B0E87D7CB}') { throw 'Unexpected AppId' }
       - name: Check upgrade, normal startup, codecs, frozen and source suites
         run: |
-          curl.exe --retry 3 -fsSL https://github.com/DSHwithdsh/music-workbench-portable/releases/download/v0.3.4/MusicWorkbench-0.3.4-Setup-x64.exe -o previous.exe
-          python validation/windows/verify_release.py --previous-setup previous.exe --previous-version 0.3.4 --previous-sha256 cdfae4babc8e1ea07856a52fede7a43a915f31a2bb121ace61d55e4fa5879bd2 --zip build/portable/MusicWorkbench-0.3.5-Portable-Windows-x64.zip --setup build/installer/release/MusicWorkbench-0.3.5-Setup-x64.exe --output build/check
+          curl.exe --retry 3 -fsSL https://github.com/DSHwithdsh/music-workbench-portable/releases/download/v0.3.5%2Bwindows/MusicWorkbench-0.3.5-Setup-x64.exe -o previous.exe
+          python validation/windows/verify_release.py --previous-setup previous.exe --previous-version 0.3.5 --previous-sha256 cc596b40a2b795b6b961bb8f828796bfe03557623c45f239ab3bd63dfd39c3e7 --zip build/portable/MusicWorkbench-0.3.6-Portable-Windows-x64.zip --setup build/installer/release/MusicWorkbench-0.3.6-Setup-x64.exe --output build/check
       - name: Collect source failures independently of frozen checks
         if: failure()
         run: |
@@ -67,7 +67,7 @@ jobs:
             build/check/**/logs/*.json
       - uses: actions/upload-artifact@v4
         with:
-          name: MusicWorkbench-0.3.5-Windows-x64
+          name: MusicWorkbench-0.3.6-Windows-x64
           if-no-files-found: error
           path: |
             build/portable/*.zip*

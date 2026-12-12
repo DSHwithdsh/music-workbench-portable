@@ -14,6 +14,7 @@ from tkinter import filedialog, messagebox, scrolledtext, ttk
 
 from release_notice import ReleaseNotice
 import app_updater
+import update_dialog
 import credentials_store
 import service_manager
 from music_library_ui import LibraryBrowser
@@ -195,7 +196,7 @@ class AppleMusicApp(MusicApp):
         self.startup_open_pending = False
         if interactive:
             self.root.after(500, self.load_recent)
-            self.root.after(1200, self.check_updates)
+            self.root.after(1200, lambda: self.check_updates(automatic=True) if update_dialog.automatic(ROOT) else None)
 
     def _widget_styles(self):
         px = self.px
@@ -295,7 +296,7 @@ class AppleMusicApp(MusicApp):
         self.update_badge = Pill(sidebar, SIDE, SELECTED, SELECTED, px)
         self.release_button = tk.Button(self.update_badge, text="发现新版本 ↗", relief="flat", bg=SELECTED,
                                         fg="#ad1733", activebackground=SELECTED, borderwidth=0, cursor="hand2",
-                                        command=lambda: webbrowser.open(self.release_url) if self.release_url else None)
+                                        command=self.open_update)
         self.release_button.pack(padx=px(10), pady=px(2))
         main = ttk.Frame(shell)
         main.pack(side="left", fill="both", expand=True)
@@ -955,6 +956,15 @@ class AppleMusicApp(MusicApp):
         self.check_button = ttk.Button(update, text="检查更新", command=self.check_updates)
         ttk.Button(update, text="本版更新日志", command=self.show_changelog).pack(side="right")
         self.check_button.pack(side="right")
+        self.auto_updates = tk.BooleanVar(self.root, value=update_dialog.automatic(ROOT))
+        def save_check_preference():
+            try:
+                update_dialog.preference(ROOT, "disable-check", "" if self.auto_updates.get() else "1")
+            except OSError as exc:
+                self.auto_updates.set(update_dialog.automatic(ROOT))
+                messagebox.showerror("无法保存偏好", str(exc), parent=self.root)
+        ttk.Checkbutton(update, text="启动时自动检查", variable=self.auto_updates,
+                        command=save_check_preference).pack(side="right")
         tk.Label(update, textvariable=self.update_note, bg=CARD, fg=SECONDARY, font=(FONT, 10),
                  anchor="w", justify="left").pack(side="left", fill="x", expand=True, padx=px(0, 6))
         ttk.Label(content, text="搜索栏地区只影响目录检索；实际下载权限由账号决定。\n配置保存在安装目录；解密服务使用独立 WSL 环境。", style="Muted.TLabel").pack(anchor="w", pady=px(15))
@@ -1059,10 +1069,18 @@ class AppleMusicApp(MusicApp):
     def show_changelog(self):
         return self.release_notice.show()
 
-    def check_updates(self):
+    def open_update(self):
+        if getattr(self, "update_release", None):
+            from update_dialog import show
+            show(self, ROOT, self.update_release)
+        elif self.release_url:
+            webbrowser.open(self.release_url)
+
+    def check_updates(self, automatic=False):
         if not self.interactive or self.updating:
             return
         self.updating = True
+        self.automatic_check = automatic
         self.check_button.configure(state="disabled")
         self.update_note.set("正在检查更新…")
         def work():
@@ -1077,12 +1095,19 @@ class AppleMusicApp(MusicApp):
         self.check_button.configure(state="normal")
         status = result["status"]
         if status == "update_available":
+            self.update_release = result.get("release")
             self.release_url = result["url"]
             label = result["latest"] + (" 预览版" if result.get("prerelease") else "")
             self.update_note.set("有可用更新 · " + label)
             self.release_button.configure(text=label + " ↗")
             self.update_badge.pack(side="bottom", padx=self.px(10), pady=self.px(3))
+            if self.update_release:
+                if not getattr(self, "automatic_check", False) or (
+                        not update_dialog.skipped(ROOT, result["latest"]) and not self.activity_busy()
+                        and not self.root.grab_current()):
+                    self.open_update()
         elif status == "up_to_date":
+            self.update_release = None
             self.release_url = None
             self.update_badge.pack_forget()
             self.update_note.set("已是最新版本 · " + app_updater.APP_VERSION)

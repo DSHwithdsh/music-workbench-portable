@@ -7,7 +7,7 @@ from urllib.parse import quote, unquote
 from urllib.request import Request, urlopen
 
 
-APP_VERSION = "0.3.5"
+APP_VERSION = "0.3.6"
 REPOSITORY = "DSHwithdsh/music-workbench-portable"
 RELEASES = f"https://github.com/{REPOSITORY}/releases"
 API_URL = f"https://api.github.com/repos/{REPOSITORY}/releases?per_page=100"
@@ -105,6 +105,9 @@ def check_latest_release(current_version=APP_VERSION, *, url=API_URL, timeout=5.
                   "latest": latest, "url": RELEASES + "/tag/" + quote(latest, safe="")}
         if not stable:
             result["prerelease"] = True
+        if result["status"] == "update_available" and latest.endswith(("+windows", "-windows")):
+            entry = next(item for item in published if _windows_release(item) == (key, latest))
+            result["release"] = entry
         return result
     except HTTPError as exc:
         exc.close()

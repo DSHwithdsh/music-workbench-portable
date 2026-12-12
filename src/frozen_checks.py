@@ -18,9 +18,10 @@ def run():
         import test_windows_login_ui
         import test_release_notice
         import test_pipeline
+        import test_windows_update
         from test_v030_workflows import LocalWorkflowTests
         suite = unittest.TestSuite(unittest.defaultTestLoader.loadTestsFromModule(module)
-                                   for module in (test_app_updater, test_ui_ctrl034, test_music_catalog, test_music_tags, test_pipeline, test_service_manager,
+                                   for module in (test_app_updater, test_windows_update, test_ui_ctrl034, test_music_catalog, test_music_tags, test_pipeline, test_service_manager,
                                                   test_windows_session, test_windows_login_ui, test_release_notice))
         for name in ("test_offline_gui_convert_cue_tags_library_release_check",
                      "test_automatic_completion_preserves_raw_tags_and_all_covers",
