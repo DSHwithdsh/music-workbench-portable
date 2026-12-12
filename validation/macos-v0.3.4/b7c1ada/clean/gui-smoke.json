@@ -1,0 +1,86 @@
+{
+  "title": "设置 · Music 工作台 v0.3.4",
+  "pages": [
+    "discover",
+    "library",
+    "tags",
+    "queue",
+    "convert",
+    "settings"
+  ],
+  "callback_errors": [],
+  "host": "macOS-15.8.3-arm64-arm-64bit-Mach-O",
+  "native_glass": {
+    "status": "fallback",
+    "material": "NSVisualEffectView",
+    "compact_task_strip": {
+      "tags": {
+        "strip_width": 802,
+        "controls": {
+          "stop": [
+            692,
+            98
+          ],
+          "view": [
+            588,
+            98
+          ],
+          "progress": [
+            508,
+            72
+          ]
+        }
+      },
+      "library": {
+        "strip_width": 802,
+        "controls": {
+          "stop": [
+            692,
+            98
+          ],
+          "view": [
+            588,
+            98
+          ],
+          "progress": [
+            508,
+            72
+          ]
+        }
+      },
+      "settings": {
+        "strip_width": 802,
+        "controls": {
+          "stop": [
+            692,
+            98
+          ],
+          "view": [
+            588,
+            98
+          ],
+          "progress": [
+            508,
+            72
+          ]
+        }
+      },
+      "determinate": {
+        "maximum": 8,
+        "value": 3,
+        "stop_disabled": true
+      },
+      "window_points": [
+        1004,
+        700
+      ]
+    },
+    "service_operations": 0
+  },
+  "download_environment_dialog": "passed",
+  "normal_quit": {
+    "route": "WM_DELETE_WINDOW",
+    "window_destroyed": true,
+    "gui_pid": 1934
+  }
+}

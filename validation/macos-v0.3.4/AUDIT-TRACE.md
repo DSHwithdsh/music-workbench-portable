@@ -1,5 +1,7 @@
 # 0.3.4 修复与证据对照
 
+> 本文保留交接候选及其验收方法。新构建的实测结果见[发布复验](RELEASE-CHECK.md)。
+
 本表按行为整理已能定位的修复，**不是原始 P0/P1/P2 清单**。工作区未找到可据以核对原优先级和条目编号的审计文件；不自行补编号，也不将未列出的条目标记为关闭。正式基线为 [0.3.3](../macos-v0.3.3/README.md)。
 
 工具栏回归：`test_native_toolbar_ignores_stale_catalog_selection`。新增设置保存回归：`test_manual_settings_errors_are_redacted_before_retry`、`test_studio_and_layout_save_errors_are_redacted_and_keep_settings`。

@@ -1,0 +1,33 @@
+{
+  "platform": "darwin",
+  "machine": "arm64",
+  "macOS": "15.8.3",
+  "frozen": false,
+  "probes": {
+    "ffmpeg": {
+      "executable": "/opt/homebrew/Cellar/ffmpeg/9.1/bin/ffmpeg",
+      "exit_code": 0,
+      "output": "ffmpeg version 9.1 Copyright (c) 2000-2026 the FFmpeg developers\nbuilt with Apple clang version 17.0.0 (clang-1700.6.4.2)\nconfiguration: --prefix=/opt/homebrew/Cellar/ffmpeg/9.1 --enable-shared --enable-pthreads --enable-version3 --cc=clang --host-cflags= --host-ldflags= --enable-ffplay --enable-gpl --enable-libsvtav1 --enable-libopus --enable-libx264 --enable-libmp3lame --enable-libdav1d --enable-libvmaf --enable-libvpx --enable-libx265 --enable-openssl --enable-videotoolbox --enable-audiotoolbox --disable-libxcb --disable-xlib --enable-neon\nlibavutil      61. 19.100 / 61. 19.100\nlibavcodec     63. 24.100 / 63. 24.100\nlibavformat    63. 16.100 / 63. 16.100\nlibavdevice    63.  5.100 / 63.  5.100\nlibavfilter    12.  8.100 / 12.  8.100\nlibswscale     10.  5.100 / 10.  5.100\nlibswresample   7.  6.100 /  7.  6.100\n\nExiting with exit code 0\n"
+    },
+    "freac_fdkaac": {
+      "executable": "/Users/runner/work/music-workbench-portable/music-workbench-portable/macos-v0.3/resources/tools/freac.app/Contents/MacOS/freaccmd",
+      "exit_code": 0,
+      "output": "++ WARN: cdio_get_default_device() - No CD/DVD/BD media - returning NULL\n++ WARN: cdio_get_default_device() - No CD/DVD/BD media - returning NULL\nfre:ac - free audio converter v1.1.7 (ARM64) command line interface\nCopyright (C) 2001-2023 Robert Kausch\n\nOptions for FDK-AAC Encoder v4.0.1:\n\n\t-m <val>\tAAC encoding mode: LC (Low Complexity), default\n\t\t\t                   HE (High Efficiency)\n\t\t\t                   HEv2 (High Efficiency v2)\n\t\t\t                   LD (Low Delay)\n\t\t\t                   ELD (Enhanced Low Delay)\n\n\t-b <val>\tBitrate per channel: 8 (min) - 256 (max), default 64\n\t--adts\t\tCreate ADTS AAC files (no MP4 container)\n"
+    },
+    "downloader_flags": {
+      "executable": "/Users/runner/work/music-workbench-portable/music-workbench-portable/macos-v0.3/build/source-test-state/tools/amdl/downloader",
+      "exit_code": 0,
+      "output": "Usage of /Users/runner/work/music-workbench-portable/music-workbench-portable/macos-v0.3/build/source-test-state/tools/amdl/downloader:\n  -aac-save-folder string\n    \tOverrides aac-save-folder from config (default \"downloads-aac\")\n  -aac-type string\n    \tAAC type (default \"aac-lc\")\n  -alac-max int\n    \tMax sample rate for ALAC (default 192000)\n  -alac-save-folder string\n    \tOverrides alac-save-folder from config (default \"downloads\")\n  -album-folder-format string\n    \tAlbum folder format (default \"{AlbumName}\")\n  -apple-master-choice string\n    \tApple Master tag\n  -artist-folder-format string\n    \tArtist folder format (default \"{UrlArtistName}\")\n  -atmos-max int\n    \tMax bitrate for Atmos (default 2768)\n  -atmos-save-folder string\n    \tOverrides atmos-save-folder from config (default \"downloads-atmos\")\n  -authorization-token string\n    \tAuthorization token (default \"your-authorization-token\")\n  -clean-choice string\n    \tClean tag\n  -codec-preference string\n    \tCodec preference\n  -cover-format string\n    \tCover art format (default \"jpg\")\n  -cover-size string\n    \tCover art size (default \"3000x3000\")\n  -decrypt-m3u8-port string\n    \tDecrypt M3U8 port (default \"127.0.0.1:10020\")\n  -dl-albumcover-for-playlist\n    \tDownload album cover for playlist\n  -embed-cover\n    \tEmbed cover art (default true)\n  -embed-lrc\n    \tEmbed lyrics (default true)\n  -emby-animated-artwork\n    \tSave animated artwork for Emby\n  -explicit-choice string\n    \tExplicit tag\n  -get-m3u8-from-device\n    \tGet M3U8 from device (default true)\n  -get-m3u8-mode string\n    \tGet M3U8 mode (default \"hires\")\n  -get-m3u8-port string\n    \tGet M3U8 port (default \"127.0.0.1:20020\")\n  -json-output\n    \tOutput metadata as JSON\n  -language string\n    \tLanguage\n  -limit-max int\n    \tLimit max characters in filename (default 200)\n  -lrc-format string\n    \tLyrics format (default \"lrc\")\n  -lrc-type string\n    \tLyrics type (default \"lyrics\")\n  -make-curator-folder\n    \tCreate curator folder structure\n  -max-memory-limit int\n    \tMax memory limit (default 256)\n  -media-user-token string\n    \tMedia user token (default \"your-media-user-token\")\n  -music-video\n    \tDownload a music video\n  -mv-audio-type string\n    \tMusic video audio type\n  -mv-file-format string\n    \tMusic video file format (default \"{ArtistName} - {VideoName}\")\n  -mv-max int\n    \tMax resolution for music videos\n  -mv-save-folder string\n    \tOverrides mv-save-folder from config (default \"downloads/Music Videos\")\n  -playlist-folder-format string\n    \tPlaylist folder format (default \"{PlaylistName}\")\n  -resolve-artist string\n    \tResolve artist discography\n  -save-animated-artwork\n    \tSave animated artwork\n  -save-artist-cover\n    \tSave artist cover\n  -save-lrc-file\n    \tSave lyrics file (default true)\n  -song\n    \tDownload a single song\n  -song-file-format string\n    \tSong file format (default \"{SongNumber}. {SongName}\")\n  -storefront string\n    \tStorefront (default \"us\")\n  -use-songinfo-for-playlist\n    \tUse song info for playlist\n"
+    },
+    "MP4Box": {
+      "executable": "/opt/homebrew/Cellar/gpac/26.07.0_2/bin/MP4Box",
+      "exit_code": 0,
+      "output": "MP4Box - GPAC version 26.07-revrelease\n(c) 2000-2024 Telecom Paris distributed under LGPL v2.1+ - https://gpac.io\n\nPlease cite our work in your research:\n\tGPAC Filters: https://doi.org/10.1145/3339825.3394929\n\tGPAC: https://doi.org/10.1145/1291233.1291452\n\nGPAC Configuration: --prefix=/opt/homebrew/Cellar/gpac/26.07.0_2 --mandir=/opt/homebrew/Cellar/gpac/26.07.0_2/share/man\nFeatures: GPAC_CONFIG_DARWIN GPAC_64_BITS GPAC_HAS_IPV6 GPAC_HAS_SSL GPAC_HAS_SOCK_UN GPAC_MINIMAL_ODF GPAC_HAS_QJS GPAC_HAS_JPEG GPAC_HAS_PNG GPAC_HAS_FFMPEG GPAC_HAS_JP2 GPAC_HAS_THEORA GPAC_HAS_VORBIS GPAC_HAS_HTTP2  \n"
+    }
+  },
+  "status": "passed",
+  "launch_executable": "/Users/runner/work/music-workbench-portable/music-workbench-portable/macos-v0.3/.venv/bin/python",
+  "docker_credential_helper": {
+    "status": "Docker Desktop not installed"
+  }
+}

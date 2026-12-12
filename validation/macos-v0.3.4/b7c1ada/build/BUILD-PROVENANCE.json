@@ -1,0 +1,19 @@
+{
+
+  "source_commit": "5e17b686ca4a01b0c0397f28061788b7c36d07d5",
+
+  "source_archive_sha256": "6770339006732ff00189e55216c1c3dec6d9d999676d4b83595e71f4b128fde8",
+
+  "downloader_sha256": "53cd31e0f5c66c2e827da15e5abdd30a77d0cb5fbe615288f7a325b099c3e9b1",
+
+  "GOOS": "darwin",
+
+  "GOARCH": "arm64",
+
+  "CGO_ENABLED": "0",
+
+  "go_version": "go1.27.3 windows/amd64",
+
+  "runtime_test": "cross-compiled only; target Mac acceptance tracked separately"
+
+}

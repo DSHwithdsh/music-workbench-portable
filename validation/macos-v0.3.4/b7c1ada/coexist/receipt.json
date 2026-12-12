@@ -1,0 +1,10 @@
+{
+  "zip_sha256": "7349372ba23894304d04817262082bb06eb1eea0a06daa6c426daec86aaccecf",
+  "app": "/Applications/MusicWorkbench 0.3.4 Candidate.app",
+  "inventory_entries": 1038,
+  "receipt": "local.musicworkbench.candidate",
+  "started": 1797085770,
+  "installed_at": 1797085778,
+  "version": "0.3.4",
+  "macos": "27.0.1"
+}
