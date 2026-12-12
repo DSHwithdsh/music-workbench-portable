@@ -529,18 +529,21 @@ class AppleMusicApp(MusicApp):
         self.log_toolbar = ttk.Frame(logs)
         self.log_toolbar.pack(fill="x")
         self.log_scroll_paused = False
+        self.service_log_expanded = False
         self.log_scroll_button = ttk.Button(self.log_toolbar, text="暂停自动滚动", command=self.toggle_log_scroll)
         self.log_scroll_button.pack(side="left")
-        ttk.Button(self.log_toolbar, text="复制任务日志", command=self.copy_task_log).pack(side="left", padx=px(5))
+        copy_log = ttk.Button(self.log_toolbar, text="复制任务日志", command=self.copy_task_log)
+        copy_log.pack(side="left", padx=px(5))
         self.log_view = scrolledtext.ScrolledText(logs, height=3, wrap="word", font=(FONT, 9),
                                                   background=CARD, foreground=SECONDARY, relief="flat", state="disabled")
         self.log_view.pack(fill="x")
         sections_slot = ttk.Frame(page)
         self.queue_native_slots = (actions_slot, sections_slot, log_slot)
-        self.queue_native_fallbacks = (row, bar)
+        self.queue_native_fallbacks = (row, bar, self.log_toolbar, self.log_view.frame)
         self.queue_action_buttons = {
             "queueStart": self.download_button, "queueRetry": self.retry_button, "queueMatch": self.tag_results_button,
             "queueReveal": reveal, "queueReports": reports, "queueLog": self.log_toggle, "queueCode": code,
+            "queueScroll": self.log_scroll_button, "queueCopy": copy_log,
         }
         self.queue_tabs = ttk.Notebook(page, style="Studio.TNotebook")
         self.queue_tabs.pack(fill="both", expand=True)
@@ -595,7 +598,7 @@ class AppleMusicApp(MusicApp):
         style.configure(name, tabmargins=0)
         self.queue_tabs.configure(style=name, takefocus=False)
         self.queue_native_slots[1].pack(fill="x", before=self.queue_tabs)
-        for host, height in zip(self.queue_native_slots, (38, 36, 36)):
+        for host, height in zip(self.queue_native_slots, (38, 36, 116)):
             host.configure(height=self.px(height))
             host.pack_propagate(False)
         for row in self.queue_native_fallbacks:
@@ -744,16 +747,18 @@ class AppleMusicApp(MusicApp):
                 self.update_queue_row(download_item(self.catalog_by_url.get(url, url)))
 
     def toggle_service_log(self):
-        if self.service_log.frame.winfo_manager():
-            self.service_log.pack_forget()
-            self.log_toolbar.pack(fill="x")
-            self.log_view.pack(fill="x")
-            self.log_toggle.configure(text="▸ 服务日志面板")
-        else:
+        self.service_log_expanded = not self.service_log_expanded
+        self.log_toggle.configure(text="▾ 服务日志面板" if self.service_log_expanded else "▸ 服务日志面板")
+        if getattr(self, "native_glass", None):
+            return
+        if self.service_log_expanded:
             self.log_toolbar.pack_forget()
             self.log_view.pack_forget()
             self.service_log.pack(fill="x")
-            self.log_toggle.configure(text="▾ 服务日志面板")
+        else:
+            self.service_log.pack_forget()
+            self.log_toolbar.pack(fill="x")
+            self.log_view.pack(fill="x")
 
     def open_service(self, *, require_confirmation=False):
         previous = self.service_session

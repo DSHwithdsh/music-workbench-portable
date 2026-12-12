@@ -25,7 +25,8 @@ def _load_library():
         "layout": (None, (handle,) + (number,) * 6),
         "search_layout": (None, (handle,) + (number,) * 6),
         "queue_layout": (None, (handle, integer) + (number,) * 6),
-        "queue_state": (None, (handle, integer, integer, integer)),
+        "queue_state": (None, (handle, integer, integer, integer, integer)),
+        "queue_log": (None, (handle, string)),
         "sidebar_state": (None, (handle, string, string, string, string, string, integer, string)),
         "search_state": (None, (handle, string, string, string, string, integer)),
         "search_value": (string, (handle, string)),
@@ -169,13 +170,21 @@ class MacGlass:
             self._schedule_layout()
         # Mask order is shared with native_glass.m. The Tk buttons still own
         # enablement, so a disabled task can never be run from the native bar.
-        keys = ("queueStart", "queueRetry", "queueMatch", "queueReveal", "queueReports", "queueLog", "queueCode")
+        keys = ("queueStart", "queueRetry", "queueMatch", "queueReveal", "queueReports", "queueLog", "queueCode",
+                "queueScroll", "queueCopy")
         enabled = sum(1 << index for index, key in enumerate(keys)
                       if not app.queue_action_buttons[key].instate(["disabled"]))
-        state = (enabled, app.queue_tabs.index("current"), bool(app.service_log.frame.winfo_manager()))
+        state = (enabled, app.queue_tabs.index("current"), app.service_log_expanded, app.log_scroll_paused)
+        changed_view = self.queue_state is None or self.queue_state[2] != app.service_log_expanded
         if state != self.queue_state:
             self.lib.mw_glass_queue_state(self.handle, *state)
             self.queue_state = state
+        # Keep the bounded Tk buffers as the source for copy and fallback. Only
+        # transfer text after a batch of writes or when switching log panels.
+        view = app.service_log if app.service_log_expanded else app.log_view
+        if changed_view or view.edit_modified():
+            self.lib.mw_glass_queue_log(self.handle, view.get("1.0", "end-1c").encode())
+            view.edit_modified(False)
 
     def _schedule_search(self, *_):
         if self.handle:

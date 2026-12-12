@@ -37,7 +37,7 @@
 @property (weak) MWChrome *chrome;
 @property (strong) MWDiscoverySurface *page, *footer;
 @property (strong) NSTableView *table;
-@property (strong) NSScrollView *scroll;
+@property (strong) MWTableScroll *scroll;
 @property (strong) NSImageView *cover, *headingIcon;
 @property (strong) NSTextField *heading,*kind,*title,*artist,*detail,*note,*hint,*phase,*outputLabel,*empty;
 @property (strong) NSButton *album,*tracks,*open,*library,*stop;
@@ -117,7 +117,7 @@
         item.target = self; item.representedObject = pair[1];
     }
     _table.menu = menu;
-    _scroll = [NSScrollView new]; _scroll.hasVerticalScroller = YES; _scroll.autohidesScrollers = YES;
+    _scroll = [MWTableScroll new]; _scroll.hasVerticalScroller = YES; _scroll.autohidesScrollers = YES;
     _scroll.documentView = _table; [_page addSubview:_scroll];
     _empty = MWEmptyLabel(_scroll, @"搜索歌曲、艺人、专辑或链接以查看结果。");
     _outputLabel = [self label:@"下载输出" size:12 weight:NSFontWeightSemibold color:NSColor.secondaryLabelColor parent:_footer];
@@ -333,6 +333,8 @@ const char *mw_discover_snapshot(void *handle) {
         @"radios":radios,@"backing_scale":@(d.chrome.window.backingScaleFactor),
         @"table":[d.table isKindOfClass:NSTableView.class] ? @"NSTableView" : @"",
         @"cover":NSStringFromClass(d.cover.class), @"cover_pixels":MWArtworkPixels(d.cover.image),
+        @"empty_frame":MWRect(d.empty.frame), @"body_frame":MWRect(d.scroll.contentView.frame),
+        @"header_frame":MWRect([d.table.headerView convertRect:d.table.headerView.bounds toView:d.scroll]),
         @"title":d.title.stringValue,@"empty_text":d.empty.hidden ? @"" : d.empty.stringValue,@"selected":[d selection],
         @"rows":@(d.table.numberOfRows),@"menu":d.table.menu.itemArray.count ? [d.table.menu.itemArray valueForKey:@"title"] : @[],
         @"album":MWControlInfo(d.album,d.album.title),@"open":MWControlInfo(d.open,d.open.title),

@@ -189,7 +189,8 @@ static void MWSetVisible(NSView *view, BOOL visible) {
 @property (strong) NSSegmentedControl *queueSegments;
 @property (weak) NSScrollView *taskTableScroll;
 @property (weak) NSScrollView *linksScroll;
-@property BOOL queueLogExpanded;
+@property BOOL queueLogExpanded, queueLogPaused;
+@property (strong) NSArray<NSScrollView *> *queueLogs;
 @property (copy) NSString *selected;
 @property (copy) NSArray<NSString *> *countryChoices;
 @property (strong) NSData *jsonBuffer;
@@ -245,7 +246,9 @@ static NSArray<NSArray<NSString *> *> *MWQueueItems(void) {
                   @[@"queueReveal", @"打开所在文件夹", @"所在文件夹", @"folder"],
                   @[@"queueReports", @"查看日志和报告", @"日志和报告", @"doc.text"],
                   @[@"queueLog", @"展开服务日志", @"服务日志", @"chevron.right"],
-                  @[@"queueCode", @"发送验证码", @"发送验证码", @"key"]];
+                  @[@"queueCode", @"发送验证码", @"发送验证码", @"key"],
+                  @[@"queueScroll", @"暂停自动滚动", @"暂停滚动", @"pause"],
+                  @[@"queueCopy", @"复制任务日志", @"复制日志", @"doc.on.doc"]];
     });
     return items;
 }
@@ -531,7 +534,7 @@ static NSView *MWGlass(NSView *content, CGFloat radius, NSVisualEffectMaterial m
     }
     if (previous) previous.nextKeyView = self.query;
     self.submit.nextKeyView = self.queueButtons[@"queueStart"] ?: self.buttons[@"discover"];
-    NSView *last = self.queueButtons[@"queueCode"] ?: self.submit;
+    NSView *last = self.queueButtons[@"queueCopy"] ?: self.submit;
     last.nextKeyView = self.buttons[@"discover"];
 }
 - (void)activate:(MWNavButton *)sender { [self emit:sender.key]; }
@@ -578,6 +581,28 @@ static NSView *MWGlass(NSView *content, CGFloat radius, NSVisualEffectMaterial m
         [segments setToolTip:labels[i] forSegment:i];
     }
     [self.queueGroups[1] addSubview:segments];
+    self.queueLogs = @[[NSTextView scrollableTextView], [NSTextView scrollableTextView]];
+    for (NSScrollView *scroll in self.queueLogs) {
+        scroll.borderType = NSNoBorder;
+        scroll.hasVerticalScroller = YES;
+        scroll.hasHorizontalScroller = NO;
+        scroll.autohidesScrollers = YES;
+        scroll.hidden = scroll != self.queueLogs.firstObject;
+        scroll.wantsLayer = YES;
+        scroll.layer.cornerRadius = 8;
+        scroll.layer.masksToBounds = YES;
+        NSTextView *text = scroll.documentView;
+        text.editable = NO;
+        text.selectable = YES;
+        text.richText = NO;
+        text.font = [NSFont monospacedSystemFontOfSize:12 weight:NSFontWeightRegular];
+        text.backgroundColor = scroll.backgroundColor = NSColor.controlBackgroundColor;
+        text.textColor = NSColor.labelColor;
+        text.textContainerInset = NSMakeSize(6, 7);
+        text.textContainer.widthTracksTextView = YES;
+        [text setAccessibilityLabel:scroll.hidden ? @"服务日志" : @"任务日志"];
+        [self.queueGroups[2] addSubview:scroll];
+    }
     NSView *previous = nil;
     for (NSArray<NSString *> *item in MWQueueItems()) {
         NSButton *button = [NSButton buttonWithTitle:item[1] target:self action:@selector(queueButtonPressed:)];
@@ -612,9 +637,18 @@ static NSView *MWGlass(NSView *content, CGFloat radius, NSVisualEffectMaterial m
         segments.frame = NSMakeRect(0, floor((height - h) / 2), w, h);
         return;
     }
-    NSInteger start = group == 0 ? 0 : 5, end = group == 0 ? 5 : 7;
-    CGFloat gap = 6, needed = 0, widths[7] = {0};
     NSArray *items = MWQueueItems();
+    NSInteger start = group == 0 ? 0 : 5, end = group == 0 ? 5 : (NSInteger)items.count;
+    if (group == 2) {
+        CGFloat bar = MIN(36, height);
+        for (NSScrollView *scroll in self.queueLogs)
+            scroll.frame = NSMakeRect(0, bar, width, MAX(0, height - bar - 4));
+        height = bar;
+        self.queueButtons[@"queueScroll"].hidden = self.queueLogExpanded;
+        self.queueButtons[@"queueCopy"].hidden = self.queueLogExpanded;
+        if (self.queueLogExpanded) end -= 2;
+    }
+    CGFloat gap = 6, needed = 0, widths[9] = {0};
     // Preserve full VoiceOver labels and help when narrow windows need shorter captions.
     for (NSInteger mode = 0; mode < 3; ++mode) {
         needed = gap * (end - start - 1);
@@ -622,6 +656,8 @@ static NSView *MWGlass(NSView *content, CGFloat radius, NSVisualEffectMaterial m
             NSArray *item = items[i];
             NSButton *button = self.queueButtons[item[0]];
             button.title = i == 5 && self.queueLogExpanded ? @"收起服务日志" : item[mode == 0 ? 1 : 2];
+            if ([item[0] isEqual:@"queueScroll"] && self.queueLogPaused)
+                button.title = mode == 0 ? @"恢复自动滚动" : @"恢复滚动";
             button.imagePosition = mode == 2 && i > start ? NSImageOnly : NSImageLeft;
             widths[i] = ceil(button.cell.cellSize.width) + 2;
             needed += widths[i];
@@ -782,13 +818,27 @@ void mw_glass_queue_layout(void *handle, int group, double x, double y, double w
     if (changed) [c layoutQueueGroup:group];
 }
 
-void mw_glass_queue_state(void *handle, int enabledMask, int selectedTab, int logExpanded) {
+void mw_glass_queue_state(void *handle, int enabledMask, int selectedTab, int logExpanded, int paused) {
     MWChrome *c = (__bridge MWChrome *)handle;
     if (!c || !NSThread.isMainThread) return;
     NSInteger bit = 0;
     for (NSArray *item in MWQueueItems()) c.queueButtons[item[0]].enabled = (enabledMask & (1 << bit++)) != 0;
     if (selectedTab == 0 || selectedTab == 1) c.queueSegments.selectedSegment = selectedTab;
+    if (c.queueLogPaused != (paused != 0)) {
+        c.queueLogPaused = paused != 0;
+        NSButton *toggle = c.queueButtons[@"queueScroll"];
+        toggle.image = MWSymbol(paused ? @"play" : @"pause", 13, NSFontWeightMedium);
+        toggle.toolTip = paused ? @"恢复自动滚动" : @"暂停自动滚动";
+        [toggle setAccessibilityLabel:toggle.toolTip];
+        if (!paused) {
+            NSTextView *text = c.queueLogs.firstObject.documentView;
+            [text scrollRangeToVisible:NSMakeRange(text.string.length, 0)];
+        }
+        [c layoutQueueGroup:2];
+    }
     if (c.queueLogExpanded != (logExpanded != 0)) {
+        c.queueLogs[0].hidden = logExpanded != 0;
+        c.queueLogs[1].hidden = logExpanded == 0;
         c.queueLogExpanded = logExpanded != 0;
         NSButton *log = c.queueButtons[@"queueLog"];
         NSString *label = c.queueLogExpanded ? @"收起服务日志" : @"展开服务日志";
@@ -797,6 +847,26 @@ void mw_glass_queue_state(void *handle, int enabledMask, int selectedTab, int lo
         [log setAccessibilityLabel:label];
         [c layoutQueueGroup:2];
     }
+}
+
+void mw_glass_queue_log(void *handle, const char *value) {
+    MWChrome *c = (__bridge MWChrome *)handle;
+    if (!c || !NSThread.isMainThread) return;
+    NSScrollView *scroll = c.queueLogs[c.queueLogExpanded ? 1 : 0];
+    NSTextView *text = scroll.documentView;
+    NSString *updated = MWText(value);
+    NSPoint origin = scroll.contentView.bounds.origin;
+    // Append in place to preserve selection. Replace only on buffer rotation.
+    if ([updated hasPrefix:text.string]) {
+        NSUInteger length = text.string.length;
+        [text replaceCharactersInRange:NSMakeRange(length, 0) withString:[updated substringFromIndex:length]];
+    } else {
+        text.string = updated;
+    }
+    if (c.queueLogExpanded || !c.queueLogPaused)
+        [text scrollRangeToVisible:NSMakeRange(updated.length, 0)];
+    else
+        [scroll.contentView scrollToPoint:origin];
 }
 
 void mw_glass_sidebar_state(void *handle, const char *selected, const char *service, const char *serviceState,
@@ -981,6 +1051,7 @@ static NSDictionary *MWQueueInfo(MWChrome *c) {
         info[@"title_rect"] = MWRect([button.cell titleRectForBounds:button.bounds]);
         info[@"image_rect"] = MWRect([button.cell imageRectForBounds:button.bounds]);
         info[@"symbol"] = button.image ? ([item[0] isEqualToString:@"queueLog"] && c.queueLogExpanded ? @"chevron.down" : item[3]) : @"";
+        if ([item[0] isEqual:@"queueScroll"] && c.queueLogPaused && button.image) info[@"symbol"] = @"play";
         info[@"tooltip"] = button.toolTip ?: @"";
         buttons[item[0]] = info;
     }
@@ -995,7 +1066,12 @@ static NSDictionary *MWQueueInfo(MWChrome *c) {
     }
     segments[@"labels"] = labels;
     segments[@"symbols"] = symbols;
-    return @{@"groups":groups, @"buttons":buttons, @"segments":segments, @"log_expanded":@(c.queueLogExpanded)};
+    NSScrollView *scroll = c.queueLogs[c.queueLogExpanded ? 1 : 0];
+    NSTextView *text = scroll.documentView;
+    NSDictionary *panel = @{@"native":@([text isKindOfClass:NSTextView.class]), @"editable":@(text.editable),
+        @"label":text.accessibilityLabel ?: @"", @"visible":@(!text.isHiddenOrHasHiddenAncestor),
+        @"length":@(text.string.length), @"frame":MWRect(scroll.frame), @"paused":@(c.queueLogPaused)};
+    return @{@"log_panel":panel, @"groups":groups, @"buttons":buttons, @"segments":segments, @"log_expanded":@(c.queueLogExpanded)};
 }
 
 const char *mw_glass_snapshot(void *handle) {

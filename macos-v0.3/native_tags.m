@@ -224,7 +224,7 @@
             column.title = col[0]; column.minWidth = 55; column.width = [col[1] doubleValue];
             [table addTableColumn:column];
         }
-        NSScrollView *scroll = [NSScrollView new];
+        MWTableScroll *scroll = [MWTableScroll new];
         scroll.hasVerticalScroller = YES; scroll.hasHorizontalScroller = YES;
         scroll.autohidesScrollers = YES; scroll.borderType = NSBezelBorder;
         scroll.documentView = table;

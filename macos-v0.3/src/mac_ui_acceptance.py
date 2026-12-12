@@ -23,7 +23,8 @@ from apple_music_ui import AppleMusicApp
 PAGES = ("discover", "library", "tags", "queue", "convert", "settings")
 PAGE_SYMBOLS = dict(zip(PAGES, ("magnifyingglass", "music.note.list", "tag", "arrow.down.circle", "waveform", "gearshape")))
 QUEUE_SYMBOLS = {"queueStart": "arrow.down.circle.fill", "queueRetry": "arrow.clockwise", "queueMatch": "tag",
-                 "queueReveal": "folder", "queueReports": "doc.text", "queueLog": "chevron.right", "queueCode": "key"}
+                 "queueReveal": "folder", "queueReports": "doc.text", "queueLog": "chevron.right", "queueCode": "key",
+                 "queueScroll": "pause", "queueCopy": "doc.on.doc"}
 CONTENT_ACTIONS = {
     "discover": ("下载选中曲目", "在 Apple Music 中打开"), "library": ("刷新曲库", "打开所在文件夹"),
     "tags": ("选择文件", "选择文件夹"), "convert": ("保存为自定义预设", "选择文件夹"),
@@ -492,7 +493,7 @@ def check_queue_actions(app):
         assert button["visible"] and button["title"] and button["accessibility_label"] and button["tooltip"], (key, button)
         assert button["enabled"] == (not app.queue_action_buttons[key].instate(["disabled"])), (key, button)
         if button["enabled"]:
-            group = "logs" if key in ("queueCode", "queueLog") else "toolbar"
+            group = "logs" if key in ("queueCode", "queueLog", "queueScroll", "queueCopy") else "toolbar"
             check_controls(state["buttons"], [key], state["groups"][group]["frame"])
     seg = state["segments"]
     assert seg["class"] == "NSSegmentedControl" and seg["visible"] and seg["hit_test"] and seg["enabled"], seg
@@ -520,11 +521,32 @@ def check_queue_actions(app):
                 button.state(["disabled"])
             bridge.sync()
     assert calls == [k for k in QUEUE_SYMBOLS if k != "queueLog"], calls
+    panel = state["log_panel"]
+    assert panel["native"] and panel["visible"] and not panel["editable"] and panel["label"] == "任务日志", panel
+    assert panel["frame"][3] > 0 and all(state["buttons"][key]["frame"][1] + state["buttons"][key]["frame"][3]
+                                        <= panel["frame"][1] for key in ("queueScroll", "queueCopy"))
+    assert bridge.press("queueScroll")
+    wait_for(root, lambda: queue_state()["log_panel"]["paused"], "Pause did not reach AppKit")
+    assert queue_state()["buttons"]["queueScroll"]["symbol"] == "play"
+    app.append_log("已完成任务，日志可复制。")
+    bridge.sync()
+    assert queue_state()["log_panel"]["length"] > panel["length"]
+    with patch.object(app, "copy_lines") as copy:
+        assert bridge.press("queueCopy")
+        wait_for(root, lambda: copy.called, "Task log copy did not reach the controller")
+        copy.assert_called_once_with((app.log_view.get("1.0", "end-1c"),), "已复制任务日志")
+    app.append_service_log("服务日志测试")
     for expanded in (True, False):
         assert bridge.press("queueLog")
-        wait_for(root, lambda: bool(app.service_log.frame.winfo_ismapped()) == expanded and
-                 queue_state()["log_expanded"] == expanded, f"Service log did not toggle to {expanded}")
+        wait_for(root, lambda: queue_state()["log_expanded"] == expanded, f"Service log did not toggle to {expanded}")
+        assert not app.service_log.frame.winfo_ismapped() and not app.log_view.frame.winfo_ismapped()
+        current = queue_state()
+        assert current["log_panel"]["label"] == ("服务日志" if expanded else "任务日志"), current
+        assert current["log_panel"]["visible"] and current["log_panel"]["length"]
+        assert all(current["buttons"][key]["visible"] != expanded for key in ("queueScroll", "queueCopy"))
         assert queue_state()["buttons"]["queueLog"]["symbol"] == ("chevron.down" if expanded else "chevron.right")
+    assert bridge.press("queueScroll")
+    wait_for(root, lambda: not queue_state()["log_panel"]["paused"], "Resume did not reach AppKit")
     for key, index, widget in (("queueResults", 1, app.tree), ("queueDownloads", 0, app.queue_tree),
                                ("queueResults", 1, app.tree)):
         assert bridge.press(key)
@@ -781,6 +803,17 @@ def check_native(app, report):
         wait_for(root, lambda: refresh.called, "Missing refresh action")
         refresh.assert_called_once_with()
 
+    assert bridge.press("discover")
+    wait_for(root, lambda: app.current_page == "discover" and bridge.discover.snapshot()["visible"]
+             and bridge.discover.snapshot()["body_frame"][3] > 30, "Missing discovery viewport")
+    assert bridge.capture_png(report.with_name(report.stem + "-discover-empty.png"))
+    empty = bridge.discover.snapshot()
+    x, y, w, h = empty["empty_frame"]
+    bx, by, bw, bh = empty["body_frame"]
+    _, hy, _, hh = empty["header_frame"]
+    assert empty["empty_text"] and not empty["rows"] and w > 0 and h > 0, empty
+    assert bx <= x and x+w <= bx+bw and by <= y and y+h <= by+bh, empty
+    assert abs(y+h/2 - by-bh/2) <= 1 and (hy+hh <= y or y+h <= hy), empty
     query = "巴赫"
     titles = ("前奏曲 · C 大调", "赋格 · C 小调", "咏叹调", "萨拉班德")
     songs = [{"kind": "song", "trackId": 101 + n, "collectionId": 100, "trackName": title,
@@ -816,6 +849,7 @@ def check_native(app, report):
         wait_for(root, lambda: app.native_cover and min(bridge.discover.snapshot()["cover_pixels"]) >= 292,
                  "Discovery did not display Retina artwork from the large catalogue image")
         discovery_cover = bridge.discover.snapshot()["cover_pixels"]
+        assert not bridge.discover.snapshot()["empty_text"]
         assert fetched_art.call_args.args[1] >= 292 and app.art_image is None
     assert tuple(app.catalog_tree.item(row, "values")[1] for row in app.catalog_tree.get_children()) == titles
 
@@ -932,7 +966,7 @@ def check_native(app, report):
     from mac_stability import verify_native_stability
     native_pages = {"library": verify_native_library(app, report), "tags": verify_native_tags(app, report),
                     "forms": verify_native_forms(app, report), "discover": {"table": "NSTableView",
-                    "catalog_selection": True, "context_copy": True, "output_modes": 5, "radio_renders": radio_samples,
+                    "empty_frame": empty["empty_frame"], "catalog_selection": True, "context_copy": True, "output_modes": 5, "radio_renders": radio_samples,
                     "cover_pixels": discovery_cover, "cover_source_pixels": [640, 640]},
                     "window_restore": verify_native_stability(app, report)}
     button_audit = {"light": {}, "dark": {}}

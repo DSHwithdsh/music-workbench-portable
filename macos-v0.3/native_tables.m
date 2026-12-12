@@ -1,7 +1,7 @@
 // AppKit's native table view for the two task lists. Included by native_glass.m.
 #import "native_task_order.h"
 #import "native_task_drag.h"
-@class MWTableHost;
+@class MWTableHost, MWTableScroll;
 @interface MWTaskTable : NSTableView
 @property (weak) MWTableHost *host;
 @end
@@ -92,7 +92,7 @@
 @interface MWTableHost : NSObject <NSTableViewDataSource, NSTableViewDelegate>
 @property (weak) MWChrome *chrome;
 @property (strong) MWTaskTable *table;
-@property (strong) NSScrollView *scroll;
+@property (strong) MWTableScroll *scroll;
 @property (strong) NSTextField *emptyLabel;
 @property (strong) NSArray<NSDictionary *> *columns;
 @property (strong) NSMutableArray<NSString *> *ids;
@@ -121,18 +121,42 @@
 @implementation MWTablePlaceholder
 - (NSView *)hitTest:(NSPoint)point { return nil; }
 @end
-static NSTextField *MWEmptyLabel(NSScrollView *scroll, NSString *message) {
+// AppKit tiles the document and header clip views independently. A constraint
+// on the initial zero-sized clip view can leave the hint over the header.
+@interface MWTableScroll : NSScrollView
+@property (weak) NSTextField *placeholder;
+@end
+@implementation MWTableScroll
+- (void)positionPlaceholder {
+    NSTextField *label = self.placeholder;
+    if (!label) return;
+    NSRect body = self.contentView.frame;
+    CGFloat height = ceil(label.intrinsicContentSize.height);
+    NSRect frame = NSZeroRect;
+    if (height > 0 && NSHeight(body) >= height + 8 && NSWidth(body) > 24) {
+        frame = NSMakeRect(NSMinX(body) + 12, floor(NSMidY(body) - height / 2),
+                           NSWidth(body) - 24, height);
+    }
+    if (!NSEqualRects(label.frame, frame)) label.frame = frame;
+}
+- (void)tile {
+    [super tile];
+    [self positionPlaceholder];
+}
+- (void)layout {
+    [super layout];
+    [self positionPlaceholder];
+}
+@end
+static NSTextField *MWEmptyLabel(MWTableScroll *scroll, NSString *message) {
     NSTextField *label = [MWTablePlaceholder labelWithString:message];
     label.textColor = NSColor.secondaryLabelColor;
     label.alignment = NSTextAlignmentCenter;
     label.lineBreakMode = NSLineBreakByTruncatingTail;
     label.toolTip = message;
-    label.translatesAutoresizingMaskIntoConstraints = NO;
+    scroll.placeholder = label;
     [scroll addSubview:label positioned:NSWindowAbove relativeTo:scroll.contentView];
-    [NSLayoutConstraint activateConstraints:@[
-        [label.centerXAnchor constraintEqualToAnchor:scroll.contentView.centerXAnchor],
-        [label.centerYAnchor constraintEqualToAnchor:scroll.contentView.centerYAnchor],
-        [label.widthAnchor constraintEqualToAnchor:scroll.contentView.widthAnchor]]];
+    [scroll positionPlaceholder];
     return label;
 }
 
@@ -230,7 +254,7 @@ static NSDictionary *MWTableJSON(const char *json) {
     _table.allowsColumnSelection = NO;
     [_table setDraggingSourceOperationMask:NSDragOperationCopy forLocal:NO];
     [_table setDraggingSourceOperationMask:NSDragOperationNone forLocal:YES];
-    _scroll = [[NSScrollView alloc] initWithFrame:NSZeroRect];
+    _scroll = [[MWTableScroll alloc] initWithFrame:NSZeroRect];
     _scroll.borderType = NSNoBorder;
     _scroll.hasVerticalScroller = YES;
     _scroll.hasHorizontalScroller = YES;
