@@ -21,7 +21,7 @@ from freac_engine import DspOptions, delete_custom_preset, parse_cue, profiles, 
 from music_app import MusicApp, bind_context_menu, enable_windows_dpi_awareness, focused_selection
 from music_catalog import STOREFRONTS, artwork_png, extract_apple_music_url, item_url, lookup
 from music_core import (AUTOMATION_OPTIONS, CONFIG, FOLDER_LAYOUT_LABELS, ROOT, Pipeline, Settings,
-                        download_item, failed_download_urls, parse_links)
+                        download_item, failed_download_urls, parse_links, redact, status_tags, visible_result)
 from music_organizer import apply_legacy_plan, plan_legacy_task_folders
 
 RED = "#fa243c"
@@ -67,6 +67,13 @@ class ResultTable(ttk.Treeview):
         return super().insert(parent, index, iid, **options)
 
 
+def catalog_row_url(item, country):
+    track = item.get('kind') == 'song'
+    if not item.get('trackId' if track else 'collectionId'):
+        return None
+    return item_url(item, country, track=track)
+
+
 def catalog_download(song, url):
     return download_item(dict(url=url, title=song.get("trackName") or song.get("collectionName", ""),
                               artist=song.get("artistName", ""), album=song.get("collectionName", ""),
@@ -101,9 +108,11 @@ def collection_tracks(url, settings):
         return []
 
 
-def resolve_download_items(urls, cached, country, retry, settings=None):
+def resolve_download_items(urls, cached, country, retry, settings=None, *, cancel=None, progress=None):
     items = {}
-    for queued_url in urls:
+    for index, queued_url in enumerate(urls, 1):
+        if cancel is not None and cancel.is_set():
+            return []
         url, fragment = urldefrag(queued_url)
         selector = re.fullmatch(r"mw-track-(\d+)", fragment) if retry else None
         item = download_item(cached.get(url, url))
@@ -126,6 +135,8 @@ def resolve_download_items(urls, cached, country, retry, settings=None):
             except (RuntimeError, OSError, TypeError, KeyError, ValueError):
                 pass  # A partial/unavailable public catalog must still allow the original URL.
         if item["kind"] in ("album", "playlist"):
+            if cancel is not None and cancel.is_set():
+                return []
             songs = songs or collection_tracks(url, settings)
             if selector:
                 number = int(selector[1])
@@ -139,8 +150,14 @@ def resolve_download_items(urls, cached, country, retry, settings=None):
                 for song in songs:
                     link = item_url(song, region if re.fullmatch("[a-z]{2}", region) else country, track=True)
                     items[link] = dict(catalog_download(song, link), retry=retry)
-                continue
-        items[url] = dict(item, retry=retry)
+            else:
+                items[url] = dict(item, retry=retry)
+        else:
+            items[url] = dict(item, retry=retry)
+        if cancel is not None and cancel.is_set():
+            return []
+        if progress is not None:
+            progress(index, len(urls))
     return list(items.values())
 
 
@@ -161,6 +178,7 @@ class AppleMusicApp(MusicApp):
         self.current_item = None
         self.current_url = ""
         self.catalog_mode = "search"
+        self.catalog_request_key = self.art_timer = self.preparation_pipe = None
         self.catalog_generation = 0
         self.art_generation = 0
         self.art_image = None
@@ -405,6 +423,8 @@ class AppleMusicApp(MusicApp):
         for key, text, width in (("number", "#", 40), ("title", "名称", 310), ("artist", "艺人", 160), ("album", "专辑", 180), ("time", "时长", 65)):
             self.catalog_tree.heading(key, text=text, anchor="e" if key == "time" else "w")
             self.catalog_tree.column(key, width=px(width), minwidth=px(35), anchor="e" if key == "time" else "w", stretch=key in ("title", "album"))
+        self.catalog_tree.bind("<Return>", self.expand_album)
+        self.catalog_tree.bind("<space>", lambda _: self.queue_links(self.selected_catalog_links()))
         self.catalog_tree.tag_configure("odd", background="#ffffff")
         self.catalog_tree.tag_configure("even", background="#fafafa")
         scroll = ttk.Scrollbar(frame, orient="vertical", command=self.catalog_tree.yview)
@@ -424,7 +444,7 @@ class AppleMusicApp(MusicApp):
         self.heading(page, "下载与任务")
         link_card = card(page, highlightthickness=px(1), padx=px(10), pady=px(8))
         link_card.pack(fill="x")
-        self.links = scrolledtext.ScrolledText(link_card, height=2, font=("Segoe UI", 10), wrap="word", relief="flat", borderwidth=0, padx=px(9), pady=px(8))
+        self.links = scrolledtext.ScrolledText(link_card, undo=True, height=2, font=("Segoe UI", 10), wrap="word", relief="flat", borderwidth=0, padx=px(9), pady=px(8))
         self.links.pack(fill="x")
         row = ttk.Frame(page)
         row.pack(fill="x", pady=px(10, 12))
@@ -441,6 +461,12 @@ class AppleMusicApp(MusicApp):
         logs.pack(side="bottom", fill="x")
         bar = ttk.Frame(logs)
         bar.pack(fill="x", pady=px(4, 6))
+        self.log_scroll_paused = False
+        self.log_actions = ttk.Frame(bar)
+        self.log_actions.pack(side="right")
+        self.log_scroll_button = ttk.Button(self.log_actions, text="暂停自动滚动", command=self.toggle_log_scroll)
+        self.log_scroll_button.pack(side="left")
+        ttk.Button(self.log_actions, text="复制任务日志", command=self.copy_task_log).pack(side="left")
         self.log_toggle = ttk.Button(bar, text="▸ 服务日志面板", command=self.toggle_service_log)
         self.log_toggle.pack(side="left")
         self.code_button = ttk.Button(bar, text="输入验证码", state="disabled", command=self.quick_code)
@@ -503,7 +529,7 @@ class AppleMusicApp(MusicApp):
             target = Path(output) if output else None
             if target and target.exists() and (not files_only or target.is_file()):
                 paths.append(output)
-                if first or target.is_file() or not item.get("archived_files"):
+                if first or not files_only or not item.get("archived_files"):
                     continue
             if item.get("status") not in ("完成", "已跳过", "已验证并跳过"):
                 continue
@@ -547,6 +573,10 @@ class AppleMusicApp(MusicApp):
     def update_queue_row(self, data):
         url = data["url"]
         row = self.queue_rows.setdefault(url, {"url": url, "progress": 0, "status": "等待中"})
+        if data.get("status") in ("等待中", "下载中"):
+            row.pop("archived_files", None)
+            row.pop("detail", None)
+            row.pop("output", None)
         row.update(data)
         values = (row.get("title") or url, row.get("quality") or "—", f'{row["progress"]}%', row["status"])
         if self.queue_tree.exists(url):
@@ -584,10 +614,12 @@ class AppleMusicApp(MusicApp):
     def toggle_service_log(self):
         if self.service_log.frame.winfo_manager():
             self.service_log.pack_forget()
+            self.log_actions.pack(side="right")
             self.log_view.pack(fill="x")
             self.log_toggle.configure(text="▸ 服务日志面板")
         else:
             self.log_view.pack_forget()
+            self.log_actions.pack_forget()
             self.service_log.pack(fill="x")
             self.log_toggle.configure(text="▾ 服务日志面板")
 
@@ -776,7 +808,7 @@ class AppleMusicApp(MusicApp):
             settings.save()
             self.settings = settings
         except OSError as exc:
-            messagebox.showerror("保存转码设置", str(exc), parent=self.root)
+            messagebox.showerror("保存转码设置", redact(str(exc)), parent=self.root)
         self.refresh_profiles()
 
     def select_profile(self, _event=None):
@@ -827,7 +859,7 @@ class AppleMusicApp(MusicApp):
                 self.refresh_profiles()
                 dialog.destroy()
             except (ValueError, OSError) as exc:
-                messagebox.showerror("保存预设", str(exc), parent=dialog)
+                messagebox.showerror("保存预设", redact(str(exc)), parent=dialog)
         actions = ttk.Frame(body)
         actions.grid(row=3, columnspan=2, sticky="e")
         ttk.Button(actions, text="取消", command=dialog.destroy).pack(side="left", padx=px(5))
@@ -948,7 +980,7 @@ class AppleMusicApp(MusicApp):
             self.settings = settings
         except OSError as exc:
             self.layout_box.set(FOLDER_LAYOUT_LABELS[self.settings.folder_layout])
-            messagebox.showerror("下载目录层级", str(exc), parent=self.root)
+            messagebox.showerror("下载目录层级", redact(str(exc)), parent=self.root)
 
     def flatten_legacy(self):
         title = "整理已有杂乱目录"
@@ -1035,7 +1067,10 @@ class AppleMusicApp(MusicApp):
         self.update_note.set("正在检查更新…")
         def work():
             self.catalog_events.put(("release", 0, app_updater.check_latest_release()))
-        threading.Thread(target=work, daemon=True).start()
+        try:
+            self.start_ui_worker(work)
+        except RuntimeError:
+            self.release_checked({"status": "error"})
 
     def release_checked(self, result):
         self.updating = False
@@ -1071,6 +1106,9 @@ class AppleMusicApp(MusicApp):
             super().service_checked(result)
         finally:
             if self.download_request:
+                for item in self.download_request[2]:
+                    self.update_queue_row(dict(item, status="已取消", detail="下载环境未就绪"))
+                self.phase.set("未开始下载：下载环境未就绪")
                 self.download_request = None
                 self.preparing_download = False
                 self.set_controls(True)
@@ -1099,15 +1137,40 @@ class AppleMusicApp(MusicApp):
         if key == "library" and self.interactive and self.library.scanned != self.vars["output"].get():
             self.library.refresh()
 
+    def invalidate_cover(self):
+        self.art_generation += 1
+        if self.art_timer is not None:
+            self.root.after_cancel(self.art_timer)
+            self.art_timer = None
+        self.reset_cover()
+        self.art_image = None
+
+    def reset_cover(self):
+        self.cover.configure(image="", text="♫")
+
     def search_catalog(self):
-        query = self.query.get()
-        if not query.strip():
+        if self.closing:
+            return
+        query = self.query.get().strip()
+        if not query:
             self.search_entry.focus_set()
             return
-        self.catalog_generation += 1
-        generation = self.catalog_generation
         country = self.catalog_country.get()
         entity = {"综合": "all", "歌曲": "song", "专辑": "album"}.get(self.search_type.get(), "all")
+        key = (query, country, entity)
+        if key == self.catalog_request_key:
+            return
+        self.catalog_request_key = key
+        self.catalog_generation += 1
+        generation = self.catalog_generation
+        self.current_item, self.current_url, self.catalog_mode = None, "", "search"
+        self.catalog_items.clear()
+        self.catalog_tree.delete(*self.catalog_tree.get_children())
+        self.invalidate_cover()
+        self.album_kind.configure(text="")
+        self.album_title.configure(text="正在查询目录…")
+        self.album_artist.configure(text="")
+        self.album_detail.configure(text="")
         self.catalog_note.set("正在查询目录…")
         self.album_download_button.configure(state="disabled")
         self.track_download_button.configure(state="disabled")
@@ -1119,7 +1182,10 @@ class AppleMusicApp(MusicApp):
                 self.catalog_events.put(("catalog", generation, result))
             except Exception as exc:
                 self.catalog_events.put(("catalog_error", generation, (str(exc), query)))
-        threading.Thread(target=worker, daemon=True).start()
+        try:
+            self.start_ui_worker(worker)
+        except RuntimeError:
+            self.handle_catalog_event("catalog_error", generation, ("（搜索未启动，可稍后重试）", query))
 
     def render_catalog(self, result):
         self.catalog_mode = result["mode"]
@@ -1134,42 +1200,41 @@ class AppleMusicApp(MusicApp):
         self.catalog_items.clear()
         items = result["items"]
         for item in items:
-            if item.get("trackId") or item.get("collectionId"):
-                link = item_url(item, self.result_country, track=item.get("kind") == "song")
+            if link := catalog_row_url(item, self.result_country):
                 self.catalog_by_url[link] = catalog_download(item, link)
         collection = next((item for item in items if item.get("wrapperType") == "collection"), None)
         tracks = [item for item in items if item.get("kind") == "song"]
         visible = tracks if self.catalog_mode in ("album", "song") else items
         for index, item in enumerate(visible):
             is_track = item.get("kind") == "song"
-            duration = item.get("trackTimeMillis", 0) // 1000
+            millis = item.get("trackTimeMillis")
+            duration = millis // 1000 if isinstance(millis, int) and millis > 0 else 0
             number = index + 1
             if self.catalog_mode in ("album", "song"):
                 number = item.get("trackNumber") or number
             album_label = f"{item['trackCount']} 首歌曲" if item.get("trackCount") else "专辑"
             row = self.catalog_tree.insert("", "end", tags=(("odd", "even")[index % 2],), values=(number if is_track else "专辑",
-                item.get("trackName") if is_track else item.get("collectionName", ""), item.get("artistName", ""),
-                item.get("collectionName", "") if is_track else album_label,
+                item.get("trackName" if is_track else "collectionName") or "", item.get("artistName") or "",
+                (item.get("collectionName") or "") if is_track else album_label,
                 f"{duration // 60}:{duration % 60:02}" if duration else "—"))
             self.catalog_items[row] = item
         if self.catalog_mode == "playlist":
             self.current_item = None
-            self.art_generation += 1
-            self.cover.configure(image="", text="♫")
+            self.invalidate_cover()
             self.album_kind.configure(text="歌单")
             self.album_title.configure(text="Apple Music 歌单")
-            self.album_artist.configure(text="使用链接直接下载")
-            self.album_detail.configure(text="此公开目录不提供歌单曲目；下载引擎仍可处理链接。")
-            self.album_download_button.configure(text="↓ 下载歌单", state="normal" if not self.activity_busy() else "disabled")
+            available = bool(self.current_url)
+            self.album_artist.configure(text="使用链接直接下载" if available else "")
+            self.album_detail.configure(text="此公开目录不提供歌单曲目；下载引擎仍可处理链接。" if available else "")
+            self.album_download_button.configure(text="下载歌单", state="normal" if available and not self.activity_busy() else "disabled")
             self.track_download_button.configure(state="disabled")
-            self.catalog_note.set("已识别歌单链接。")
+            self.catalog_note.set("已识别歌单链接。" if available else "缺少歌单链接，请重新粘贴链接。")
             return
-        if not items:
+        if not visible and collection is None:
             self.catalog_note.set("这个地区的公开目录没有返回结果；可换地区检索，或到「下载与任务」直接使用链接。")
             self.current_item = None
-            self.art_generation += 1
-            self.cover.configure(image="", text="♫")
-            self.album_kind.configure(text="APPLE MUSIC")
+            self.invalidate_cover()
+            self.album_kind.configure(text="")
             self.album_title.configure(text="未找到目录结果")
             self.album_artist.configure(text="试试其他地区或关键词")
             self.album_detail.configure(text="也可使用原链接直接下载")
@@ -1190,36 +1255,49 @@ class AppleMusicApp(MusicApp):
         self.current_item = item
         is_track = item.get("kind") == "song"
         self.album_kind.configure(text="歌曲" if is_track else "专辑")
-        self.album_title.configure(text=item.get("trackName") if is_track else item.get("collectionName", ""))
-        self.album_artist.configure(text=item.get("artistName", ""))
-        year = item.get("releaseDate", "")[:4]
+        self.album_title.configure(text=item.get("trackName" if is_track else "collectionName") or "")
+        self.album_artist.configure(text=item.get("artistName") or "")
+        release = item.get("releaseDate")
+        year = release[:4] if isinstance(release, str) and release[:4].isdigit() and len(release) >= 4 else ""
         detail = " · ".join(str(value) for value in (year, item.get("primaryGenreName"), f"{item['trackCount']} 首歌曲" if item.get("trackCount") else None) if value)
         self.album_detail.configure(text=detail)
-        self.album_download_button.configure(text="↓ 下载整张专辑", state="normal" if item.get("collectionId") and not self.activity_busy() else "disabled")
-        self.track_download_button.configure(state="normal" if is_track and not self.activity_busy() else "disabled")
-        self.art_generation += 1
+        self.album_download_button.configure(text="下载整张专辑", state="normal" if item.get("collectionId") and not self.activity_busy() else "disabled")
+        self.track_download_button.configure(state="normal" if is_track and item.get("trackId") and not self.activity_busy() else "disabled")
+        self.invalidate_cover()
         generation = self.art_generation
-        self.cover.configure(image="", text="♫")
-        self.art_image = None
         ffmpeg = self.settings.ffmpeg
+        edge = self.px(192)
         def worker():
             try:
-                data = artwork_png(item, ffmpeg, self.px(192))
-                self.catalog_events.put(("art", generation, data))
+                data = artwork_png(item, ffmpeg, edge)
+                if data:
+                    self.catalog_events.put(("art", generation, data))
             except Exception:
                 pass
-        threading.Thread(target=worker, daemon=True).start()
+        def load_cover():
+            if generation != self.art_generation:
+                return
+            self.art_timer = None
+            if not self.closing:
+                try:
+                    self.start_ui_worker(worker)
+                except RuntimeError:
+                    # Keep the placeholder; the next selection can load its own cover.
+                    return
+        self.art_timer = self.root.after(140, load_cover)
 
     def select_catalog(self, _event=None):
-        selected = self.catalog_tree.selection()
+        selected = focused_selection(self.catalog_tree)
         if selected:
             item = self.catalog_items.get(selected[0])
             if item and self.catalog_mode == "search" and item is not self.current_item:
                 self.set_hero(item)
-            self.track_download_button.configure(state="normal" if any(self.catalog_items.get(row, {}).get("kind") == "song" for row in selected) and not self.activity_busy() else "disabled")
+        items = (self.catalog_items.get(row, {}) for row in selected)
+        available = any(item.get("kind") == "song" and item.get("trackId") for item in items)
+        self.track_download_button.configure(state="normal" if available and not self.activity_busy() else "disabled")
 
     def expand_album(self, _event=None):
-        selected = self.catalog_tree.selection()
+        selected = focused_selection(self.catalog_tree)
         if selected:
             item = self.catalog_items.get(selected[0], {})
             if item.get("collectionId"):
@@ -1227,53 +1305,93 @@ class AppleMusicApp(MusicApp):
                 self.search_catalog()
 
     def selected_catalog_links(self):
-        items = (self.catalog_items[row] for row in focused_selection(self.catalog_tree))
-        return [item_url(item, self.result_country, track=item.get("kind") == "song") for item in items]
+        items = (self.catalog_items.get(row, {}) for row in focused_selection(self.catalog_tree))
+        return [link for item in items if (link := catalog_row_url(item, self.result_country))]
 
     def view_catalog_selection(self):
         rows = focused_selection(self.catalog_tree)
         if rows:
-            link = self.selected_catalog_links()[0]
-            if self.catalog_items[rows[0]].get("kind") == "song":
+            item = self.catalog_items.get(rows[0], {})
+            link = catalog_row_url(item, self.result_country)
+            if not link:
+                self.catalog_note.set("当前条目缺少音乐 ID，请选择其他结果。")
+                return
+            if item.get("kind") == "song":
                 webbrowser.open(link)
             else:
                 self.query.set(link)
                 self.search_catalog()
 
     def download_album(self):
-        if self.catalog_mode == "playlist" and self.current_url:
-            links = [self.current_url]
-        elif self.current_item:
-            links = [item_url(self.current_item, getattr(self, "result_country", "") or self.catalog_country.get())]
-        else:
+        if self.catalog_mode == "playlist":
+            if self.current_url:
+                self.queue_links([self.current_url])
             return
-        self.queue_links(links)
+        if not self.current_item or not self.current_item.get("collectionId"):
+            self.catalog_note.set("当前条目缺少专辑 ID，请选择其他结果。")
+            return
+        country = getattr(self, "result_country", "") or self.catalog_country.get()
+        self.queue_links([item_url(self.current_item, country)])
 
     def download_tracks(self):
-        items = [self.catalog_items[row] for row in self.catalog_tree.selection() if self.catalog_items[row].get("kind") == "song"]
-        if items:
-            self.queue_links([item_url(item, getattr(self, "result_country", "") or self.catalog_country.get(), track=True) for item in items])
+        country = getattr(self, "result_country", "") or self.catalog_country.get()
+        items = (self.catalog_items.get(row, {}) for row in self.catalog_tree.selection())
+        links = [link for item in items if item.get("kind") == "song" and (link := catalog_row_url(item, country))]
+        if links:
+            self.queue_links(links)
+
+    def append_draft_links(self, links):
+        # Preserve the editor verbatim (including incomplete input). Only insert at the end.
+        draft = self.links.get("1.0", "end-1c")
+        try:
+            existing = set(parse_links(draft))
+        except ValueError:
+            existing = set()
+            # A single half-written line must not hide other complete URLs,
+            # including Markdown links whose display labels contain spaces.
+            for token in draft.split():
+                try:
+                    url = extract_apple_music_url(token)
+                    if url:
+                        existing.add(url)
+                except ValueError:
+                    pass
+        new = [url for url in dict.fromkeys(links) if url not in existing]
+        if new:
+            prefix = "\n" if draft and not draft.endswith("\n") else ""
+            self.links.edit_separator()
+            self.links.insert("end-1c", prefix + "\n".join(new))
+            self.links.edit_separator()
 
     def queue_links(self, links):
+        selected = list(dict.fromkeys(links))
+        if not selected or self.closing:
+            return
+        self.append_draft_links(selected)
         if self.activity_busy():
             self.show_page("queue")
             return
-        self.links.delete("1.0", "end")
-        self.links.insert("1.0", "\n".join(links))
-        self.start_download()
+        # Discovery's Download means this selection, never other unsent editor text.
+        self.start_download(selected)
 
     def start_download(self, urls=None, *, retry=False):
         if self.activity_busy() or not self.interactive:
             return
         try:
-            urls = urls or parse_links(self.links.get("1.0", "end"))
+            urls = parse_links(self.links.get("1.0", "end")) if urls is None else list(dict.fromkeys(urls))
+            if not urls:
+                return
             settings = self.read_settings()
             presets = self.get_presets()
-            pipe = Pipeline(settings, lambda k, v: self.events.put((k, v)))
+            # Verification may produce skip rows. Do not publish partial rows from
+            # a canceled preparation (or let them arrive after its terminal state).
+            preparation_events = []
+            pipe = Pipeline(settings, lambda k, v: preparation_events.append((k, v)))
         except (ValueError, OSError) as exc:
-            messagebox.showerror("下载任务", str(exc), parent=self.root)
+            messagebox.showerror("下载任务", redact(str(exc)), parent=self.root)
             return
         self.preparing_download = True
+        self.preparation_pipe = pipe
         self.set_controls(False)
         self.show_page("queue")
         self.queue_tabs.select(0)
@@ -1284,18 +1402,36 @@ class AppleMusicApp(MusicApp):
             self.update_queue_row(dict(download_item(cached.get(url, url)), status="等待中", detail="", progress=0,
                                        output="", aggregate=False))
         self.phase.set("正在解析曲目并核对曲库…")
+        self.stop_button.configure(state="normal", text="取消准备")
         def work():
             try:
-                items = resolve_download_items(urls, cached, settings.storefront, retry, settings)
-                pending = pipe.prepare_downloads(items)
-                if pending:
+                items = resolve_download_items(urls, cached, settings.storefront, retry, settings, cancel=pipe.stop,
+                                               progress=lambda done, total: self.catalog_events.put(
+                                                   ("prepare_progress", pipe, (done, total))))
+                pending = [] if pipe.stop.is_set() else pipe.prepare_downloads(items)
+                if pending and not pipe.stop.is_set():
                     settings.check(download=True)
-                self.catalog_events.put(("prepared", 0, (pipe, presets, items, pending, urls)))
+                request = (pipe, presets, items, pending, urls)
+                self.catalog_events.put(("prepared", pipe, (request, preparation_events)))
             except Exception as exc:
-                self.catalog_events.put(("prepare_error", 0, (urls, str(exc))))
-        threading.Thread(target=work, daemon=True).start()
+                self.catalog_events.put(("prepare_error", pipe, (urls, str(exc))))
+        try:
+            self.start_ui_worker(work)
+        except RuntimeError:
+            self.handle_catalog_event("prepare_error", pipe, (urls, "下载准备未能启动，可重试失败链接"))
+
+    def request_stop(self):
+        if self.preparation_pipe is not None:
+            # This pipeline is still read-only: interrupt duplicate verification
+            # without waiting for its per-file media probe deadline.
+            self.preparation_pipe.stop.set()
+            self.stop_button.configure(state="disabled")
+            self.phase.set("正在取消下载准备…")
+        else:
+            super().request_stop()
 
     def prepared_download(self, request):
+        self.preparation_pipe = None
         pipe, presets, items, pending, urls = request
         expanded = {item["url"] for item in items}
         for url in set(urls) - expanded:
@@ -1313,7 +1449,7 @@ class AppleMusicApp(MusicApp):
         super().start_download()
 
     def download_ready(self, wait=False):
-        if not self.download_request:
+        if self.closing or not self.download_request:
             return
         pipe, presets, items = self.download_request
         self.preparing_download = False
@@ -1321,15 +1457,20 @@ class AppleMusicApp(MusicApp):
         process = self.service_process
         def work(pipeline):
             try:
-                if wait and not pipeline.wait_for_service(service_alive=lambda: process and process.poll() is None):
-                    return
+                if wait:
+                    if not pipeline.wait_for_service(service_alive=lambda: process is not None and process.poll() is None):
+                        for item in items:
+                            pipeline.record_unstarted_download(item)
+                        return
                 pipeline.download(items, presets, prepared=True)
             except Exception as exc:
+                recorded = {row["url"] for row in pipeline.downloads}
                 for item in items:
-                    if not any(r["url"] == item["url"] for r in pipeline.downloads):
-                        pipeline.emit("queue_item", dict(item, status="失败", detail=str(exc)))
+                    if item["url"] not in recorded:
+                        pipeline.record_failed_download(item, exc)
+                        recorded.add(item["url"])
                 raise
-        self.start(pipe.settings, work, downloading=True, pipeline=pipe)
+        self.start(pipe.settings, work, downloading=True, pipeline=pipe, pending=items)
 
     def open_apple(self):
         try:
@@ -1338,22 +1479,26 @@ class AppleMusicApp(MusicApp):
         except Exception as exc:
             messagebox.showerror("Apple Music", str(exc), parent=self.root)
 
-    def start(self, settings, work, downloading=False, *, pipeline=None):
+    def start(self, settings, work, downloading=False, *, pipeline=None, pending=()) -> bool:
         if getattr(self, "tagging_busy", False):
             self.phase.set("标签任务正在进行，请等待完成后再下载或转码")
-            return
-        super().start(settings, work, downloading, pipeline=pipeline)
+            return False
+        if not super().start(settings, work, downloading, pipeline=pipeline, pending=pending):
+            return False
         self.queue_tabs.select(0 if downloading or (pipeline and pipeline.downloads) else 1)
         self.show_page("queue")
+        return True
 
     def set_controls(self, enabled):
+        enabled = enabled and not self.closing
         super().set_controls(enabled)
         self.update_retry()
-        self.album_download_button.configure(state="normal" if enabled and (self.current_item or self.catalog_mode == "playlist") else "disabled")
+        available = self.current_url if self.catalog_mode == "playlist" else (self.current_item or {}).get("collectionId")
+        self.album_download_button.configure(state="normal" if enabled and available else "disabled")
         self.select_catalog()
 
     def activity_busy(self):
-        return self.preparing_download or self.busy or getattr(self, "tagging_busy", False)
+        return self.closing or self.preparing_download or self.busy or getattr(self, "tagging_busy", False)
 
     def open_tag_results(self):
         self.show_page("tags")
@@ -1380,74 +1525,128 @@ class AppleMusicApp(MusicApp):
             panel.close_after = True
             panel.status.set("正在安全停止标签任务，当前曲目完成后退出…")
             return
+        if self.preparation_pipe is not None:
+            self.preparation_pipe.stop.set()
         super().close()
 
     def poll(self):
-        try:
-            while True:
-                kind, generation, value = self.catalog_events.get_nowait()
-                if kind in ("catalog", "catalog_error") and generation != self.catalog_generation:
-                    continue
-                if kind == "release":
-                    self.release_checked(value)
-                elif kind == "prepared":
-                    self.prepared_download(value)
-                elif kind == "prepare_error":
-                    self.preparing_download = False
-                    urls, detail = value
-                    for url in urls:
-                        self.update_queue_row(dict(url=url, status="失败", detail=detail))
-                    self.set_controls(True)
-                    messagebox.showerror("下载任务", detail, parent=self.root)
-                elif kind == "catalog":
-                    self.render_catalog(value)
-                elif kind == "catalog_error":
-                    detail, query = value
-                    self.current_item = None
-                    self.art_generation += 1
-                    self.catalog_items.clear()
-                    self.catalog_tree.delete(*self.catalog_tree.get_children())
-                    self.cover.configure(image="", text="♫")
-                    self.album_title.configure(text="目录暂时无法载入")
-                    self.album_artist.configure(text="可使用链接直接下载")
-                    self.album_detail.configure(text="请检查网络，或稍后重试搜索")
-                    self.catalog_note.set("目录查询失败；仍可在「下载与任务」中直接下载链接。" + detail)
-                    try:
-                        url = extract_apple_music_url(query)
-                    except ValueError:
-                        url = ""
-                    if url:
-                        self.links.delete("1.0", "end")
-                        self.links.insert("1.0", url)
-                elif kind == "art" and generation == self.art_generation and value:
-                    self.art_image = tk.PhotoImage(master=self.root, data=value)
-                    self.cover.configure(image=self.art_image, text="")
-        except queue.Empty:
-            pass
+        self.drain_events(self.catalog_events, self.handle_catalog_event)
         super().poll()
 
+    def handle_catalog_event(self, kind, generation, value):
+        if self.closing:
+            return
+        if kind in ("catalog", "catalog_error"):
+            if generation != self.catalog_generation:
+                return
+            self.catalog_request_key = None
+        if kind == "release":
+            self.release_checked(value)
+        elif kind == "prepare_progress":
+            if generation is self.preparation_pipe and not generation.stop.is_set():
+                done, total = value
+                note = "，正在核对曲库…" if done == total else "…"
+                self.phase.set(f"已解析 {done}/{total} 个链接{note}")
+        elif kind in ("prepared", "prepare_error"):
+            pipe = generation
+            if pipe is not self.preparation_pipe:
+                return
+            self.stop_button.configure(state="disabled")
+            if kind == "prepared":
+                request, prepared_events = value
+                urls = request[-1]
+                if not pipe.stop.is_set():
+                    pipe.emit = lambda k, v: self.events.put((k, v))
+                    for event in prepared_events:
+                        self.events.put(event)
+                    self.prepared_download(request)
+                    return
+            else:
+                urls, detail = value
+            canceled = pipe.stop.is_set()
+            status = "已取消" if canceled else "失败"
+            detail = "已取消下载准备" if canceled else redact(detail)
+            self.preparation_pipe = None
+            self.preparing_download = False
+            for url in urls:
+                self.update_queue_row(dict(url=url, status=status, detail=detail))
+            self.set_controls(True)
+            self.phase.set(detail)
+            if not canceled:
+                messagebox.showerror("下载任务", detail, parent=self.root)
+        elif kind == "catalog":
+            self.render_catalog(value)
+        elif kind == "catalog_error":
+            detail, query = value
+            self.album_title.configure(text="目录暂时无法载入")
+            self.album_artist.configure(text="可使用链接直接下载")
+            self.album_detail.configure(text="请检查网络，或稍后重试搜索")
+            self.catalog_note.set("目录查询失败；仍可在「下载与任务」中直接下载链接。" + detail)
+            try:
+                url = extract_apple_music_url(query)
+            except ValueError:
+                url = ""
+            if url:
+                self.append_draft_links([url])
+        elif kind == "art" and generation == self.art_generation and value:
+            self.art_image = tk.PhotoImage(master=self.root, data=value)
+            self.cover.configure(image=self.art_image, text="")
+
     def load_recent(self):
-        recent = []
-        library = Path(self.vars["output"].get()).resolve()
-        roots = {library, self.convert_destination().resolve()}
+        if self.activity_busy() or self.row_results:
+            return
+        output = self.vars["output"].get()
+        if not output or not Path(output).is_absolute():
+            return
+        try:
+            library = Path(output).resolve(strict=True)
+            if not library.is_dir():
+                return
+        except (ValueError, RuntimeError, OSError):
+            return
+
+        roots = {library}
+        try:
+            destination = self.convert_destination().resolve(strict=True)
+            if destination.is_dir():
+                roots.add(destination)
+        except (ValueError, RuntimeError, OSError):
+            pass
+
+        def belongs(value):
+            if not isinstance(value, str) or not value:
+                return False
+            try:
+                target = Path(value)
+                return target.is_absolute() and any(target.resolve().is_relative_to(root) for root in roots)
+            except (ValueError, RuntimeError, OSError):
+                return False
+
         for path in sorted((ROOT / "logs").glob("*.json"), reverse=True)[:60]:
             try:
                 report = json.loads(path.read_text(encoding="utf-8"))
-                results = report.get("results", [])
-                if any(r.get("output") and any(Path(r["output"]).resolve().is_relative_to(root) for root in roots)
-                       for r in results) or any(
-                    d.get("folder") and Path(d["folder"]).resolve().is_relative_to(library) for d in report.get("downloads", [])
-                ):
-                    recent.append(report)
             except (ValueError, OSError):
                 continue
-        if recent and not self.activity_busy() and not self.row_results:
-            report = recent[0]
+            if not isinstance(report, dict):
+                continue
+            results, downloads = report.get("results", []), report.get("downloads", [])
+            if not isinstance(results, list) or not isinstance(downloads, list):
+                continue
+            results = [r for r in results if isinstance(r, dict) and
+                       all(isinstance(r.get(key), str) for key in ("source", "preset", "status", "detail"))]
+            if not (any(belongs(r.get("output")) for r in results) or
+                    any(isinstance(d, dict) and belongs(d.get("folder")) for d in downloads)):
+                continue
             self.last_report = report
-            for result in report.get("results", []):
-                row = self.tree.insert("", "end", values=(Path(result["source"]).name, result["preset"].upper(), result["status"], result["detail"]), tags=("failed" if result["status"] == "失败" else "ok",))
+            scoped_results = [entry for entry in results if entry.get("output") in (None, "") or belongs(entry["output"])]
+            for entry in scoped_results:
+                # Older failure entries can omit output or store it as null.
+                result = visible_result(dict(entry, output=entry.get("output") or ""), library)
+                row = self.tree.insert("", "end", values=(Path(result["source"]).name, result["preset"].upper(),
+                                   result["status"], result["detail"]), tags=status_tags(result["status"]))
                 self.row_results[row] = result
-            self.phase.set(f"最近任务：{len(report.get('results', []))} 个输出；可在「下载与任务」查看")
+            self.phase.set(f"最近任务：{len(scoped_results)} 条结果；可在「下载与任务」查看")
+            return
 
 
 def main():

@@ -67,6 +67,40 @@ AUTOMATION_OPTIONS = {
     "auto_embed_lyrics_after_download": "自动嵌入歌词",
     "auto_organize_after_download": "按模板整理成品",
 }
+# The stop button text follows the stage the pipeline reports, never the phase wording.
+STOP_LABELS = {"download": "当前链接完成后停止", "convert": "完成当前曲目后停止"}
+# Displayed status → table tags. Colours come from these tags only; no substring matching.
+# "canceled"/"pending" name the state, the trailing tag is the one the theme already repaints.
+STATUS_TAGS = {
+    "完成": ("ok",),
+    "失败": ("failed",),
+    "已取消": ("canceled", "skipped"),
+    "待归档": ("pending", "review"),
+    "已跳过": ("skipped",),
+    "已验证并跳过": ("skipped",),
+}
+def status_tags(status):
+    """Return the table tags for a displayed status; unknown states stay untinted."""
+    return STATUS_TAGS.get(status, (str(status),))
+
+
+def visible_result(result, library):
+    """Keep temporary audio in the report, but never expose it as a finished row."""
+    output = result.get("output")
+    if output:
+        try:
+            path = Path(output)
+            staging = Path(library).resolve() / ".staging"
+            if path.is_relative_to(staging) or path.resolve().is_relative_to(staging):
+                status = result.get("status")
+                return dict(result, output="", status=status if status in ("失败", "已取消") else "待归档")
+        except (OSError, RuntimeError, TypeError, ValueError):
+            return dict(result, output="", status="需检查")
+    return result
+
+
+class TaskCanceled(RuntimeError):
+    """Cancellation requested before publication."""
 
 
 @dataclasses.dataclass
@@ -331,11 +365,18 @@ def failed_download_urls(rows):
     return list(dict.fromkeys(r["url"] for r in rows if r["status"] == "失败" and r.get("url") and not r.get("aggregate")))
 
 
-def file_hash(path):
+def file_hash(path, *, cancel=None):
+    def check_cancel():
+        if cancel is not None and cancel.is_set():
+            raise TaskCanceled("已取消文件校验")
+
+    check_cancel()
     digest = hashlib.sha256()
     with Path(path).open("rb") as stream:
         for block in iter(lambda: stream.read(1024 * 1024), b""):
+            check_cancel()
             digest.update(block)
+    check_cancel()
     return digest.hexdigest()
 
 
@@ -473,10 +514,7 @@ class Pipeline:
     def record(self, result):
         with self.lock:
             self.results.append(result)
-        event = dataclasses.asdict(result)
-        if result.output and Path(result.output).is_relative_to(Path(self.settings.output).resolve() / ".staging"):
-            event.update(output="", status="待归档")
-        self.emit("result", event)
+        self.emit("result", visible_result(dataclasses.asdict(result), self.settings.output))
         self.log(f"{result.status} | {result.preset.upper()} | {Path(result.source).name} | {result.detail}")
 
     def prepare_source(self, source):
@@ -589,7 +627,7 @@ class Pipeline:
             metadata = engine.read_metadata(source, self)
         except Exception as exc:
             for _, label, _ in plans:
-                result = Result(str(source), label, "失败", detail=redact(str(exc)))
+                result = Result(str(source), label, "已取消" if isinstance(exc, TaskCanceled) else "失败", detail=redact(str(exc)))
                 self.record(result)
             return result
         pcm = None
@@ -603,7 +641,7 @@ class Pipeline:
                 result = self.encode(source, target, profile, options, prepared, metadata=metadata,
                                      result_id=label, source_pcm=pcm if unchanged else None)
             except Exception as exc:
-                result = Result(str(source), label, "失败", detail=redact(str(exc)))
+                result = Result(str(source), label, "已取消" if isinstance(exc, TaskCanceled) else "失败", detail=redact(str(exc)))
             self.record(result)
         return result
 
@@ -613,6 +651,7 @@ class Pipeline:
         return self.convert_one(source, Path(source.name), (preset,), dsp)
 
     def convert(self, files, source_root, presets, dsp=None, *, download_stage=None):
+        self.emit("stage", "convert")
         if not presets:
             raise ValueError("请选择至少一种有效的输出格式")
         profiles = [engine.resolve_profile(p, self.settings.transcode_presets) for p in presets]
@@ -639,12 +678,19 @@ class Pipeline:
     def wait_for_service(self, timeout=240, service_alive=None):
         message = "已自动打开解密服务，正在等待登录及 10020/20020 端口就绪…"
         self.log(message)
+        self.emit("stage", "download")
         self.emit("phase", message)
         deadline = time.monotonic() + timeout
         while not self.stop.is_set():
-            if all(service_status().values()):
-                return not self.stop.is_set()
-            if service_alive is not None and not service_alive():
+            ready = all(service_status().values())
+            if self.stop.is_set():
+                return False
+            if ready:
+                return True
+            alive = service_alive is None or service_alive()
+            if self.stop.is_set():
+                return False
+            if not alive:
                 raise RuntimeError("解密服务窗口已退出，未检测到 10020/20020 端口就绪；请查看服务窗口提示并重新登录")
             remaining = deadline - time.monotonic()
             if remaining <= 0:
@@ -658,12 +704,14 @@ class Pipeline:
         if not self.settings.skip_existing_downloads:
             return items
         library = Path(self.settings.output).resolve()
-        candidates = find_library_duplicates(items, scan_music_library(library))
+        candidates = find_library_duplicates(items, scan_music_library(library, cancel=self.stop))
         pending = []
         # Exact URL receipts also cover playlists and files with no catalog ID tag.
         receipts = {}
         wanted = {item["url"] for item in items}
         for report in sorted(self.log_dir.glob("*.json"), reverse=True):
+            if self.stop.is_set():
+                return []
             try:
                 for record in json.loads(report.read_text(encoding="utf-8")).get("downloads", []):
                     if record.get("url") in wanted and record.get("verified") and record["status"] == "完成":
@@ -671,13 +719,15 @@ class Pipeline:
             except (ValueError, OSError, AttributeError, TypeError):
                 continue
         for item in items:
+            if self.stop.is_set():
+                return []
             url = item["url"]
             verified = []
             if not item.get("retry"):
                 try:
                     receipt = receipts.get(url, [])
                     if receipt and all(Path(r["path"]).resolve().is_relative_to(library)
-                                       and file_hash(r["path"]) == r["sha256"] for r in receipt):
+                                       and file_hash(r["path"], cancel=self.stop) == r["sha256"] for r in receipt):
                         verified = [r["path"] for r in receipt]
                 except (KeyError, TypeError, OSError):
                     pass
@@ -702,9 +752,22 @@ class Pipeline:
                 pending.append(item)
         return pending
 
+    def record_failed_download(self, item, error):
+        detail = redact(str(error))
+        self.downloads.append(dict(url=item["url"], status="失败", audio_files=0, alerts=[], detail=detail))
+        self.emit("queue_item", dict(item, status="失败", progress=0, output="", detail=detail))
+
+    def record_unstarted_download(self, item):
+        self.downloads.append(dict(url=item["url"], status="已取消", audio_files=0, alerts=[]))
+        self.emit("queue_item", dict(item, status="已取消", progress=0, output="", detail="已停止，未开始此链接"))
+
     def download(self, links, presets, *, prepared=False):
         items = links if prepared else self.prepare_downloads(links)
         if not items:
+            return
+        if self.stop.is_set():
+            for item in items:
+                self.record_unstarted_download(item)
             return
         self.settings.check(download=True)
         if not all(service_status().values()):
@@ -716,13 +779,15 @@ class Pipeline:
         task_root.mkdir(parents=True)
         for index, item in enumerate(items, 1):
             if self.stop.is_set():
-                break
+                self.record_unstarted_download(item)
+                continue
             url = item["url"]
             work_dir = task_root / f"{index:03d}"
             folder = work_dir / "download"
             record = dict(url=url, status="失败", folder=str(folder), audio_files=0, alerts=[])
             self.downloads.append(record)
             self.emit("queue_item", dict(item, status="下载中", progress=0, output=""))
+            self.emit("stage", "download")
             self.emit("phase", f"下载 {index}/{len(items)}：{url}")
             self.log(f"开始下载 {url}")
             self.stream_rows, self.stream_key = {}, None
@@ -743,7 +808,9 @@ class Pipeline:
                 if not files:
                     raise ValueError(alerts[-1] if alerts else f"未产出音频（退出码 {code}）")
                 if self.stop.is_set():
-                    raise ValueError("用户已停止后续处理，已下载的文件保留")
+                    if code or alerts:
+                        raise ValueError(alerts[-1] if alerts else f"下载未完成（退出码 {code}）")
+                    raise TaskCanceled("用户已停止后续处理，已下载的文件保留")
                 if presets:
                     self.emit("phase", "下载完成，正在校验并转码")
                     self.convert(files, folder, presets, download_stage=work_dir / "encoded")
@@ -760,15 +827,22 @@ class Pipeline:
                             self.record(Result(str(source), "alac", "失败", detail=str(exc)))
                 results = self.results[first_result:]
                 self.after_download(results, folder, presets)
-                failed = [r.detail for r in results if r.status not in ("完成", "已验证并跳过")]
-                if code or alerts or failed or self.stop.is_set():
+                failed = [r.detail for r in results if r.status not in ("完成", "已验证并跳过", "已取消")]
+                canceled = [r.detail for r in results if r.status == "已取消"]
+                if code or alerts or failed:
                     raise ValueError(next(iter(alerts or failed), f"下载未完成（退出码 {code}）"))
+                if canceled or (not results and self.stop.is_set()):
+                    raise TaskCanceled(next(iter(canceled), "已停止后续处理"))
+                if not results:
+                    raise ValueError("未产生经校验的成品")
                 record["verified"] = [{"path": r.output, "sha256": file_hash(r.output)} for r in results]
                 record["folder"] = str(Path(results[0].output).parent)
                 record["status"] = "已跳过" if self.stream_rows.get(url, {}).get("status") == "已跳过" else "完成"
             except Exception as exc:
+                if isinstance(exc, TaskCanceled):
+                    record['status'] = '已取消'
                 record["alerts"].append(redact(str(exc)))
-                self.log(f"下载任务失败：{url} · {record['alerts'][-1]}")
+                self.log(f"下载任务{record['status']}：{url} · {record['alerts'][-1]}")
             row = dict(self.stream_rows.get(url, item), status=record["status"], detail="；".join(record["alerts"]))
             if record["status"] in ("完成", "已跳过"):
                 row["progress"] = 100
@@ -793,7 +867,9 @@ class Pipeline:
                         failed_names.update(names)
             for child in children:
                 name = normalized(child.get("title"))
-                if record["status"] == "失败" and (name in failed_names or
+                if record['status'] == '已取消' and name not in verified_names and child['status'] not in ('已跳过', '失败'):
+                    self.emit('queue_item', dict(child, status='已取消', detail=row['detail']))
+                elif record["status"] == "失败" and (name in failed_names or
                         (child["status"] != "已跳过" and name not in verified_names)):
                     self.emit("queue_item", dict(child, status="失败", detail=row["detail"]))
                 elif child["status"] != "失败":
@@ -862,13 +938,16 @@ class Pipeline:
                 result.output = str(publish_download(path, settings.output, relative))
                 self.log(f"成品已归档：{result.output}")
             except Exception as exc:
-                result.status, result.detail = "失败", f"下载后处理失败：{exc}"
+                result.status, result.detail = "失败", f"下载后处理失败：{redact(str(exc))}"
                 self.log(result.detail)
-            self.emit("result_updated", dataclasses.asdict(result))
+            self.emit("result_updated", visible_result(dataclasses.asdict(result), settings.output))
+
+    def report_snapshot(self, fatal=""):
+        return {"id": self.id, "stopped": self.stop.is_set(), "fatal": redact(fatal),
+                "downloads": self.downloads, "results": [dataclasses.asdict(r) for r in self.results]}
 
     def finish(self, fatal=""):
-        report = {"id": self.id, "stopped": self.stop.is_set(), "fatal": redact(fatal),
-                  "downloads": self.downloads, "results": [dataclasses.asdict(r) for r in self.results]}
+        report = self.report_snapshot(fatal)
         atomic_json(self.report_path, report)
         return report
 

@@ -23,5 +23,36 @@ jobs:
         run: |
           python -c "import tkinter as tk; root=tk.Tk(); root.update(); print(root.winfo_screenwidth(), root.winfo_screenheight()); root.destroy()"
           python -m pip install -r packaging/windows/requirements.txt
-          Get-ChildItem 'C:\Program Files*\Inno Setup*\ISCC.exe','C:\Program Files*\Inno Setup*\Languages\ChineseSimplified.isl'
-          choco search innosetup --exact
+      - name: Install verified Inno Setup 7.1.1
+        run: |
+          curl.exe --retry 3 -fsSL https://github.com/jrsoftware/issrc/releases/download/is-7_1_1/innosetup-7.1.1-x64.exe -o inno.exe
+          if ((Get-FileHash inno.exe).Hash -ne '8a5a6711c3766a6e5fb74f280ba0e3551e719ce94538d901fdbd1f8f9920b3f0') { throw 'Inno checksum' }
+          $p = Start-Process .\inno.exe -ArgumentList '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /DIR=C:\Inno7 /TYPE=full' -Wait -PassThru
+          if ($p.ExitCode -ne 0 -or !(Test-Path C:\Inno7\Languages\ChineseSimplified.isl)) { throw 'Inno installation' }
+      - name: Build portable ZIP and installer
+        run: |
+          python packaging/windows/build_portable.py --output build/portable
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python packaging/windows/build_installer.py --payload build/portable/MusicWorkbench --output build/installer --iscc C:\Inno7\ISCC.exe
+      - name: Check upgrade, normal startup, codecs, frozen and source suites
+        run: |
+          curl.exe --retry 3 -fsSL https://github.com/DSHwithdsh/music-workbench-portable/releases/download/v0.3.3/MusicWorkbench-0.3.3-Setup-x64.exe -o previous.exe
+          python validation/windows/verify_release.py --previous-setup previous.exe --previous-version 0.3.3 --previous-sha256 685373800aaf2b857b08601f90b2e5b0cd2974d9aebe54bea2e62d295f30039a --zip build/portable/MusicWorkbench-0.3.4-Portable-Windows-x64.zip --setup build/installer/release/MusicWorkbench-0.3.4-Setup-x64.exe --output build/check
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Windows-checks
+          path: |
+            build/check/validation-windows.json
+            build/check/source-tests.log
+            build/check/*/reports/*.json
+            build/check/*/reports/*.log
+            build/check/upgrade.log
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MusicWorkbench-0.3.4-Windows-x64
+          if-no-files-found: error
+          path: |
+            build/portable/*.zip*
+            build/portable/MusicWorkbench/BUILD-INFO.json
+            build/installer/release/*.exe*

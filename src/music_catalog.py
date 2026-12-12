@@ -188,6 +188,16 @@ def parse_ssr_search(sections, country):
     return list(songs.values()), list(albums.values())
 
 
+def _itunes_rows(data):
+    rows = data.get('results') if isinstance(data, dict) else None
+    if not isinstance(rows, list):
+        raise ValueError('目录响应缺少有效的结果列表')
+    valid = [row for row in rows if isinstance(row, dict)]
+    if rows and not valid:
+        raise ValueError('目录结果中的条目格式异常')
+    return valid
+
+
 def _item_key(item):
     if item.get("kind") == "song":
         return "track", _numeric(item.get("trackId"))
@@ -208,7 +218,7 @@ def enrich_with_itunes(items, country):
     if ids:
         try:
             data = request_json("lookup", {"id": ",".join(map(str, ids)), "country": country}, timeout=12)
-            by_key = {_item_key(row): row for row in data.get("results", [])}
+            by_key = {_item_key(row): row for row in _itunes_rows(data)}
             for item in items:
                 row = by_key.get(_item_key(item), {})
                 for field in ("collectionId", "collectionName", "trackTimeMillis", "trackNumber", "discNumber",
@@ -243,11 +253,12 @@ def search_storefront(term, country, entity="all"):
     for kind, limit in queries:
         try:
             data = request_json("search", dict(term=term, country=country, entity=kind, media="music", limit=limit))
+            rows = _itunes_rows(data)
         except Exception as exc:
             itunes_error = exc
             continue
         completed = True
-        for row in data.get("results", []):
+        for row in rows:
             key = _item_key(row)
             if key[1] and key not in seen:
                 seen.add(key)
@@ -329,7 +340,7 @@ def _lookup_url(url, country):
 
     def itunes(**params):
         try:
-            return request_json("lookup", dict(id=identifier, country=country, **params)).get("results", [])
+            return _itunes_rows(request_json("lookup", dict(id=identifier, country=country, **params)))
         except Exception:
             return []
 
