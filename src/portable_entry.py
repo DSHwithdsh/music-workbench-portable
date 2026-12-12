@@ -34,6 +34,10 @@ def self_test(report_path):
 
 def main():
     if "--tag-self-test" in sys.argv or "--online-match-test" in sys.argv:
+        # Redirected logs must support Chinese on non-Chinese Windows hosts.
+        for stream in (sys.stdout, sys.stderr):
+            if hasattr(stream, "reconfigure") and not stream.isatty():
+                stream.reconfigure(encoding="utf-8", errors="replace")
         from frozen_checks import run
         run()
         return

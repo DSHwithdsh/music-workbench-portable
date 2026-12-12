@@ -788,6 +788,10 @@ def main():
     parser.add_argument("--status", action="store_true")
     parser.add_argument("--feature-only", action="store_true", help=argparse.SUPPRESS)
     options = parser.parse_args()
+    # Redirected logs must support Chinese on non-Chinese Windows hosts.
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure") and not stream.isatty():
+            stream.reconfigure(encoding="utf-8", errors="replace")
     if options.embedded:
         for stream in (sys.stdin, sys.stdout, sys.stderr):
             if hasattr(stream, "reconfigure"):
