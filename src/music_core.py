@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import concurrent.futures
-from contextlib import suppress
+from contextlib import contextmanager, suppress
 import dataclasses
 import hashlib
 import json
@@ -13,6 +13,7 @@ import socket
 import subprocess
 import sys
 import threading
+import tempfile
 import time
 import uuid
 import unicodedata
@@ -27,6 +28,38 @@ CONFIG = ROOT / "settings.json"
 AUDIO_EXTENSIONS = {".m4a", ".flac", ".wav", ".aiff", ".aif", ".alac", ".mp3", ".aac", ".ogg", ".opus", ".wma", ".wv", ".ape"}
 LOSSLESS = {"alac", "flac", "wavpack", "ape"}
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+
+
+@contextmanager
+def freac_launch_path(executable):
+    """Give fre:ac 1.1.7 an ANSI-safe DLL path without changing audio paths."""
+    exe = Path(executable)
+    if sys.platform != "win32" or exe.name.lower() != "freaccmd.exe":
+        yield exe
+        return
+    def representable(path):
+        return str(path).encode("mbcs", "replace").decode("mbcs", "replace") == str(path)
+
+    if representable(exe):
+        yield exe
+        return
+
+    # GetShortPathName can return the original name on volumes without 8.3
+    # aliases. Use a per-launch junction in a private temporary directory.
+    import _winapi
+    with tempfile.TemporaryDirectory(prefix="mwb-codec-") as tmp:
+        alias = Path(tmp) / "freac"
+        try:
+            if not representable(alias):
+                raise OSError("临时目录无法用当前系统代码页表示")
+            _winapi.CreateJunction(str(exe.parent.resolve(strict=True)), str(alias))
+        except OSError as exc:
+            raise OSError("无法为 fre:ac 创建兼容路径，请将工具放在仅含英文的本地目录") from exc
+        try:
+            yield alias / exe.name
+        finally:
+            # Remove the junction itself, never traverse the installed directory.
+            alias.rmdir()
 
 
 def ffmpeg_subprocess_kwargs(ffmpeg_path) -> dict:
@@ -451,6 +484,12 @@ class Pipeline:
 
     def run_process(self, args, cwd=None, stream=False):
         """Never interrupt an active encoder; stop is observed between files."""
+        with freac_launch_path(args[0]) as exe:
+            if exe != Path(args[0]):
+                return self._run_process([exe, *args[1:]], exe.parent, stream)
+            return self._run_process(args, cwd, stream)
+
+    def _run_process(self, args, cwd, stream):
         if Path(args[0]).stem.lower() == "ffmpeg":
             kwargs = ffmpeg_subprocess_kwargs(args[0])
         else:
