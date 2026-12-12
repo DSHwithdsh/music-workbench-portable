@@ -12,7 +12,7 @@ on:
           - xcode-27
           - macos-15
       storage_probe:
-        description: Run only the native filesystem diagnostic
+        description: Run filesystem and update diagnostics only
         type: boolean
         default: false
       service_only:
@@ -180,6 +180,10 @@ jobs:
           python macos-v0.3/evidence/verify_update.py "$RUNNER_TEMP/UpdateHelper" "$RUNNER_TEMP" "$mount"
           python -m unittest -v test_mac_update test_app_updater.UpdateTests
           MUSIC_WORKBENCH_TEST_OUTPUT="$mount" python -m unittest -v test_pipeline.PublicationTests test_pipeline.UnicodeFilesystemTests 2>&1 | tee "$RUNNER_TEMP/probe-tests.log"
+      - name: Verify updater against a pinned public GitHub Release
+        if: inputs.storage_probe
+        working-directory: macos-v0.3
+        run: PYTHONPATH=src python evidence/verify_update_source.py
       - uses: actions/upload-artifact@v4
         if: always()
         with:
