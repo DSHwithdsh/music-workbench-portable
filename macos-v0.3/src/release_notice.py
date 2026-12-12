@@ -3,7 +3,7 @@ import re
 import sys
 from pathlib import Path
 import tkinter as tk
-from tkinter import messagebox, scrolledtext, ttk
+from tkinter import messagebox, ttk
 
 import webbrowser
 
@@ -36,10 +36,7 @@ def perform_update_action(app, key):
         dialog = tk.Toplevel(app.root)
         dialog.transient(app.root)
         dialog.title(f"{result['latest']} 更新内容")
-        text = scrolledtext.ScrolledText(dialog, wrap="word", width=64, height=16, padx=9, pady=8)
-        text.insert("1.0", result["notes"])
-        text.configure(state="disabled")
-        text.pack(fill="both", expand=True)
+        notes_view(dialog, result["notes"])
         ttk.Button(dialog, text="关闭", command=dialog.destroy).pack(anchor="e", padx=8, pady=6)
         dialog.bind("<Escape>", lambda _: dialog.destroy())
     else:
@@ -82,6 +79,39 @@ def platform_notes(markdown, version, platform):
     if len(visible) == 1:
         return ""
     return re.sub(r"\[([^\]]+)\]\(https?://[^)]+\)", r"\1", "\n".join(visible).strip())
+
+
+def notes_view(parent, markdown):
+    """Render headings and hanging bullets without activating links in remote notes."""
+    frame = ttk.Frame(parent)
+    frame.pack(fill="both", expand=True)
+    view = tk.Text(frame, width=54, height=21, wrap="char", font=("PingFang SC", 13),
+                   padx=16, pady=12, spacing2=3, relief="flat", bd=0, highlightthickness=0)
+    bar = ttk.Scrollbar(frame, orient="vertical", command=view.yview)
+    bar.pack(side="right", fill="y")
+    view.configure(yscrollcommand=bar.set)
+    view.tag_configure("title", font=("PingFang SC", 19, "bold"), spacing3=4)
+    view.tag_configure("section", font=("PingFang SC", 15, "bold"), spacing1=12, spacing3=5)
+    view.tag_configure("bullet", lmargin2=18, spacing3=5)
+    view.tag_configure("body", spacing3=5)
+    for line in markdown.splitlines():
+        line = line.strip()
+        if not line:
+            continue
+        line = re.sub(r"\[([^\]]+)\]\(https?://[^)]+\)", r"\1", line)
+        line = line.replace("**", "").replace("`", "")
+        if line.startswith("# "):
+            tag, line = "title", line[2:]
+        elif line.startswith(("## ", "### ")):
+            tag, line = "section", line.split(" ", 1)[1]
+        elif line.startswith(("- ", "* ")):
+            tag, line = "bullet", "•  " + line[2:]
+        else:
+            tag = "body"
+        view.insert("end", line + "\n", tag)
+    view.configure(state="disabled")
+    view.pack(fill="both", expand=True)
+    return view
 
 
 class ReleaseNotice:
@@ -127,10 +157,7 @@ class ReleaseNotice:
         dialog.title(f"Music 工作台 v{self.version} 更新内容")
         page = ttk.Frame(dialog, padding=12)
         page.pack(fill="both", expand=True)
-        self.text = scrolledtext.ScrolledText(page, wrap="word", width=64, height=16, padx=9, pady=8)
-        self.text.insert("1.0", re.sub(r"^#{1,3} ", "", notes, flags=re.MULTILINE))
-        self.text.configure(state="disabled")
-        self.text.pack(fill="both", expand=True)
+        self.text = notes_view(page, notes)
         row = ttk.Frame(page, padding=(0, 8, 0, 0))
         row.pack(fill="x")
         mute = tk.BooleanVar(dialog, value=self.disabled.exists())

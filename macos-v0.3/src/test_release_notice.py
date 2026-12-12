@@ -42,11 +42,15 @@ class ReleaseNoticeTests(unittest.TestCase):
             platform = "苹果界面修复" if sys.platform == "darwin" else "窗口修复"
             other = "窗口修复" if sys.platform == "darwin" else "苹果界面修复"
             initial = notice.show(automatic=True).get("1.0", "end")
+            self.assertTrue(notice.text.tag_ranges("title"))
+            self.assertTrue(notice.text.tag_ranges("section"))
+            self.assertNotIn("##", initial)
             self.assertIn(platform, initial)
             self.assertNotIn(other, initial)
             self.assertNotIn("旧缓存", initial)
             def click(name):
-                row = next(child for child in notice.text.frame.master.winfo_children() if isinstance(child, ttk.Frame))
+                row = next(child for child in notice.text.master.master.winfo_children()
+                           if isinstance(child, ttk.Frame) and child is not notice.text.master)
                 row.nametowidget(name).invoke()
             click("close")
             self.assertFalse(notice.dialog.winfo_exists())

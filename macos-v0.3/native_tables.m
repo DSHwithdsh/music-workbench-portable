@@ -596,7 +596,8 @@ static NSDictionary *MWTableJSON(const char *json) {
         NSPoint p = [self.scroll.contentView convertPoint:NSMakePoint(NSMidX(clip), NSMidY(clip)) toView:root.superview];
         NSView *hit = [root hitTest:p];
         result = @{@"class":([self.table isKindOfClass:NSTableView.class] ? @"NSTableView" : @""),
-                   @"implementation_class":NSStringFromClass(self.table.class), @"scroll_class":NSStringFromClass(self.scroll.class),
+                   @"implementation_class":NSStringFromClass(self.table.class), @"scroll_class":([self.scroll isKindOfClass:NSScrollView.class] ? @"NSScrollView" : @""),
+                   @"scroll_implementation":NSStringFromClass(self.scroll.class),
                    @"view":self.viewName, @"empty_text":self.emptyLabel.hidden ? @"" : self.emptyLabel.stringValue, @"visible":@(shown), @"frame":MWRect(self.slot),
                    @"hit_test":@(shown && hit && (hit == self.table || [hit isDescendantOf:self.table] || hit == self.scroll.contentView)),
                    @"columns":cols, @"rows":rows, @"selected":[self selectedIDs], @"focus":self.focusID,

@@ -651,6 +651,7 @@ def check_task_table(app, view, ids):
              all(i in {r["id"] for r in native()["rows"]} for i in ids), f"Native {view} rows missing")
     state = native()
     assert state["class"] == "NSTableView" and state["scroll_class"] == "NSScrollView", state
+    assert state["scroll_implementation"] == "MWTableScroll", state
     assert state["visible"] and state["hit_test"] and state["vertical_scroller"], state
     assert not tree.winfo_ismapped() and tree.master.winfo_ismapped(), view
     keys = list(tree["columns"])
@@ -806,7 +807,11 @@ def check_native(app, report):
     assert bridge.press("discover")
     wait_for(root, lambda: app.current_page == "discover" and bridge.discover.snapshot()["visible"]
              and bridge.discover.snapshot()["body_frame"][3] > 30, "Missing discovery viewport")
-    assert bridge.capture_png(report.with_name(report.stem + "-discover-empty.png"))
+    for mode in ("light", "dark"):
+        assert bridge.set_appearance(mode)
+        wait_for(root, lambda: snapshot()["dark"] == (mode == "dark"), "Empty table appearance")
+        assert bridge.capture_png(report.with_name(f"{report.stem}-discover-empty-{mode}.png"))
+    assert bridge.set_appearance("system")
     empty = bridge.discover.snapshot()
     x, y, w, h = empty["empty_frame"]
     bx, by, bw, bh = empty["body_frame"]
