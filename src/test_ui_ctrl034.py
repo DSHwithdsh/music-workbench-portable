@@ -581,3 +581,55 @@ class ControllerTests(unittest.TestCase):
         dialog.assert_called_once_with('任务未完成', '无法写入报告：fixture disk full', parent=a.root)
         self.assertTrue(all('详细报告：' not in call.args[0] for call in a.append_log.call_args_list))
 
+    def test_cancel_after_resolution_before_event_does_not_start_service(self):
+        a = self.app
+        pipe = Mock(stop=threading.Event())
+        a.start_ui_worker.side_effect = lambda work: work()
+        pipe.prepare_downloads.return_value = [dict(url=A)]
+        with (patch('apple_music_ui.Pipeline', return_value=pipe),
+              patch('apple_music_ui.resolve_download_items', return_value=[dict(url=A)]),
+              patch.object(a, 'open_service') as launch):
+            a.start_download([A])
+            a.request_stop()
+            a.handle_catalog_event(*a.catalog_events.get_nowait())
+            self.assertFalse(a.preparing_download)
+            self.assertIsNone(a.preparation_pipe)
+            a.update_queue_row.assert_called_with(dict(url=A, status='已取消', detail='已取消下载准备'))
+            launch.assert_not_called()
+
+    def test_history_keeps_separate_transcode_destination_and_hides_staging(self):
+        import json
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        a = self.app
+        base = Path(self.enterContext(TemporaryDirectory())).resolve()
+        for name in ('logs', 'library', 'encoded'):
+            (base / name).mkdir()
+        a.vars = {'output': Mock()}
+        a.vars['output'].get.return_value = str(base / 'library')
+        a.settings = Mock(transcode_output=str(base / 'encoded'))
+        paths = ('encoded/out.flac', 'library/.staging/tmp.flac', 'other/out.flac')
+        items = [dict(source='demo', preset='flac', output=str(base / path), status='完成', detail='') for path in paths]
+        items.extend([None, dict(output={})])
+        (base / 'logs/task.json').write_text(json.dumps(dict(results=items)), encoding='utf-8')
+        a.tree.insert.side_effect = ['finished', 'staged']
+        with patch('apple_music_ui.ROOT', base):
+            a.load_recent()
+        self.assertEqual(a.row_results['finished']['output'], str(base / paths[0]))
+        self.assertEqual(a.row_results['staged']['output'], '')
+        self.assertEqual(a.row_results['staged']['status'], '待归档')
+        self.assertEqual(a.tree.insert.call_count, 2)
+
+    def test_worker_start_failure_returns_to_idle_without_claiming_report(self):
+        from music_core import Settings, Pipeline
+        a = self.app
+        a.tree.get_children.return_value = ()
+        a.start_ui_worker.side_effect = RuntimeError('unable to create thread')
+        pipe = Pipeline(Settings(), lambda *event: a.events.put(event))
+        self.assertFalse(a.start(Mock(), Mock(), pipeline=pipe, pending=[dict(url=A)]))
+        with patch('music_app.messagebox.showerror'):
+            a.drain_events(a.events, a.handle_event)
+        self.assertFalse(a.busy)
+        self.assertEqual(a.last_report['downloads'][0]['status'], '失败')
+        a.set_controls.assert_called_with(True)
+        self.assertFalse(any('详细报告' in c.args[0] for c in a.append_log.call_args_list))

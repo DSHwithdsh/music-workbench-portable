@@ -1422,8 +1422,7 @@ class AppleMusicApp(MusicApp):
 
     def request_stop(self):
         if self.preparation_pipe is not None:
-            # This pipeline is still read-only: interrupt duplicate verification
-            # without waiting for its per-file media probe deadline.
+            # Cancel between files or hash blocks without terminating Windows helpers.
             self.preparation_pipe.stop.set()
             self.stop_button.configure(state="disabled")
             self.phase.set("正在取消下载准备…")

@@ -12,7 +12,7 @@ import tempfile
 import threading
 from types import SimpleNamespace
 import unittest
-from unittest.mock import Mock, patch
+from unittest.mock import Mock, call, patch
 
 import service_manager as sm
 
@@ -369,7 +369,8 @@ class ServiceTests(unittest.TestCase):
         with patch.object(core, "service_status", side_effect=[partial, dict.fromkeys(partial, True)]):
             self.assertTrue(core.Pipeline.wait_for_service(pipe))
             pipe.stop.wait.assert_called_once()
-            pipe.emit.assert_called_once_with("phase", "已自动打开解密服务，正在等待登录及 10020/20020 端口就绪…")
+            self.assertEqual(pipe.emit.call_args_list, [call("stage", "download"),
+                call("phase", "已自动打开解密服务，正在等待登录及 10020/20020 端口就绪…")])
         with patch.object(core, "service_status", return_value=partial):
             pipe.stop.wait.reset_mock()
             with self.assertRaisesRegex(RuntimeError, "解密服务窗口已退出"):

@@ -733,6 +733,8 @@ class Pipeline:
                     pass
                 if not verified:
                     for path in candidates.get(url, []):
+                        if self.stop.is_set():
+                            return []
                         try:
                             self.validate_audio(path)
                             verified.append(path)

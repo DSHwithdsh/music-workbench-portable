@@ -17,7 +17,7 @@ from pathlib import Path
 import tkinter as tk
 from tkinter import filedialog, messagebox, scrolledtext, simpledialog, ttk
 
-from music_core import STOP_LABELS, redact, SERVICE_OPTIONS, ROOT, Pipeline, Settings, parse_links, scan_folder, service_status
+from music_core import STOP_LABELS, redact, status_tags, SERVICE_OPTIONS, ROOT, Pipeline, Settings, parse_links, scan_folder, service_status
 from freac_engine import DspOptions, resolve_profile, split_cue
 import service_manager
 from service_manager import inspect_environment
@@ -869,7 +869,6 @@ class MusicApp:
             except Exception as exc:
                 self.root.report_callback_exception(type(exc), exc, exc.__traceback__)
 
-
     def start_ui_worker(self, target, *, daemon=True):
         threading.Thread(target=target, daemon=daemon).start()
 
@@ -893,7 +892,7 @@ class MusicApp:
                 if (old["source"], old["preset"]) == (value["source"], value["preset"]):
                     self.row_results[row] = value
                     self.tree.item(row, values=(Path(value["output"]).name, value["preset"].upper(),
-                                   value["status"], value["detail"]), tags=("failed" if value["status"] == "失败" else "ok",))
+                                   value["status"], value["detail"]), tags=status_tags(value["status"]))
                     break
         elif kind == "refresh_service":
             self.refresh_service()
@@ -916,8 +915,7 @@ class MusicApp:
             self.progress.configure(mode="determinate", maximum=max(1, value), value=self.completed)
         elif kind == "result":
             self.completed += 1
-            tag = "failed" if value["status"] == "失败" else "ok"
-            item = self.tree.insert("", "end", values=(Path(value["source"]).name, value["preset"].upper(), value["status"], value["detail"]), tags=(tag,))
+            item = self.tree.insert("", "end", values=(Path(value["source"]).name, value["preset"].upper(), value["status"], value["detail"]), tags=status_tags(value["status"]))
             self.row_results[item] = value
             self.tree.see(item)
             self.progress.configure(value=self.completed)
