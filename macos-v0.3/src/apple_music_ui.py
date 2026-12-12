@@ -13,6 +13,7 @@ from tkinter import filedialog, messagebox, scrolledtext, simpledialog, ttk
 import release_notice
 from release_notice import ReleaseNotice
 import app_updater
+import mac_update_ui
 import mac_glass
 import mac_theme
 from mac_page_symbols import SymbolButton
@@ -195,7 +196,7 @@ class AppleMusicApp(MusicApp):
         mac_glass.install(self)
         if interactive:
             self.root.after(500, self.load_recent)
-            self.root.after(1200, self.check_updates)
+            self.root.after(1200, self.startup_update_check)
 
     def _widget_styles(self):
         mac_theme.install_styles(self)
@@ -265,7 +266,7 @@ class AppleMusicApp(MusicApp):
         self.update_badge = Pill(sidebar, SIDE, SELECTED, SELECTED, px)
         self.release_button = tk.Button(self.update_badge, text="发现新版本 ↗", relief="flat", bg=SELECTED,
                                         fg="#ad1733", activebackground=SELECTED, borderwidth=0, cursor="hand2",
-                                        command=lambda: webbrowser.open(self.release_url) if self.release_url else None)
+                                        command=self.open_update)
         self.release_button.pack(padx=px(10), pady=px(2))
         main = ttk.Frame(shell)
         main.pack(side="left", fill="both", expand=True)
@@ -1203,9 +1204,20 @@ class AppleMusicApp(MusicApp):
         return dataclasses.replace(super().read_settings(), folder_layout=tuple(FOLDER_LAYOUT_LABELS)[self.layout_box.current()],
                                    **{k: v.get() for k, v in self.automation_vars.items()})
 
-    def check_updates(self):
+    def startup_update_check(self):
+        if not (ROOT / ".release-notices" / "no-auto-check").exists():
+            self.check_updates(automatic=True)
+
+    def open_update(self):
+        if self.update_result.get("entry"):
+            mac_update_ui.offer(self, self.update_result)
+        elif self.release_url:
+            webbrowser.open(self.release_url)
+
+    def check_updates(self, automatic=False):
         if self.closing or not self.interactive or self.updating:
             return
+        self.automatic_check = automatic
         self.updating = True
         release_notice.set_update_result(self, {})
         self.release_url = None
@@ -1225,11 +1237,18 @@ class AppleMusicApp(MusicApp):
         self.check_button.configure(state="normal")
         status = result["status"]
         if status == "update_available":
+            if (result.get("entry") and self.automatic_check
+                    and not mac_update_ui.reminder(ROOT, result["latest"])):
+                release_notice.set_update_result(self, {})
+                self.update_note.set("已按偏好暂缓提醒，可手动检查更新")
+                return
             self.release_url = result["url"]
             label = result["latest"] + (" 预览版" if result.get("prerelease") else "")
             self.update_note.set("有可用更新 · " + label)
             self.release_button.configure(text=label + " ↗")
             self.update_badge.pack(side="bottom", padx=self.px(10), pady=self.px(3))
+            if result.get("entry"):
+                self.open_update()
         elif status == "no_mac_release":
             self.release_url = None
             self.update_badge.pack_forget()
@@ -1699,6 +1718,8 @@ class AppleMusicApp(MusicApp):
             self.show_page("convert")
 
     def cancel_page_work(self):
+        if getattr(self, "update_cancel", None):
+            self.update_cancel.set()
         if self.preparation_pipe is not None:
             self.preparation_pipe.force_stop()
             self.preparation_pipe = None
@@ -1831,8 +1852,13 @@ class AppleMusicApp(MusicApp):
 
 def main():
     root = tk.Tk()
-    AppleMusicApp(root)
+    app = AppleMusicApp(root)
+    mac_update_ui.acknowledge(root)
     root.mainloop()
+    helper = getattr(app, "update_helper", None)
+    if helper and app.closing:
+        helper.stdin.write(b"Y")
+        helper.stdin.close()
 
 
 if __name__ == "__main__":

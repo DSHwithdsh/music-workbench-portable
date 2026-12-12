@@ -60,7 +60,7 @@ class UpdateTests(unittest.TestCase):
                     item["browser_download_url"] = item["browser_download_url"].replace("+", "%2B")
             with patch.object(updater, "_release_json", side_effect=[[win] * 29 + [old], [mac]]) as fetch:
                 result = updater.check_latest_release("0.3.5")
-            self.assertEqual(result, dict(status="update_available", latest="v0.3.6+macos",
+            self.assertEqual(result, dict(status="update_available", latest="v0.3.6+macos", entry=mac,
                                             url=mac["assets"][0]["browser_download_url"], notes="Mac only"))
             self.assertNotIn("/latest", fetch.call_args_list[0].args[0])
             self.assertIn("page=2", fetch.call_args.args[0])
@@ -72,7 +72,7 @@ class UpdateTests(unittest.TestCase):
         body = ("# Music 工作台 v0.3.7\n## Apple Silicon Mac\nFuture\n"
                 "# Music 工作台 v0.3.6\n## Windows 安装版和便携版\nOther\n## Apple Silicon Mac\nCurrent")
         with patch.object(updater, "_release_json", return_value=[dict(self.platform_release("0.3.6"), body=body)]):
-            self.assertEqual(updater.check_latest_release()["notes"], "Current")
+            self.assertEqual(updater.check_latest_release("0.3.5")["notes"], "Current")
         with patch.object(updater, "_release_json", return_value=[dict(self.platform_release("0.3.8"), body=body)]):
             self.assertNotIn("notes", updater.check_latest_release())
 

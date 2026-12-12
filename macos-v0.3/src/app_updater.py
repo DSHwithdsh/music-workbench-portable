@@ -8,7 +8,7 @@ from urllib.parse import quote
 from urllib.request import Request, urlopen
 
 
-APP_VERSION = "0.3.5"
+APP_VERSION = "0.3.6"
 REPOSITORY = "DSHwithdsh/music-workbench-portable"
 RELEASES = f"https://github.com/{REPOSITORY}/releases"
 API_URL = f"https://api.github.com/repos/{REPOSITORY}/releases"
@@ -132,6 +132,8 @@ def check_latest_release(current_version=APP_VERSION, *, url=API_URL, timeout=5.
         key, latest, download = best
         newer = key > parse_version(current_version)
         result = {"status": "update_available" if newer else "up_to_date", "latest": latest, "url": download}
+        if newer and latest.endswith("+macos") and url == API_URL:
+            result["entry"] = selected
         notes = _mac_notes(selected.get("body"), latest[1:].split("+")[0])
         if newer and notes:
             result["notes"] = notes

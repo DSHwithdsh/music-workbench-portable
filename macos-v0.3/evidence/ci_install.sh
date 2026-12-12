@@ -10,7 +10,7 @@ mkdir -p "$out" "$work/disk" "$work/runtime"
 sw_vers > "$out/macos-version.txt"
 export MUSIC_WORKBENCH_ROOT="$HOME/Library/Application Support/MusicWorkbenchMac-v0.2"
 test ! -e "$MUSIC_WORKBENCH_ROOT"
-app='/Applications/MusicWorkbench 0.3.5 Candidate.app'
+app='/Applications/MusicWorkbench 0.3.6 Candidate.app'
 old=/Applications/MusicWorkbench.app
 test ! -e "$app"
 test ! -e "$old"
@@ -29,7 +29,7 @@ if [[ $1 == coexist ]]; then
   }
   check_old > "$out/before.txt"
 fi
-disk=MusicWorkbench-0.3.5-arm64.dmg
+disk=MusicWorkbench-0.3.6-arm64.dmg
 (cd ../dist && shasum -a 256 -c "$disk.sha256")
 cp "../dist/$disk.sha256" "$out/"
 hdiutil attach -readonly -nobrowse -mountpoint "$work/disk" "../dist/$disk"

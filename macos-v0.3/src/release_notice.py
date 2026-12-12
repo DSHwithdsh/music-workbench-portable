@@ -175,6 +175,22 @@ class ReleaseNotice:
 
         ttk.Checkbutton(row, name="mute", text="以后更新时不再自动显示", variable=mute,
                         command=preference).pack(side="left")
+        no_check = self.state / "no-auto-check"
+        automatic_check = tk.BooleanVar(dialog, value=not no_check.exists())
+
+        def set_check():
+            try:
+                self.state.mkdir(parents=True, exist_ok=True)
+                if automatic_check.get():
+                    no_check.unlink(missing_ok=True)
+                else:
+                    no_check.touch()
+            except OSError:
+                automatic_check.set(not no_check.exists())
+                messagebox.showerror("检查更新", "无法保存检查偏好", parent=dialog)
+
+        ttk.Checkbutton(row, name="automatic_check", text="启动时检查更新",
+                        variable=automatic_check, command=set_check).pack(side="left", padx=8)
         close = ttk.Button(row, name="close", text="关闭", command=dialog.destroy)
         close.pack(side="right")
         dialog.protocol("WM_DELETE_WINDOW", dialog.destroy)

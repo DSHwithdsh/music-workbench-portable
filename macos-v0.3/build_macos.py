@@ -21,8 +21,8 @@ APP_NAME = "MusicWorkbench"
 DMG_SHA = "22e29d73bdaf6dcb851a03bfe344028e38457c85b21e7378ffac8625a8ed4f12"
 DOWNLOADS = BASE / "downloads"
 
-VERSION = "0.3.5"
-BUILD_NUMBER = "305.1"
+VERSION = "0.3.6"
+BUILD_NUMBER = "306.1"
 CHANGELOG = BASE.parent / f"CHANGELOG-v{VERSION}.md"
 
 
@@ -133,6 +133,10 @@ def package_portable_app(app):
             shutil.copyfile(pkg, contents / "PkgInfo")
         run(["hdiutil", "create", "-fs", "HFS+", "-volname", "MusicWorkbench Runtime",
              "-srcfolder", temp, "-format", "UDZO", resources / "WorkbenchRuntime.dmg"])
+        helper = tools / "UpdateHelper"
+        run(["xcrun", "clang", "-arch", "arm64", "-mmacosx-version-min=13.0", "-fobjc-arc", "-O2",
+             BASE / "native_update.m", "-framework", "Foundation", "-o", helper])
+        run(["codesign", "--force", "--sign", "-", "--timestamp=none", helper])
         launcher = tools / APP_NAME
         run(["xcrun", "clang", "-arch", "arm64", "-mmacosx-version-min=13.0", "-fobjc-arc", "-O2",
              BASE / "launcher.m", "-framework", "Foundation", "-framework", "AppKit", "-framework", "Security",

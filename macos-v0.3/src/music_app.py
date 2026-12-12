@@ -1045,6 +1045,9 @@ class MusicApp:
         self.finish_close()
 
     def close_failed(self, detail):
+        if getattr(self, "update_helper", None):
+            self.update_helper.stdin.close()
+            self.update_helper = None
         self.closing = False
         self.root.title(self.title_before_close)
         self.phase.set("退出未完成，请再次关闭窗口以重试")

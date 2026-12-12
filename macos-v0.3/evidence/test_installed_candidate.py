@@ -7,7 +7,7 @@ from evidence import verify_installed_candidate as check
 
 class InstalledCandidateTests(unittest.TestCase):
     def test_receipt_requires_candidate_identity_and_destination(self):
-        data = {'pkgid': check.RECEIPT, 'pkg-version': '0.3.5', 'volume': '/', 'install-location': 'Applications'}
+        data = {'pkgid': check.RECEIPT, 'pkg-version': '0.3.6', 'volume': '/', 'install-location': 'Applications'}
         check.check_receipt(data)
         for key in data:
             with self.subTest(key=key), self.assertRaises(ValueError):
