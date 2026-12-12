@@ -1,6 +1,12 @@
 # Windows 0.3.6 本地预发布验收
 
-基线为共同主线 `7587ffb` 和 Windows 0.3.5 发布归档 `e0d27da`。本次仅在本机开发和打包。0.3.5 仍需手动安装 0.3.6。0.3.6 的一键更新从下一个更高的 Windows 正式版开始生效。
+基线为共同主线 `7587ffb` 和 Windows 0.3.5 发布归档 `e0d27da`。0.3.5 仍需手动安装 0.3.6。0.3.6 的一键更新从下一个更高的 Windows 正式版开始生效。
+
+## 2026-12-12 正式发布复核
+
+[Windows 0.3.6](https://github.com/DSHwithdsh/music-workbench-portable/releases/tag/v0.3.6%2Bwindows) 的标签指向 `5db2b4cc3d7e48e2d967c1d273073263369099c8`。采用本机验收包，[Windows Server 2025 独立构建及回归](https://github.com/DSHwithdsh/music-workbench-portable/actions/runs/49020813981) 通过。匿名完整下载四个附件，大小、GitHub API 摘要、校验文件和计算结果均与[发布清单](../validation/releases/v0.3.6%2Bwindows.json)一致。
+
+公开后分别调用两个正式版本的更新检测代码。0.3.5 返回可升级及本次发布页，0.3.6 返回已是最新。仓库全局 Latest 仍是 v0.3.4。复核命令为 `python tools/verify_release.py validation/releases/v0.3.6+windows.json --download`。
 
 ## 更新约定
 
