@@ -786,17 +786,23 @@ class MusicApp:
 
         def worker():
             fatal = ""
+            def log_error(message):
+                try:
+                    self.pipeline.log(message)
+                except OSError:
+                    # Disk failures must not interrupt service cleanup or the done event.
+                    self.events.put(("log", redact(message)))
             try:
                 work(self.pipeline)
             except Exception as exc:
                 fatal = str(exc)
-                self.pipeline.log("任务错误：" + fatal)
+                log_error("任务错误：" + fatal)
             finally:
                 if downloading and settings.auto_close_service_after_download:
                     try:
                         self.close_download_service(self.pipeline)
                     except Exception as exc:
-                        self.pipeline.log(f"自动关闭解密服务失败：{exc}")
+                        log_error(f"自动关闭解密服务失败：{exc}")
                     self.events.put(("refresh_service", None))
                 try:
                     report = self.pipeline.finish(fatal)

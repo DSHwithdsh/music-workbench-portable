@@ -1083,6 +1083,7 @@ class AppleMusicApp(MusicApp):
             self.release_button.configure(text=label + " ↗")
             self.update_badge.pack(side="bottom", padx=self.px(10), pady=self.px(3))
         elif status == "up_to_date":
+            self.release_url = None
             self.update_badge.pack_forget()
             self.update_note.set("已是最新版本 · " + app_updater.APP_VERSION)
         else:

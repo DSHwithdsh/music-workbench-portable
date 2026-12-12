@@ -8,6 +8,34 @@ import app_updater as updater
 
 
 class UpdateTests(unittest.TestCase):
+    @staticmethod
+    def windows(version):
+        tag = "v" + version + "+windows"
+        names = [f"MusicWorkbench-{version}-{suffix}" for suffix in ("Setup-x64.exe", "Portable-Windows-x64.zip")]
+        return dict(tag_name=tag, assets=[dict(name=n, browser_download_url=updater.RELEASES + "/download/"
+                    + tag.replace("+", "%2B") + "/" + n) for n in names])
+
+    def test_platform_feed_and_staggered_releases(self):
+        win = self.windows("0.3.5")
+        partial = self.windows("0.3.7")
+        partial["assets"].pop()
+        wrong = self.windows("0.3.8")
+        wrong["assets"][0]["browser_download_url"] = "https://example.invalid/setup.exe"
+        feed = [{"tag_name": "v0.3.4"}, dict(win, tag_name="v0.4.0+macos"), partial, wrong,
+                dict(self.windows("0.3.9"), draft=True), dict(self.windows("0.4.1"), prerelease=True),
+                {"tag_name": "v0.4.2+windows", "assets": []}, None, win]
+        with patch.object(updater, "_release_json", return_value=feed):
+            result = updater.check_latest_release("0.3.4")
+            self.assertEqual(result["status"], "update_available")
+            self.assertEqual(result["url"], updater.RELEASES + "/tag/v0.3.5%2Bwindows")
+            self.assertEqual(updater.check_latest_release("0.3.5")["status"], "up_to_date")
+            feed.pop()
+            self.assertEqual(updater.check_latest_release("0.3.4")["latest"], "v0.3.4")
+
+    def test_mac_only_does_not_prompt_windows(self):
+        with patch.object(updater, "_release_json", return_value=[{"tag_name": "v1.0.0+macos"}]):
+            self.assertNotEqual(updater.check_latest_release()["status"], "update_available")
+
     def test_semantic_versions(self):
         self.assertEqual(updater.parse_version("v0.3.0"), updater.parse_version("0.3.0+build.12"))
         versions = ["0.2.2", "0.3.0-beta.2", "0.3.0-beta.10", "v0.3.0", "0.10.0", "1.0.0"]

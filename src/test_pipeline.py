@@ -14,6 +14,76 @@ from test_music_tags import fixture_settings
 
 
 class IntegrationTests(unittest.TestCase):
+    def test_staging_receipt_does_not_skip_a_download(self):
+        from music_core import file_hash
+        pipe = self.pipeline("staging-history")
+        url = "https://music.apple.com/cn/song/test/190035"
+        path = Path(pipe.settings.output) / ".staging" / "pending.m4a"
+        path.parent.mkdir(parents=True)
+        shutil.copy2(self.track, path)
+        old = {"url": url, "verified": [{"path": str(path), "sha256": file_hash(path)}]}
+        pipe.report_path.write_text(json.dumps({"downloads": [dict(old, status="完成"), old]}), encoding="utf8")
+        self.assertEqual([i["url"] for i in pipe.prepare_downloads([url])], [url])
+        self.assertFalse(pipe.downloads)
+
+    def test_legacy_mono_aac_is_not_a_256k_receipt(self):
+        pipe = self.pipeline("legacy")
+        mono = self.base / "单声道.wav"
+        self.ff("-f", "lavfi", "-i", "sine=frequency=720:duration=2", "-ac", "1", mono)
+        # Check recognition without depending on encoder support for 256k mono.
+        from music_core import source_identity, file_hash
+        import freac_engine as engine
+        target = self.base / "legacy.m4a"
+        target.write_bytes(b"unchanged")
+        receipt = target.with_name(target.name + ".amdl.json")
+        identity = source_identity(mono)
+        receipt.write_text(json.dumps({"source": identity, "sha256": file_hash(target),
+                            "spec": {"version": 1, "encoder": "aac", "profile": "AAC-LC 128kbps/channel"}}))
+        with self.assertRaises(FileExistsError):
+            pipe.encode(mono, target, engine.resolve_profile("aac"), engine.DspOptions(),
+                        (pipe.probe(mono), identity), result_id="aac")
+        self.assertEqual(target.read_bytes(), b"unchanged")
+
+    def test_silent_child_times_out_and_next_command_runs(self):
+        pipe = self.pipeline("deadline")
+        pipe.process_timeout = 1
+        with self.assertRaisesRegex(TimeoutError, "超时"):
+            pipe.run_process([pipe.settings.ffmpeg, "-nostdin", "-v", "error", "-re", "-f", "lavfi",
+                              "-i", "anullsrc", "-t", "15", "-f", "null", "-"], stream=True)
+        pipe.process_timeout = 30
+        self.assertEqual(pipe.run_process([pipe.settings.ffmpeg, "-version"])[0], 0)
+
+    def test_orphan_receipt_and_exclusive_publication(self):
+        import music_core
+        pipe = self.pipeline("receipt race")
+        dest = Path(pipe.settings.output) / "FLAC" / self.track.with_suffix(".flac").name
+        dest.parent.mkdir(parents=True)
+        receipt = dest.with_name(dest.name + ".amdl.json")
+        receipt.write_bytes(b"external")
+        self.assertEqual(pipe.transcode(self.track, "flac").status, "失败")
+        self.assertEqual(receipt.read_bytes(), b"external")
+        self.assertFalse(dest.exists())
+        receipt.unlink()
+        publish = music_core.rename_new
+        def competing_write(source, target):
+            if target == receipt:
+                receipt.write_bytes(b"other writer")
+            publish(source, target)
+        with patch("music_core.rename_new", side_effect=competing_write):
+            self.assertEqual(pipe.transcode(self.track, "flac").status, "失败")
+        self.assertFalse(dest.exists())
+        self.assertEqual(receipt.read_bytes(), b"other writer")
+
+    def test_scan_skips_hidden_staging_and_preserves_special_names(self):
+        tmp = self.base / "中文 & [卷] #"
+        tmp.mkdir()
+        visible = tmp / "题目 & [01] #.flac"
+        visible.touch()
+        (tmp / "._bad.flac").touch()
+        (tmp / ".cache").mkdir()
+        (tmp / ".cache/test.flac").touch()
+        self.assertEqual(scan_folder(tmp, self.base / "out"), [visible])
+
     @classmethod
     def setUpClass(cls):
         cls.base = Path(cls.enterClassContext(tempfile.TemporaryDirectory()))

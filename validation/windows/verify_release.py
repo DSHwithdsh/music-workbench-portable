@@ -15,8 +15,14 @@ from build_installer import manifest_files
 from build_portable import sha256
 from app_updater import APP_VERSION
 
-PREVIOUS_HASH = "fa7ff4697167b9a47054301c01fc117c0534c38ff636bf25aac8760d71493f53"
+PREVIOUS_HASH = "cdfae4babc8e1ea07856a52fede7a43a915f31a2bb121ace61d55e4fa5879bd2"
 REQUIRED_TESTS = ("test_wsl_denial_never_offers_feature_installation",
+                  "test_platform_feed_and_staggered_releases",
+                  "test_translation_described_frames_back_cover_and_pcm_survive_edit",
+                  "test_late_lyric_conflict_rolls_back_track_without_overwriting",
+                  "test_unrelated_receipt_cannot_be_restored",
+                  "test_orphan_receipt_and_exclusive_publication",
+                  "test_silent_child_times_out_and_next_command_runs",
                   "test_unexpected_probe_failure_is_not_a_missing_component",
                   "test_automatic_completion_preserves_raw_tags_and_all_covers",
                   "test_automatic_completion_respects_wav_info_with_no_id3",
@@ -78,7 +84,7 @@ def main():
     parser.add_argument("--zip", type=Path, required=True, help="Current portable ZIP, with .zip.sha256 beside it")
     parser.add_argument("--setup", type=Path, required=True, help="Current installer, with .exe.sha256 beside it")
     parser.add_argument("--previous-setup", type=Path, required=True)
-    parser.add_argument("--previous-version", default="0.3.2")
+    parser.add_argument("--previous-version", default="0.3.4")
     parser.add_argument("--previous-sha256", default=PREVIOUS_HASH)
     parser.add_argument("--output", type=Path, required=True, help="New, disposable directory for both installations")
     args = parser.parse_args()

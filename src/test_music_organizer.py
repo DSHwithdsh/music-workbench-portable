@@ -15,6 +15,21 @@ from test_music_tags import fixture_settings
 
 
 class OrganizerTests(unittest.TestCase):
+    def test_coarse_timestamp_same_size_change_blocks_rename(self):
+        import os
+        from music_organizer import _plan_move
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder).resolve()
+            src, dst = root / "初 & [1].flac", root / "目标.flac"
+            src.write_bytes(b"first")
+            os.utime(src, (1710000000, 1710000000))
+            item = _plan_move(src, dst, root, False)
+            src.write_bytes(b"later")
+            os.utime(src, (1710000000, 1710000000))
+            self.assertEqual(execute_rename([item])[0].status, "conflict")
+            self.assertEqual(src.read_bytes(), b"later")
+            self.assertFalse(dst.exists())
+
     @classmethod
     def setUpClass(cls):
         tmp = tempfile.TemporaryDirectory()

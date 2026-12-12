@@ -15,7 +15,7 @@ import subprocess
 import sys
 import uuid
 
-from music_core import ROOT, Settings, Pipeline, atomic_json, ffmpeg_subprocess_kwargs, file_hash, source_identity
+from music_core import ROOT, Settings, Pipeline, atomic_json, ffmpeg_subprocess_kwargs, file_hash, rename_new, source_identity
 from music_matching import Matcher, lyric_text, is_synced
 
 sys.path.insert(0, str(ROOT / "_vendor"))
@@ -99,9 +99,9 @@ def read_audio_fields(audio):
             if frame in tags:
                 fields[ALIASES.get(key, key)] = first(tags[frame].text)
         for field, frame in (("lyrics", "USLT"), ("comment", "COMM")):
-            frames = tags.getall(frame)
+            frames = [f for f in tags.getall(frame) if not f.desc]
             if frames:
-                fields[field] = first(next((f for f in frames if not f.desc), frames[0]).text)
+                fields[field] = first(next((f for f in frames if f.lang == "und"), frames[0]).text)
     else:
         for field in fields:
             for name in _comment_keys(audio, field):
@@ -286,11 +286,17 @@ def _set_fields(audio, changes):
         elif isinstance(audio, (MP3, WAVE)):
             legacy = {"album_artist": "albumartist", "year": "date"}.get(field, field)
             frame = {"comment": COMM, "lyrics": USLT}.get(field) or ID3_CLASSES[legacy]
-            tags.delall(frame.__name__)
-            if value:
-                if frame in (COMM, USLT):
+            if frame in (COMM, USLT):
+                # Keep translations, iTunSMPB and other described frames. An explicit
+                # clear removes only the field currently shown in the editor.
+                frames = [f for f in tags.getall(frame.__name__) if not f.desc]
+                if not value and frames:
+                    del tags[next((f for f in frames if f.lang == "und"), frames[0]).HashKey]
+                if value:
                     tags.add(frame(encoding=3, desc="", lang="und", text=value if frame is USLT else [value]))
-                else:
+            else:
+                tags.delall(frame.__name__)
+                if value:
                     tags.add(frame(encoding=3, text=[value]))
         else:
             keys = _comment_keys(audio, field)
@@ -309,12 +315,19 @@ def _set_cover(audio, data):
     picture.width, picture.height = width, height
     if isinstance(audio, MP4):
         fmt = MP4Cover.FORMAT_PNG if mime == "image/png" else MP4Cover.FORMAT_JPEG
-        audio["covr"] = [MP4Cover(data, imageformat=fmt)]
+        audio["covr"] = [MP4Cover(data, imageformat=fmt), *audio.get("covr", [])[1:]]
     elif isinstance(audio, (MP3, WAVE)):
-        audio.tags.setall("APIC", [APIC(encoding=3, mime=mime, type=3, desc="Cover", data=data)])
+        others = [p for p in audio.tags.getall("APIC") if p.type != 3]
+        desc = "Cover"
+        while any(p.desc == desc for p in others):
+            desc += " (front)"
+        audio.tags.setall("APIC", [*others, APIC(encoding=3, mime=mime, type=3, desc=desc, data=data)])
     elif isinstance(audio, FLAC):
+        others = [p for p in audio.pictures if p.type != 3]
         audio.clear_pictures()
         audio.add_picture(picture)
+        for item in others:
+            audio.add_picture(item)
     elif isinstance(audio, WavPack):
         name = b"cover.png" if mime == "image/png" else b"cover.jpg"
         audio["Cover Art (Front)"] = name + b"\0" + data
@@ -322,7 +335,9 @@ def _set_cover(audio, data):
         for key in ("coverart", "coverartmime"):
             if key in audio.tags:
                 del audio.tags[key]
-        audio["metadata_block_picture"] = [base64.b64encode(picture.write()).decode("ascii")]
+        others = [block for block in audio.get("metadata_block_picture", [])
+                  if Picture(base64.b64decode(block)).type != 3]
+        audio["metadata_block_picture"] = [base64.b64encode(picture.write()).decode("ascii"), *others]
 
 
 def set_tags(path, fields, lyrics="", cover=None):
@@ -338,9 +353,21 @@ def set_tags(path, fields, lyrics="", cover=None):
         _set_cover(audio, cover)
         changed = True
     if changed:
+        # Clearing one ID3 language can expose a different fallback in the UI.
+        remaining_keys = {}
+        if isinstance(audio, (MP3, WAVE)):
+            for field, frame in (("comment", "COMM"), ("lyrics", "USLT")):
+                if changes.get(field) == "":
+                    remaining_keys[field] = {f.HashKey for f in audio.tags.getall(frame)}
         audio.save()
-        saved = read_audio_fields(_open_audio(path))
+        reopened = _open_audio(path)
+        saved = read_audio_fields(reopened)
         for field, value in changes.items():
+            if field in remaining_keys:
+                frame = "COMM" if field == "comment" else "USLT"
+                if {f.HashKey for f in (reopened.tags.getall(frame) if reopened.tags else [])} == remaining_keys[field]:
+                    continue
+                raise ValueError("清空字段时其他语言标签发生变化：" + field)
             if saved[field] != value:
                 raise ValueError("该格式无法保存此字段的值：" + field)
 
@@ -381,21 +408,31 @@ class TagWriter:
         candidates = {own} if own.is_file() else set()
         if self._receipt_sources is None:
             self._receipt_sources = {}
-            library = Path(self.settings.output)
+            library = Path(self.settings.output).resolve()
             if library.is_dir():
-                for receipt in library.rglob("*.amdl.json"):
-                    try:
-                        data = json.loads(receipt.read_text(encoding="utf-8"))
-                        source = data.get("source", {}).get("path")
-                        if source:
-                            self._receipt_sources.setdefault(Path(source).resolve(), set()).add(receipt)
-                    except (ValueError, OSError, TypeError):
-                        continue
+                for folder, dirs, files in os.walk(library):
+                    dirs[:] = [d for d in dirs if (not d.startswith(".") or d == ".staging")
+                               and not Path(folder, d).is_symlink() and not Path(folder, d).is_junction()]
+                    for name in files:
+                        if name.startswith(".") or not name.lower().endswith(".amdl.json"):
+                            continue
+                        receipt = Path(folder, name)
+                        if receipt.is_symlink():
+                            continue
+                        try:
+                            data = json.loads(receipt.read_text(encoding="utf-8"))
+                            source = data.get("source", {}).get("path")
+                            if source and Path(source).is_absolute():
+                                self._receipt_sources.setdefault(Path(source).resolve(), set()).add(receipt)
+                        except (ValueError, OSError, TypeError, AttributeError):
+                            continue
         candidates.update(self._receipt_sources.get(path, set()))
         updates = {}
         identity_after = {"path": str(path), "size": after_stat.st_size, "mtime_ns": after_stat.st_mtime_ns, "sha256": after_hash}
         for receipt in candidates:
             try:
+                if receipt.is_symlink() or receipt.resolve() != receipt:
+                    continue
                 raw = receipt.read_bytes()
                 data = json.loads(raw.decode("utf-8"))
                 changed = False
@@ -411,7 +448,7 @@ class TagWriter:
                 if changed:
                     updates[receipt] = (json.dumps(data, ensure_ascii=False, indent=2).encode("utf-8"),
                                         hashlib.sha256(raw).hexdigest())
-            except (ValueError, OSError, TypeError):
+            except (ValueError, OSError, TypeError, AttributeError):
                 continue
         return updates
 
@@ -484,6 +521,8 @@ class TagWriter:
         originals, expected, applied = {}, {}, []
         try:
             for index, (target, temp) in enumerate(changes):
+                if target.is_symlink() or target.resolve() != target:
+                    raise ValueError("目标包含链接，请选择原始文件")
                 previous = _existing_hash(target)
                 if previous != prior[target]:
                     raise ValueError("待写入文件被其他程序修改，已停止")
@@ -495,10 +534,13 @@ class TagWriter:
                 originals[str(target)] = {"sha256": previous, "backup": str(saved) if previous else None}
                 expected[str(target)] = file_hash(temp) if temp else None
             for target, temp in changes:
-                if _existing_hash(target) != originals[str(target)]["sha256"]:
+                if target.is_symlink() or target.resolve() != target or _existing_hash(target) != originals[str(target)]["sha256"]:
                     raise ValueError("待写入文件被其他程序修改，已停止")
                 if temp:
-                    os.replace(temp, target)
+                    if originals[str(target)]["sha256"] is None:
+                        rename_new(temp, target)
+                    else:
+                        os.replace(temp, target)
                 else:
                     target.unlink()
                 applied.append(target)
@@ -508,7 +550,7 @@ class TagWriter:
             return result
         except Exception:
             for target in reversed(applied):
-                if _existing_hash(target) != expected[str(target)]:
+                if target.is_symlink() or target.resolve() != target or _existing_hash(target) != expected[str(target)]:
                     raise RuntimeError("回滚时发现外部修改，请从标签备份手工恢复：" + str(backup))
                 saved = originals[str(target)]["backup"]
                 if saved:
@@ -534,9 +576,17 @@ class TagWriter:
                 raise ValueError("曲目 PCM 与备份不符")
             try:
                 for name, original in record["originals"].items():
-                    target = Path(name).resolve()
-                    if target not in (path, path.with_suffix(".txt"), path.with_suffix(".lrc")) and not target.name.endswith(".amdl.json"):
-                        raise ValueError("备份目标无效")
+                    target = Path(name)
+                    if not target.is_absolute() or target.is_symlink() or target.resolve() != target:
+                        raise ValueError("备份目标路径无效")
+                    if target not in (path, path.with_suffix(".txt"), path.with_suffix(".lrc"),
+                                      path.with_name(path.name + ".amdl.json")):
+                        if not target.name.endswith(".amdl.json") or not target.is_file():
+                            raise ValueError("备份目标无效")
+                        receipt = json.loads(target.read_text(encoding="utf-8"))
+                        source = receipt.get("source") if isinstance(receipt, dict) else None
+                        if not isinstance(source, dict) or source.get("path") != str(path):
+                            raise ValueError("备份收据与所选音频无关")
                     if _existing_hash(target) != record["after_sha256"][name]:
                         raise ValueError("备份后文件已修改，请重新选择备份")
                     if target == path and not original["backup"]:
@@ -549,6 +599,8 @@ class TagWriter:
                         temp = target.with_name(".tag-restore-" + uuid.uuid4().hex + target.suffix)
                         temporary.append(temp)
                         shutil.copy2(saved, temp)
+                        if file_hash(temp) != original["sha256"]:
+                            raise ValueError("备份内容在复制期间变化")
                         if target == path:
                             self.pipeline.validate_audio(temp)
                             if self.pipeline.pcm_hash(temp) != pcm or self.pipeline.probe(temp) != self.pipeline.probe(path):

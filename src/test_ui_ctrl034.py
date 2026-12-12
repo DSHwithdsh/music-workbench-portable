@@ -552,6 +552,22 @@ class ControllerTests(unittest.TestCase):
                     dialog.assert_called_once_with('任务未完成', expected, parent=a.root)
                 self.assertNotIn('fixture-secret', pipe.log_path.read_text(encoding='utf-8'))
 
+    def test_log_disk_error_during_service_cleanup_still_finishes(self):
+        from music_app import MusicApp
+        from music_core import Pipeline, Settings
+        a = self.app
+        a.tree.get_children.return_value = ()
+        a.start_ui_worker.side_effect = lambda work, **kwargs: work()
+        a.close_download_service = Mock(side_effect=OSError("password=fixture-secret"))
+        pipe = Pipeline(Settings())
+        with patch.object(pipe, "log", side_effect=OSError("disk full")):
+            MusicApp.start(a, Mock(auto_close_service_after_download=True), Mock(side_effect=TimeoutError("超时")),
+                           downloading=True, pipeline=pipe)
+        events = list(a.events.queue)
+        self.assertEqual(events[-1][0], "done")
+        self.assertIn("超时", events[-1][1]["fatal"])
+        self.assertNotIn("fixture-secret", str(events))
+
     def test_report_write_failure_preserves_completed_and_stopped_counts(self):
         from music_app import MusicApp
         from music_core import Pipeline, Result, Settings

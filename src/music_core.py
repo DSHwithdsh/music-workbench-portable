@@ -7,6 +7,7 @@ import dataclasses
 import hashlib
 import json
 import os
+import queue
 import re
 import shutil
 import socket
@@ -136,6 +137,16 @@ class TaskCanceled(RuntimeError):
     """Cancellation requested before publication."""
 
 
+def process_timeout(settings):
+    for raw in (os.environ.get("MUSIC_WORKBENCH_PROCESS_TIMEOUT"), getattr(settings, "process_timeout", None)):
+        try:
+            if 0 < int(raw) <= 2**31 - 1:
+                return int(raw)
+        except (ValueError, TypeError, OverflowError):
+            continue
+    return 1800
+
+
 @dataclasses.dataclass
 class Settings:
     amdl_root: str = str(ROOT / "tools/amdl")
@@ -148,6 +159,7 @@ class Settings:
     auto_open_service_before_download: bool = False
     auto_close_service_after_download: bool = False
     remember_service_credentials: bool = True
+    process_timeout: int = 1800
     skip_existing_downloads: bool = True
     auto_tag_after_download: bool = False
     auto_embed_lyrics_after_download: bool = False
@@ -236,12 +248,24 @@ class Settings:
                 raise ValueError(f"请选择有效的转码输出目录：{path}")
 
 
-def atomic_json(path: Path, data):
+def rename_new(source, dest):
+    if os.name == "nt":
+        os.rename(source, dest)  # Windows rename fails if the destination exists.
+    else:
+        os.link(source, dest)
+        try:
+            source.unlink()
+        except OSError:
+            dest.unlink()
+            raise
+
+
+def atomic_json(path: Path, data, *, exclusive=False):
     path.parent.mkdir(parents=True, exist_ok=True)
     temp = path.with_name(path.name + "." + uuid.uuid4().hex + ".tmp")
     try:
         temp.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
-        os.replace(temp, path)
+        (rename_new if exclusive else os.replace)(temp, path)
     finally:
         temp.unlink(missing_ok=True)
 
@@ -444,6 +468,7 @@ class Pipeline:
         self.settings = settings
         self.emit = emit or (lambda kind, value: None)
         self.stop = threading.Event()
+        self.process_timeout = process_timeout(settings)
         self.results = []
         self.downloads = []
         self.active_download = None
@@ -499,25 +524,54 @@ class Pipeline:
         proc = subprocess.Popen([str(x) for x in args], **kwargs,
                                 stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                                 stderr=subprocess.STDOUT)
-        chunks = []
-        pending = bytearray()
-        while True:
-            chunk = proc.stdout.read1(4096)
-            if not chunk:
-                break
-            chunks.append(chunk)
-            if stream:
-                pending.extend(chunk)
-                while b"\n" in pending or b"\r" in pending:
-                    indices = [p for p in (pending.find(b"\n"), pending.find(b"\r")) if p >= 0]
-                    index = min(indices)
-                    self.log(pending[:index].decode("utf-8", errors="replace"))
-                    del pending[:index + 1]
-        if stream and pending:
-            self.log(pending.decode("utf-8", errors="replace"))
-        code = proc.wait()
-        proc.stdout.close()
-        return code, b"".join(chunks).decode("utf-8", errors="replace")
+        # Windows anonymous pipes cannot be polled with select(). Only the
+        # reader blocks on the pipe; all log callbacks stay on the task thread.
+        output = queue.SimpleQueue()
+        def read():
+            try:
+                with proc.stdout:
+                    for block in iter(lambda: proc.stdout.read1(65536), b""):
+                        output.put(block)
+            except OSError as exc:
+                output.put(exc)
+            finally:
+                output.put(None)
+
+        deadline = time.monotonic() + self.process_timeout
+        chunks, pending = [], b""
+        reader = threading.Thread(target=read, daemon=True)
+        try:
+            reader.start()
+            while True:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    raise queue.Empty
+                block = output.get(timeout=remaining)
+                if block is None:
+                    break
+                if isinstance(block, OSError):
+                    raise block
+                chunks.append(block)
+                if stream:
+                    lines = re.split(br"[\r\n]", pending + block)
+                    pending = lines.pop()
+                    for line in lines:
+                        if line:
+                            self.log(line.decode("utf-8", errors="replace"))
+            if pending:
+                self.log(pending.decode("utf-8", errors="replace"))
+            code = proc.wait(timeout=max(0, deadline - time.monotonic()))
+            return code, b"".join(chunks).decode("utf-8", errors="replace")
+        except (queue.Empty, subprocess.TimeoutExpired):
+            raise TimeoutError(f"处理超时（{self.process_timeout} 秒），已终止进程") from None
+        finally:
+            if proc.poll() is None:
+                proc.kill()
+                proc.wait()
+            if reader.ident is None:
+                proc.stdout.close()
+            else:
+                reader.join(timeout=1)
 
     def probe(self, path):
         _, output = self.run_process([self.settings.ffmpeg, "-hide_banner", "-nostdin", "-i", Path(path).resolve()])
@@ -581,15 +635,18 @@ class Pipeline:
                 "compression": profile.compression, "vbr_quality": profile.vbr_quality, "dsp": dataclasses.asdict(dsp)}
         if segment:
             spec.update(interval=[segment.start_sec, segment.end_sec], cue=cue_spec)
+        if target.is_symlink() or receipt.is_symlink() or (not target.exists() and receipt.exists()):
+            raise FileExistsError(f"目标或校验记录存在冲突，未覆盖：{target}")
         if target.exists():
             if not receipt.is_file():
                 raise FileExistsError(f"目标已存在且无本工具记录，未覆盖：{target}")
             old = json.loads(receipt.read_text(encoding="utf-8"))
             compatible = [spec]
-            if (not segment and dsp == engine.DspOptions() and result_id in ("flac", "aac")
-                    and profile == engine.resolve_profile(result_id)):
-                legacy = "FLAC level 6" if preset == "flac" else "AAC-LC 128kbps/channel"
-                compatible.append({"version": 1, "encoder": preset, "profile": legacy})
+            # The legacy 128 kb/s per-channel AAC encoder made 128 kb/s mono.
+            legacy_match = profile.id == "flac" or (profile.id == "aac_256" and info.layout in ("stereo", "2 channels"))
+            if legacy_match and not segment and dsp == engine.DspOptions() and profile == engine.resolve_profile(profile.id):
+                legacy = "FLAC level 6" if profile.format == "flac" else "AAC-LC 128kbps/channel"
+                compatible.append({"version": 1, "encoder": profile.format, "profile": legacy})
             if old.get("source") != identity or old.get("spec") not in compatible or old.get("sha256") != file_hash(target):
                 raise FileExistsError(f"已有成品或源文件发生变化，未覆盖；请换输出目录或移走旧文件：{target}")
             self.validate_audio(target)
@@ -625,11 +682,13 @@ class Pipeline:
                 raise ValueError("转码期间源文件发生变化，结果未提交")
             record = {"source": identity, "spec": spec, "audio": dataclasses.asdict(encoded),
                       "sha256": file_hash(staged), "created": datetime.now().isoformat()}
-            os.link(staged, target)
+            published = staged.stat()
+            rename_new(staged, target)
             try:
-                atomic_json(receipt, record)
-            except OSError:
-                if staged.samefile(target):
+                atomic_json(receipt, record, exclusive=True)
+            except Exception:
+                if (not target.is_symlink() and target.is_file() and os.path.samestat(published, target.stat())
+                        and file_hash(target) == record["sha256"]):
                     target.unlink()
                 raise
             if not segment:
@@ -755,8 +814,14 @@ class Pipeline:
                 for record in json.loads(report.read_text(encoding="utf-8")).get("downloads", []):
                     if record.get("url") in wanted and record.get("verified") and record["status"] == "完成":
                         receipts.setdefault(record["url"], record["verified"])
-            except (ValueError, OSError, AttributeError, TypeError):
+            except (ValueError, OSError, AttributeError, KeyError, TypeError):
                 continue
+        def matches_file(entry):
+            path = Path(entry["path"]).resolve()
+            return (path.is_relative_to(library) and not path.is_relative_to(library / ".staging")
+                    and path.suffix.lower() in AUDIO_EXTENSIONS and path.is_file()
+                    and file_hash(path, cancel=self.stop) == entry["sha256"])
+
         for item in items:
             if self.stop.is_set():
                 return []
@@ -765,10 +830,9 @@ class Pipeline:
             if not item.get("retry"):
                 try:
                     receipt = receipts.get(url, [])
-                    if receipt and all(Path(r["path"]).resolve().is_relative_to(library)
-                                       and file_hash(r["path"], cancel=self.stop) == r["sha256"] for r in receipt):
+                    if isinstance(receipt, list) and receipt and all(map(matches_file, receipt)):
                         verified = [r["path"] for r in receipt]
-                except (KeyError, TypeError, OSError):
+                except (KeyError, TypeError, OSError, ValueError):
                     pass
                 if not verified:
                     for path in candidates.get(url, []):
@@ -843,8 +907,7 @@ class Pipeline:
                     self.active_download = None
                 alerts = [redact(line) for line in output.splitlines() if ERROR_LINE.search(line)]
                 alerts.extend(row["detail"] for row in self.stream_rows.values() if row.get("status") == "失败" and row.get("detail"))
-                files = sorted(p for p in folder.rglob("*") if p.suffix.lower() in AUDIO_EXTENSIONS
-                               and p.is_file() and p.resolve() == p)
+                files = [p for p in scan_folder(folder, output_root) if p.is_relative_to(folder) and p.resolve() == p]
                 record.update(exit_code=code, alerts=alerts, audio_files=len(files))
                 if not files:
                     raise ValueError(alerts[-1] if alerts else f"未产出音频（退出码 {code}）")
@@ -1002,11 +1065,12 @@ def scan_folder(folder, output):
     for current, directories, names in os.walk(folder, followlinks=False):
         directory = Path(current)
         directories[:] = [name for name in directories
-                          if name != ".staging" and not name.startswith(".amdl-stage-") and not (directory / name).is_symlink()
+                          if not name.startswith(".") and not (directory / name).is_symlink()
+                          and not (directory / name).is_junction()
                           and (directory / name).resolve() != output
                           and not (directory == output and (name.casefold() in generated or name.startswith("custom_")))]
         for name in names:
             path = directory / name
-            if path.suffix.lower() in AUDIO_EXTENSIONS and not path.is_symlink():
+            if not name.startswith(".") and path.suffix.lower() in AUDIO_EXTENSIONS and not path.is_symlink() and path.is_file():
                 files.append(path)
     return sorted(files)

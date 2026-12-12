@@ -14,7 +14,7 @@ from string import Formatter
 import uuid
 
 from freac_engine import BUILTIN_PROFILES
-from music_core import AUDIO_EXTENSIONS, FOLDER_LAYOUT_LABELS, Settings, file_hash
+from music_core import AUDIO_EXTENSIONS, FOLDER_LAYOUT_LABELS, Settings, file_hash, rename_new as _rename_new
 from music_tags import TagWriter, apply_batch_edits, mutagen, read_audio_fields, read_track, track_lock
 
 
@@ -76,7 +76,9 @@ class RenamePlanItem:
 
 def _stamp(path):
     st = path.stat()
-    return st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns
+    # FAT-family volumes may report identical mtimes for successive edits.
+    digest = file_hash(path) if not st.st_ino or st.st_mtime_ns % 10_000_000 == 0 else None
+    return st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns, digest
 
 
 def _companions(src, dst):
@@ -298,18 +300,6 @@ def apply_legacy_plan(plan):
 
 def flatten_legacy_task_folders(output_dir, folder_layout="artist_album"):
     return apply_legacy_plan(plan_legacy_task_folders(output_dir, folder_layout))
-
-
-def _rename_new(source, dest):
-    if os.name == "nt":
-        os.rename(source, dest)  # Windows rename fails if the destination exists.
-    else:
-        os.link(source, dest)
-        try:
-            source.unlink()
-        except OSError:
-            dest.unlink()
-            raise
 
 
 def _move_new(source, dest):

@@ -3,13 +3,14 @@ import http.client
 import json
 import re
 from urllib.error import HTTPError
+from urllib.parse import quote, unquote
 from urllib.request import Request, urlopen
 
 
-APP_VERSION = "0.3.4"
+APP_VERSION = "0.3.5"
 REPOSITORY = "DSHwithdsh/music-workbench-portable"
 RELEASES = f"https://github.com/{REPOSITORY}/releases"
-API_URL = f"https://api.github.com/repos/{REPOSITORY}/releases/latest"
+API_URL = f"https://api.github.com/repos/{REPOSITORY}/releases?per_page=100"
 
 
 def parse_version(value):
@@ -36,33 +37,73 @@ def _release_json(url, timeout):
         return json.loads(response.read(2 * 1024 * 1024))
 
 
+def _windows_release(entry):
+    if not isinstance(entry, dict) or entry.get("draft"):
+        return None
+    tag = entry.get("tag_name")
+    if not isinstance(tag, str):
+        return None
+    match = re.fullmatch(r"v(\d+\.\d+\.\d+)(\+windows|-windows)?", tag)
+    if not match:
+        return None
+    version, platform = match.groups()
+    try:
+        key = parse_version(version)
+    except ValueError:
+        return None
+    legacy = not platform and key[:3] <= (0, 3, 4)
+    if not legacy and not platform:
+        return None
+    if entry.get("prerelease") and not legacy:
+        return None
+    # Some historical API responses only have a tag. New platform releases
+    # must have both of our uploaded x64 packages, even during a partial upload.
+    if not legacy or "assets" in entry:
+        assets = entry.get("assets")
+        if not isinstance(assets, list):
+            return None
+        required = {f"MusicWorkbench-{version}-{suffix}" for suffix in
+                    ("Setup-x64.exe", "Portable-Windows-x64.zip")}
+        for asset in assets:
+            if not isinstance(asset, dict) or asset.get("state", "uploaded") != "uploaded":
+                continue
+            name = asset.get("name")
+            if not isinstance(name, str) or name not in required:
+                continue
+            expected = f"{RELEASES}/download/{tag}/{name}"
+            link = asset.get("browser_download_url")
+            if isinstance(link, str) and unquote(link) == expected:
+                required.discard(name)
+        if required:
+            return None
+    return key, tag
+
+
 def check_latest_release(current_version=APP_VERSION, *, url=API_URL, timeout=5.0):
     try:
         try:
-            release = _release_json(url, timeout)
+            published = _release_json(url, timeout)
         except HTTPError as exc:
-            if exc.code != 404 or not url.endswith("/releases/latest"):
+            if exc.code != 404:
                 raise
             exc.close()
-            # GitHub returns 404 for /latest when every published release is a preview.
-            published = _release_json(url.removesuffix("/latest") + "?per_page=10", timeout)
-            versions = []
-            for entry in published:
-                if isinstance(entry, dict) and not entry.get("draft"):
-                    try:
-                        versions.append((parse_version(entry.get("tag_name")), entry))
-                    except ValueError:
-                        continue
-            if not versions:
-                raise ValueError("GitHub 暂无可比较的发布版本")
-            release = max(versions, key=lambda pair: pair[0])[1]
-        latest = release["tag_name"]
-        newer = is_newer_version(latest, current_version)
-        page = release.get("html_url", "")
-        if not isinstance(page, str) or not page.startswith(RELEASES + "/tag/"):
-            page = RELEASES + "/latest"
-        result = {"status": "update_available" if newer else "up_to_date", "latest": latest, "url": page}
-        if release.get("prerelease"):
+            published = _release_json(url.split("?")[0].removesuffix("/latest") + "?per_page=10", timeout)
+        if isinstance(published, dict):
+            published = [published]
+        if not isinstance(published, list):
+            raise ValueError("发布列表格式错误")
+        candidates = []
+        for entry in published:
+            candidate = _windows_release(entry)
+            if candidate:
+                key, tag = candidate
+                candidates.append((not entry.get("prerelease"), key, tag))
+        if not candidates:
+            raise ValueError("未找到可验证的 Windows 版本")
+        stable, key, latest = max(candidates)
+        result = {"status": "update_available" if key > parse_version(current_version) else "up_to_date",
+                  "latest": latest, "url": RELEASES + "/tag/" + quote(latest, safe="")}
+        if not stable:
             result["prerelease"] = True
         return result
     except HTTPError as exc:
