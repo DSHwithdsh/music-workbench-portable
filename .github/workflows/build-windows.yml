@@ -33,6 +33,29 @@ jobs:
         run: |
           python packaging/windows/build_portable.py --output build/portable
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - name: Compare codec loading on ASCII and Unicode paths
+        run: |
+          @'
+          import ctypes, os, shutil, subprocess
+          from pathlib import Path
+          print("Code page", ctypes.windll.kernel32.GetACP())
+          tools = Path('build/portable/MusicWorkbench/tools/freac').resolve()
+          copy = tools.parents[2] / '验收 安装升级/tools/freac'
+          shutil.copytree(tools, copy)
+          for folder in (tools, copy):
+              exe = folder / 'freaccmd.exe'
+              short = ctypes.create_unicode_buffer(32768)
+              ctypes.windll.kernel32.GetShortPathNameW(str(exe), short, len(short))
+              for path in (str(exe), short.value):
+                  if not path: continue
+                  for isolated in (False, True):
+                      env = os.environ.copy()
+                      if isolated: env['PATH'] = os.environ['SystemRoot'] + r'\System32'
+                      result = subprocess.run([path, '--help=flac'], capture_output=True, cwd=Path(path).parent, env=env, timeout=30)
+                      print(path, isolated, result.returncode, (result.stdout+result.stderr)[:150])
+          '@ | python -
+      - name: Compile the installer
+        run: |
           python packaging/windows/build_installer.py --payload build/portable/MusicWorkbench --output build/installer --iscc C:\Inno7\ISCC.exe
       - name: Check upgrade, normal startup, codecs, frozen and source suites
         run: |
@@ -45,7 +68,9 @@ jobs:
           $env:MUSIC_WORKBENCH_ROOT = (Resolve-Path build/portable/MusicWorkbench).Path
           $env:MUSIC_WORKBENCH_CRED_DIR = "$env:RUNNER_TEMP\profile"
           New-Item -Force -ItemType Directory build/check | Out-Null
-          python -m unittest discover -s src -v *> build/check/source-tests.log
+          $env:TMP = $env:TEMP = (Resolve-Path build/check).Path
+          Set-Location src
+          python -m unittest discover -v *> ../build/check/source-tests.log
       - uses: actions/upload-artifact@v4
         if: always()
         with:
