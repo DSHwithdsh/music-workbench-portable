@@ -150,6 +150,9 @@ jobs:
           name: MusicWorkbench-0.3.6-service-arm64
           path: ${{ runner.temp }}/service-startup.json
   filesystem-probe:
+    permissions:
+      actions: read
+      contents: read
     if: ${{ !inputs.service_only && !inputs.glass_only && !inputs.launcher_probe }}
     runs-on: xcode-27
     timeout-minutes: 10
@@ -184,6 +187,29 @@ jobs:
         if: inputs.storage_probe
         working-directory: macos-v0.3
         run: PYTHONPATH=src python evidence/verify_update_source.py
+      - uses: actions/download-artifact@v4
+        if: inputs.storage_probe && inputs.launcher_runtime_run != ''
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.launcher_runtime_run }}
+          name: MusicWorkbench-0.3.6-macOS-arm64
+          path: macos-v0.3/build/upgrade-replay
+      - name: Rehearse in-place GUI update on exFAT with the pinned 306.1 DMG
+        if: inputs.storage_probe && inputs.launcher_runtime_run != ''
+        working-directory: macos-v0.3
+        run: |
+          set -euo pipefail
+          mv build/upgrade-replay/dist dist
+          disk=dist/MusicWorkbench-0.3.6-arm64.dmg
+          echo "e5ffc21fee5e692f346dbfdb06c4587cb4c072ee0bb9d957de73ebd87f39129e  $disk" | shasum -a 256 -c -
+          mkdir "$RUNNER_TEMP/installed"
+          hdiutil attach -readonly -nobrowse -mountpoint "$RUNNER_TEMP/installed" "$disk"
+          ditto "$RUNNER_TEMP/installed/MusicWorkbench.app" dist/MusicWorkbench.app
+          hdiutil detach "$RUNNER_TEMP/installed"
+          hdiutil create -size 2g -type SPARSE -fs ExFAT -volname MWREPLAY "$RUNNER_TEMP/update.sparseimage"
+          hdiutil attach -nobrowse "$RUNNER_TEMP/update.sparseimage"
+          test -d /Volumes/MWREPLAY
+          MW_UPDATE_VOLUME=/Volumes/MWREPLAY PYTHONPATH=src python evidence/verify_update_restart.py
       - uses: actions/upload-artifact@v4
         if: always()
         with:
