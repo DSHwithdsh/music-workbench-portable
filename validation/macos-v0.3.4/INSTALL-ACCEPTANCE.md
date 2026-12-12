@@ -1,5 +1,7 @@
 # 0.3.4 候选 PKG 实机验收清单
 
+> 本文保留交接候选及其验收方法。新构建的实测结果见[发布复验](RELEASE-CHECK.md)。
+
 **状态：尚未实机安装。** 当前候选 PKG（`feea4749…`）经 `pkgutil --expand-full` 展开，使用安装后检查器的 `compare_bundle` 与可信 ZIP（`6eb742f5…`）比对，[814 项全部一致](../../macos-v0.3/build/local-candidates/installer-dyshppi9/expanded-comparison.json)。这一步未运行安装器，未验证系统收据或正式版共存。
 
  仅在可恢复的专用 Apple Silicon 测试系统上运行。使用合成数据和测试账户；候选与正式版共用应用标识及默认配置位置，不要在日常账户中安装或启动。正式便携 DMG、外层启动器和 exFAT 迁移不在这份清单的验收范围内。

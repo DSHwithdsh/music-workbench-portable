@@ -1,0 +1,22 @@
+{
+  "source_zip": "runtime.zip",
+  "source_zip_sha256": "7349372ba23894304d04817262082bb06eb1eea0a06daa6c426daec86aaccecf",
+  "package": "MusicWorkbench-0.3.4-local-candidate-arm64-unsigned.pkg",
+  "package_sha256": "4401d230503ca89fc9455f5f6dc3df068ee992b07769a3d6e192d296cb432349",
+  "package_signature": "unsigned",
+  "install_path": "/Applications/MusicWorkbench 0.3.4 Candidate.app",
+  "installer_scripts": false,
+  "bundle_id": "io.github.dshwithdsh.musicworkbench",
+  "validation": "static only",
+  "payload": {
+    "file": 889,
+    "link": 52,
+    "dir": 97
+  },
+  "deferred": [
+    "install and upgrade",
+    "app launch and GUI",
+    "media runtime",
+    "portable DMG"
+  ]
+}

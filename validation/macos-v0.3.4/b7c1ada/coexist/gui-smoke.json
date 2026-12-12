@@ -1,0 +1,2485 @@
+{
+  "title": "搜索发现 · Music 工作台 v0.3.4",
+  "pages": [
+    "discover",
+    "library",
+    "tags",
+    "queue",
+    "convert",
+    "settings"
+  ],
+  "callback_errors": [],
+  "host": "macOS-27.0.1-arm64-arm-64bit-Mach-O",
+  "native_glass": {
+    "status": "passed",
+    "material": "NSGlassEffectView",
+    "search_material": "NSGlassEffectView",
+    "navigation": [
+      "discover",
+      "library",
+      "tags",
+      "queue",
+      "convert",
+      "settings"
+    ],
+    "service_buttons": [
+      "prepare",
+      "refresh"
+    ],
+    "service_actions": [
+      {
+        "state": "unknown",
+        "title": "一键准备下载环境",
+        "symbol": "shippingbox",
+        "badge_symbol": "questionmark.circle",
+        "foreground": [
+          80,
+          80,
+          91
+        ],
+        "background": [
+          238,
+          238,
+          242
+        ]
+      },
+      {
+        "state": "offline",
+        "title": "打开解密服务",
+        "symbol": "terminal",
+        "badge_symbol": "stop.circle",
+        "foreground": [
+          80,
+          80,
+          91
+        ],
+        "background": [
+          238,
+          238,
+          242
+        ]
+      },
+      {
+        "state": "partial",
+        "title": "查看服务状态",
+        "symbol": "info.circle",
+        "badge_symbol": "exclamationmark.triangle.fill",
+        "foreground": [
+          117,
+          71,
+          0
+        ],
+        "background": [
+          255,
+          240,
+          207
+        ]
+      },
+      {
+        "state": "ready",
+        "title": "查看服务状态",
+        "symbol": "info.circle",
+        "badge_symbol": "checkmark.circle.fill",
+        "foreground": [
+          20,
+          92,
+          50
+        ],
+        "background": [
+          222,
+          245,
+          230
+        ]
+      }
+    ],
+    "search_field_received_focus": true,
+    "search_rows": 4,
+    "screenshots": {
+      "light": {
+        "file": "gui-smoke-light.png",
+        "pixels": [
+          1024,
+          700
+        ],
+        "colors_sampled": {
+          "sidebar": 175,
+          "content": 276
+        },
+        "content_luma": 236.0,
+        "sha256": "eb973de3d81f8e722a06ccd60ddecf44a9c30bb7222877f3051bd4ba4879dec2",
+        "service_badge": {
+          "state": "ready",
+          "text": "下载服务已就绪",
+          "symbol": "checkmark.circle.fill",
+          "foreground": [
+            20,
+            92,
+            50
+          ],
+          "background": [
+            222,
+            245,
+            230
+          ],
+          "crop_pixels": [
+            21,
+            590,
+            181,
+            611
+          ],
+          "green_ink_samples": 489,
+          "green_fill_samples": 2572
+        },
+        "capture_geometry": {
+          "tk_units": [
+            1024,
+            700
+          ],
+          "appkit_units": [
+            1024,
+            700
+          ],
+          "window_frame_screen": [
+            0,
+            9,
+            1024,
+            728
+          ],
+          "content_frame_screen": [
+            0,
+            9,
+            1024,
+            700
+          ]
+        },
+        "method": "appkit",
+        "appearance": "light",
+        "page": "discover",
+        "window_points": [
+          1024,
+          700
+        ],
+        "radio_controls": [
+          {
+            "hit_test": true,
+            "enabled": true,
+            "visible": 1,
+            "frame": [
+              74,
+              2,
+              103,
+              22
+            ],
+            "title": "FLAC + AAC",
+            "id": "both",
+            "on": 1,
+            "system_radio": 1,
+            "class": "NSButton",
+            "accessibility_label": "FLAC + AAC",
+            "role": "AXRadioButton"
+          },
+          {
+            "hit_test": true,
+            "enabled": true,
+            "visible": 1,
+            "frame": [
+              184,
+              2,
+              62,
+              22
+            ],
+            "title": "FLAC",
+            "id": "flac",
+            "on": 0,
+            "system_radio": 1,
+            "class": "NSButton",
+            "accessibility_label": "FLAC",
+            "role": "AXRadioButton"
+          },
+          {
+            "hit_test": true,
+            "enabled": true,
+            "visible": 1,
+            "frame": [
+              253,
+              2,
+              112,
+              22
+            ],
+            "title": "AAC-LC 256k",
+            "id": "aac",
+            "on": 0,
+            "system_radio": 1,
+            "class": "NSButton",
+            "accessibility_label": "AAC-LC 256k",
+            "role": "AXRadioButton"
+          },
+          {
+            "hit_test": true,
+            "enabled": true,
+            "visible": 1,
+            "frame": [
+              372,
+              2,
+              79,
+              22
+            ],
+            "title": "仅 ALAC",
+            "id": "none",
+            "on": 0,
+            "system_radio": 1,
+            "class": "NSButton",
+            "accessibility_label": "仅 ALAC",
+            "role": "AXRadioButton"
+          },
+          {
+            "hit_test": true,
+            "enabled": true,
+            "visible": 1,
+            "frame": [
+              458,
+              2,
+              175,
+              22
+            ],
+            "title": "转码预设 · AAC-LC 256k",
+            "id": "active",
+            "on": 0,
+            "system_radio": 1,
+            "class": "NSButton",
+            "accessibility_label": "转码预设 · AAC-LC 256k",
+            "role": "AXRadioButton"
+          }
+        ],
+        "duration_column": {
+          "x": 699,
+          "width": 62,
+          "table_width": 774
+        }
+      },
+      "dark": {
+        "file": "gui-smoke-dark.png",
+        "pixels": [
+          1024,
+          700
+        ],
+        "colors_sampled": {
+          "sidebar": 165,
+          "content": 220
+        },
+        "content_luma": 50.0,
+        "sha256": "75e04c9925aae7eb9c780fe5ab5c80d99d9240ec14d5d3182fd7e62a2924e597",
+        "service_badge": {
+          "state": "ready",
+          "text": "下载服务已就绪",
+          "symbol": "checkmark.circle.fill",
+          "foreground": [
+            154,
+            239,
+            183
+          ],
+          "background": [
+            23,
+            60,
+            41
+          ],
+          "crop_pixels": [
+            21,
+            590,
+            181,
+            611
+          ],
+          "green_ink_samples": 578,
+          "green_fill_samples": 2546
+        },
+        "capture_geometry": {
+          "tk_units": [
+            1024,
+            700
+          ],
+          "appkit_units": [
+            1024,
+            700
+          ],
+          "window_frame_screen": [
+            0,
+            9,
+            1024,
+            728
+          ],
+          "content_frame_screen": [
+            0,
+            9,
+            1024,
+            700
+          ]
+        },
+        "method": "appkit",
+        "appearance": "dark",
+        "page": "discover",
+        "window_points": [
+          1024,
+          700
+        ],
+        "radio_controls": [
+          {
+            "hit_test": true,
+            "enabled": true,
+            "visible": 1,
+            "frame": [
+              74,
+              2,
+              103,
+              22
+            ],
+            "title": "FLAC + AAC",
+            "id": "both",
+            "on": 1,
+            "system_radio": 1,
+            "class": "NSButton",
+            "accessibility_label": "FLAC + AAC",
+            "role": "AXRadioButton"
+          },
+          {
+            "hit_test": true,
+            "enabled": true,
+            "visible": 1,
+            "frame": [
+              184,
+              2,
+              62,
+              22
+            ],
+            "title": "FLAC",
+            "id": "flac",
+            "on": 0,
+            "system_radio": 1,
+            "class": "NSButton",
+            "accessibility_label": "FLAC",
+            "role": "AXRadioButton"
+          },
+          {
+            "hit_test": true,
+            "enabled": true,
+            "visible": 1,
+            "frame": [
+              253,
+              2,
+              112,
+              22
+            ],
+            "title": "AAC-LC 256k",
+            "id": "aac",
+            "on": 0,
+            "system_radio": 1,
+            "class": "NSButton",
+            "accessibility_label": "AAC-LC 256k",
+            "role": "AXRadioButton"
+          },
+          {
+            "hit_test": true,
+            "enabled": true,
+            "visible": 1,
+            "frame": [
+              372,
+              2,
+              79,
+              22
+            ],
+            "title": "仅 ALAC",
+            "id": "none",
+            "on": 0,
+            "system_radio": 1,
+            "class": "NSButton",
+            "accessibility_label": "仅 ALAC",
+            "role": "AXRadioButton"
+          },
+          {
+            "hit_test": true,
+            "enabled": true,
+            "visible": 1,
+            "frame": [
+              458,
+              2,
+              175,
+              22
+            ],
+            "title": "转码预设 · AAC-LC 256k",
+            "id": "active",
+            "on": 0,
+            "system_radio": 1,
+            "class": "NSButton",
+            "accessibility_label": "转码预设 · AAC-LC 256k",
+            "role": "AXRadioButton"
+          }
+        ],
+        "duration_column": {
+          "x": 699,
+          "width": 62,
+          "table_width": 774
+        }
+      },
+      "compact": {
+        "file": "gui-smoke-compact.png",
+        "pixels": [
+          900,
+          700
+        ],
+        "colors_sampled": {
+          "sidebar": 209,
+          "content": 320
+        },
+        "content_luma": 236.0,
+        "sha256": "42f808383719ac6cf6e2d5d3f39003f1f9ac3dbbe59913829146f2becdc5b1db",
+        "service_badge": {
+          "state": "ready",
+          "text": "下载服务已就绪",
+          "symbol": "checkmark.circle.fill",
+          "foreground": [
+            20,
+            92,
+            50
+          ],
+          "background": [
+            222,
+            245,
+            230
+          ],
+          "crop_pixels": [
+            21,
+            590,
+            181,
+            611
+          ],
+          "green_ink_samples": 489,
+          "green_fill_samples": 2572
+        },
+        "capture_geometry": {
+          "tk_units": [
+            900,
+            700
+          ],
+          "appkit_units": [
+            900,
+            700
+          ],
+          "window_frame_screen": [
+            0,
+            9,
+            900,
+            728
+          ],
+          "content_frame_screen": [
+            0,
+            9,
+            900,
+            700
+          ]
+        },
+        "method": "appkit",
+        "appearance": "light",
+        "page": "discover",
+        "window_points": [
+          900,
+          700
+        ],
+        "radio_controls": [
+          {
+            "hit_test": true,
+            "enabled": true,
+            "visible": 1,
+            "frame": [
+              74,
+              2,
+              103,
+              22
+            ],
+            "title": "FLAC + AAC",
+            "id": "both",
+            "on": 1,
+            "system_radio": 1,
+            "class": "NSButton",
+            "accessibility_label": "FLAC + AAC",
+            "role": "AXRadioButton"
+          },
+          {
+            "hit_test": true,
+            "enabled": true,
+            "visible": 1,
+            "frame": [
+              184,
+              2,
+              62,
+              22
+            ],
+            "title": "FLAC",
+            "id": "flac",
+            "on": 0,
+            "system_radio": 1,
+            "class": "NSButton",
+            "accessibility_label": "FLAC",
+            "role": "AXRadioButton"
+          },
+          {
+            "hit_test": true,
+            "enabled": true,
+            "visible": 1,
+            "frame": [
+              253,
+              2,
+              112,
+              22
+            ],
+            "title": "AAC-LC 256k",
+            "id": "aac",
+            "on": 0,
+            "system_radio": 1,
+            "class": "NSButton",
+            "accessibility_label": "AAC-LC 256k",
+            "role": "AXRadioButton"
+          },
+          {
+            "hit_test": true,
+            "enabled": true,
+            "visible": 1,
+            "frame": [
+              372,
+              2,
+              79,
+              22
+            ],
+            "title": "仅 ALAC",
+            "id": "none",
+            "on": 0,
+            "system_radio": 1,
+            "class": "NSButton",
+            "accessibility_label": "仅 ALAC",
+            "role": "AXRadioButton"
+          },
+          {
+            "hit_test": true,
+            "enabled": true,
+            "visible": 1,
+            "frame": [
+              12,
+              26,
+              175,
+              22
+            ],
+            "title": "转码预设 · AAC-LC 256k",
+            "id": "active",
+            "on": 0,
+            "system_radio": 1,
+            "class": "NSButton",
+            "accessibility_label": "转码预设 · AAC-LC 256k",
+            "role": "AXRadioButton"
+          }
+        ],
+        "duration_column": {
+          "x": 575,
+          "width": 62,
+          "table_width": 650
+        }
+      }
+    },
+    "window_sizes": {
+      "screen_points": [
+        1024,
+        768
+      ],
+      "initial_points": [
+        1004,
+        700
+      ],
+      "product_minimum_points": [
+        1004,
+        700
+      ],
+      "regular_points": [
+        1024,
+        700
+      ],
+      "compact_points": [
+        900,
+        700
+      ],
+      "compact_is_stress_test": true
+    },
+    "page_symbols": {
+      "discover": {
+        "sidebar_symbol": "magnifyingglass",
+        "native_content": true
+      },
+      "library": {
+        "sidebar_symbol": "music.note.list",
+        "native_content": true
+      },
+      "tags": {
+        "sidebar_symbol": "tag",
+        "native_content": true
+      },
+      "queue": {
+        "headings": [
+          {
+            "symbol": "arrow.down.circle",
+            "label": "下载与任务",
+            "size": [
+              25,
+              22
+            ]
+          }
+        ],
+        "buttons": [
+          {
+            "symbol": "shippingbox",
+            "label": "一键准备下载环境",
+            "size": [
+              16,
+              13
+            ]
+          }
+        ]
+      },
+      "convert": {
+        "sidebar_symbol": "waveform",
+        "native_content": true
+      },
+      "settings": {
+        "sidebar_symbol": "gearshape",
+        "native_content": true
+      }
+    },
+    "task_controls": {
+      "buttons": {
+        "queueRetry": {
+          "title_rect": [
+            34,
+            6,
+            78,
+            16
+          ],
+          "symbol": "arrow.clockwise",
+          "frame": [
+            151,
+            3,
+            130,
+            32
+          ],
+          "tooltip": "仅重试失败项",
+          "title": "仅重试失败项",
+          "enabled": false,
+          "visible": 1,
+          "image_only": 0,
+          "image_rect": [
+            18,
+            10,
+            14,
+            9
+          ],
+          "image_hugs_title": true,
+          "class": "NSButton",
+          "hit_test": true,
+          "accessibility_label": "仅重试失败项"
+        },
+        "queueReveal": {
+          "title_rect": [
+            39,
+            6,
+            91,
+            16
+          ],
+          "symbol": "folder",
+          "frame": [
+            452,
+            3,
+            148,
+            32
+          ],
+          "tooltip": "打开所在文件夹",
+          "title": "打开所在文件夹",
+          "enabled": true,
+          "visible": 1,
+          "image_only": 0,
+          "image_rect": [
+            18,
+            10,
+            19,
+            9
+          ],
+          "image_hugs_title": true,
+          "class": "NSButton",
+          "hit_test": true,
+          "accessibility_label": "打开所在文件夹"
+        },
+        "queueReports": {
+          "title_rect": [
+            35,
+            6,
+            91,
+            16
+          ],
+          "symbol": "doc.text",
+          "frame": [
+            622,
+            3,
+            144,
+            32
+          ],
+          "tooltip": "查看日志和报告",
+          "title": "查看日志和报告",
+          "enabled": true,
+          "visible": 1,
+          "image_only": 0,
+          "image_rect": [
+            18,
+            10,
+            15,
+            9
+          ],
+          "image_hugs_title": true,
+          "class": "NSButton",
+          "hit_test": true,
+          "accessibility_label": "查看日志和报告"
+        },
+        "queueMatch": {
+          "title_rect": [
+            37,
+            6,
+            104,
+            16
+          ],
+          "symbol": "tag",
+          "frame": [
+            287,
+            3,
+            159,
+            32
+          ],
+          "tooltip": "本次成品自动匹配",
+          "title": "本次成品自动匹配",
+          "enabled": true,
+          "visible": 1,
+          "image_only": 0,
+          "image_rect": [
+            18,
+            10,
+            17,
+            9
+          ],
+          "image_hugs_title": true,
+          "class": "NSButton",
+          "hit_test": true,
+          "accessibility_label": "本次成品自动匹配"
+        },
+        "queueCode": {
+          "title_rect": [
+            33,
+            6,
+            65,
+            16
+          ],
+          "symbol": "key",
+          "frame": [
+            132,
+            2,
+            116,
+            32
+          ],
+          "tooltip": "发送验证码",
+          "title": "发送验证码",
+          "enabled": true,
+          "visible": 1,
+          "image_only": 0,
+          "image_rect": [
+            18,
+            10,
+            13,
+            9
+          ],
+          "image_hugs_title": true,
+          "class": "NSButton",
+          "hit_test": true,
+          "accessibility_label": "发送验证码"
+        },
+        "queueLog": {
+          "title_rect": [
+            30,
+            6,
+            78,
+            16
+          ],
+          "symbol": "chevron.right",
+          "frame": [
+            0,
+            2,
+            126,
+            32
+          ],
+          "tooltip": "展开服务日志",
+          "title": "展开服务日志",
+          "enabled": true,
+          "visible": 1,
+          "image_only": 0,
+          "image_rect": [
+            18,
+            10,
+            10,
+            9
+          ],
+          "image_hugs_title": true,
+          "class": "NSButton",
+          "hit_test": true,
+          "accessibility_label": "展开服务日志"
+        },
+        "queueStart": {
+          "title_rect": [
+            36,
+            6,
+            91,
+            16
+          ],
+          "symbol": "arrow.down.circle.fill",
+          "frame": [
+            0,
+            3,
+            145,
+            32
+          ],
+          "tooltip": "开始下载并处理",
+          "title": "开始下载并处理",
+          "enabled": true,
+          "visible": 1,
+          "image_only": 0,
+          "image_rect": [
+            18,
+            10,
+            16,
+            9
+          ],
+          "image_hugs_title": true,
+          "class": "NSButton",
+          "hit_test": true,
+          "accessibility_label": "开始下载并处理"
+        }
+      },
+      "segments": {
+        "labels": [
+          "下载队列",
+          "转码与成品"
+        ],
+        "hit_test": true,
+        "enabled": true,
+        "visible": 1,
+        "frame": [
+          0,
+          5,
+          246,
+          26
+        ],
+        "title": "任务视图",
+        "class": "NSSegmentedControl",
+        "selected": 0,
+        "symbols": [
+          "list.bullet",
+          "music.note.list"
+        ],
+        "accessibility_label": "任务视图"
+      },
+      "groups": {
+        "toolbar": {
+          "frame": [
+            230,
+            221,
+            766,
+            38
+          ],
+          "visible": 1
+        },
+        "logs": {
+          "frame": [
+            230,
+            476,
+            766,
+            36
+          ],
+          "visible": 1
+        },
+        "sections": {
+          "frame": [
+            230,
+            267,
+            766,
+            36
+          ],
+          "visible": 1
+        }
+      },
+      "routed_actions": [
+        "queueStart",
+        "queueRetry",
+        "queueMatch",
+        "queueReveal",
+        "queueReports",
+        "queueCode",
+        "queueLog",
+        "queueDownloads",
+        "queueResults"
+      ],
+      "disabled_retry_blocked": true,
+      "hidden_on_discovery": true
+    },
+    "task_screenshots": {
+      "light": {
+        "file": "gui-smoke-queue-light.png",
+        "pixels": [
+          1024,
+          700
+        ],
+        "colors_sampled": {
+          "sidebar": 178,
+          "content": 507
+        },
+        "content_luma": 255.0,
+        "sha256": "0cc3fe36862944d4413a0e602a335bd3d5338c595903d75faff667e6076e687d",
+        "service_badge": {
+          "state": "ready",
+          "text": "下载服务已就绪",
+          "symbol": "checkmark.circle.fill",
+          "foreground": [
+            20,
+            92,
+            50
+          ],
+          "background": [
+            222,
+            245,
+            230
+          ],
+          "crop_pixels": [
+            21,
+            590,
+            181,
+            611
+          ],
+          "green_ink_samples": 489,
+          "green_fill_samples": 2572
+        },
+        "capture_geometry": {
+          "tk_units": [
+            1024,
+            700
+          ],
+          "appkit_units": [
+            1024,
+            700
+          ],
+          "window_frame_screen": [
+            0,
+            9,
+            1024,
+            728
+          ],
+          "content_frame_screen": [
+            0,
+            9,
+            1024,
+            700
+          ]
+        },
+        "product_rows": [
+          {
+            "title": "01 前奏曲.flac",
+            "status": "完成",
+            "selected": true,
+            "cells": {
+              "file": {
+                "foreground": [
+                  255,
+                  255,
+                  255
+                ],
+                "background": [
+                  0,
+                  100,
+                  225
+                ],
+                "contrast": 5.37,
+                "crop_pixels": [
+                  244,
+                  341,
+                  493,
+                  355
+                ]
+              },
+              "status": {
+                "foreground": [
+                  255,
+                  255,
+                  255
+                ],
+                "background": [
+                  0,
+                  100,
+                  225
+                ],
+                "contrast": 5.37,
+                "crop_pixels": [
+                  622,
+                  341,
+                  662,
+                  355
+                ],
+                "full_status": {
+                  "text": "完成",
+                  "natural_width_pt": 26,
+                  "drawing_width_pt": 42,
+                  "ink_width_pt": 26.0,
+                  "ink_height_pt": 13.0
+                }
+              }
+            }
+          },
+          {
+            "title": "02 赋格.m4a",
+            "status": "已验证并跳过",
+            "selected": false,
+            "cells": {
+              "file": {
+                "foreground": [
+                  6,
+                  6,
+                  6
+                ],
+                "background": [
+                  244,
+                  245,
+                  245
+                ],
+                "contrast": 18.55,
+                "crop_pixels": [
+                  244,
+                  371,
+                  493,
+                  385
+                ]
+              },
+              "status": {
+                "foreground": [
+                  86,
+                  86,
+                  96
+                ],
+                "background": [
+                  244,
+                  245,
+                  245
+                ],
+                "contrast": 6.64,
+                "crop_pixels": [
+                  597,
+                  371,
+                  687,
+                  385
+                ],
+                "full_status": {
+                  "text": "已验证并跳过",
+                  "natural_width_pt": 78,
+                  "drawing_width_pt": 92,
+                  "ink_width_pt": 76.0,
+                  "ink_height_pt": 13.0
+                }
+              }
+            }
+          }
+        ],
+        "link_editor": {
+          "class": "NSTextView",
+          "scroll_class": "NSScrollView",
+          "frame": [
+            230,
+            141,
+            766,
+            72
+          ],
+          "lines": [
+            {
+              "foreground": [
+                0,
+                0,
+                0
+              ],
+              "background": [
+                255,
+                255,
+                255
+              ],
+              "contrast": 21.0,
+              "crop_pixels": [
+                243,
+                150,
+                543,
+                165
+              ],
+              "text": "https://music.apple.com/gb/album/id/100?i=101",
+              "frame": [
+                241,
+                149,
+                303.7138671875,
+                17
+              ]
+            },
+            {
+              "foreground": [
+                0,
+                0,
+                0
+              ],
+              "background": [
+                255,
+                255,
+                255
+              ],
+              "contrast": 21.0,
+              "crop_pixels": [
+                243,
+                167,
+                545,
+                182
+              ],
+              "text": "https://music.apple.com/gb/album/id/100?i=102",
+              "frame": [
+                241,
+                166,
+                305.6689453125,
+                17
+              ]
+            }
+          ]
+        },
+        "method": "appkit",
+        "appearance": "light",
+        "page": "queue",
+        "window_points": [
+          1024,
+          700
+        ],
+        "native_button_alignment": [
+          {
+            "label": "开始下载并处理",
+            "symbol": "arrow.down.circle.fill",
+            "class": "NSButton",
+            "primary": true,
+            "control_pixels": [
+              230,
+              224,
+              375,
+              256
+            ],
+            "scale": 1.0,
+            "icon_ink_pixels": [
+              249,
+              232,
+              262,
+              245
+            ],
+            "text_ink_pixels": [
+              267,
+              232,
+              356,
+              244
+            ],
+            "icon_text_gap_pt": 5.0,
+            "icon_minus_text_center_y_pt": 0.3,
+            "text_minus_control_center_y_pt": -1.85,
+            "margins_ltrb_pt": [
+              19.0,
+              8.0,
+              19.0,
+              11.0
+            ]
+          },
+          {
+            "label": "查看日志和报告",
+            "symbol": "doc.text",
+            "class": "NSButton",
+            "primary": false,
+            "control_pixels": [
+              852,
+              224,
+              996,
+              256
+            ],
+            "scale": 1.0,
+            "icon_ink_pixels": [
+              872,
+              231,
+              883,
+              245
+            ],
+            "text_ink_pixels": [
+              888,
+              232,
+              977,
+              245
+            ],
+            "icon_text_gap_pt": 5.0,
+            "icon_minus_text_center_y_pt": -0.26,
+            "text_minus_control_center_y_pt": -1.57,
+            "margins_ltrb_pt": [
+              20.0,
+              7.0,
+              19.0,
+              11.0
+            ]
+          }
+        ]
+      },
+      "dark": {
+        "file": "gui-smoke-queue-dark.png",
+        "pixels": [
+          1024,
+          700
+        ],
+        "colors_sampled": {
+          "sidebar": 174,
+          "content": 540
+        },
+        "content_luma": 30.0,
+        "sha256": "e54bae5958c7e26cbd1ed2ebe7c8a415121749915fff30c67d7f735568ef20c1",
+        "service_badge": {
+          "state": "ready",
+          "text": "下载服务已就绪",
+          "symbol": "checkmark.circle.fill",
+          "foreground": [
+            154,
+            239,
+            183
+          ],
+          "background": [
+            23,
+            60,
+            41
+          ],
+          "crop_pixels": [
+            21,
+            590,
+            181,
+            611
+          ],
+          "green_ink_samples": 578,
+          "green_fill_samples": 2546
+        },
+        "capture_geometry": {
+          "tk_units": [
+            1024,
+            700
+          ],
+          "appkit_units": [
+            1024,
+            700
+          ],
+          "window_frame_screen": [
+            0,
+            9,
+            1024,
+            728
+          ],
+          "content_frame_screen": [
+            0,
+            9,
+            1024,
+            700
+          ]
+        },
+        "product_rows": [
+          {
+            "title": "01 前奏曲.flac",
+            "status": "完成",
+            "selected": true,
+            "cells": {
+              "file": {
+                "foreground": [
+                  255,
+                  255,
+                  255
+                ],
+                "background": [
+                  0,
+                  89,
+                  209
+                ],
+                "contrast": 6.27,
+                "crop_pixels": [
+                  244,
+                  341,
+                  493,
+                  355
+                ]
+              },
+              "status": {
+                "foreground": [
+                  255,
+                  255,
+                  255
+                ],
+                "background": [
+                  0,
+                  89,
+                  209
+                ],
+                "contrast": 6.27,
+                "crop_pixels": [
+                  622,
+                  341,
+                  662,
+                  355
+                ],
+                "full_status": {
+                  "text": "完成",
+                  "natural_width_pt": 26,
+                  "drawing_width_pt": 42,
+                  "ink_width_pt": 26.0,
+                  "ink_height_pt": 13.0
+                }
+              }
+            }
+          },
+          {
+            "title": "02 赋格.m4a",
+            "status": "已验证并跳过",
+            "selected": false,
+            "cells": {
+              "file": {
+                "foreground": [
+                  250,
+                  250,
+                  250
+                ],
+                "background": [
+                  41,
+                  41,
+                  41
+                ],
+                "contrast": 13.94,
+                "crop_pixels": [
+                  244,
+                  371,
+                  493,
+                  385
+                ]
+              },
+              "status": {
+                "foreground": [
+                  197,
+                  197,
+                  206
+                ],
+                "background": [
+                  41,
+                  41,
+                  41
+                ],
+                "contrast": 8.49,
+                "crop_pixels": [
+                  597,
+                  371,
+                  687,
+                  385
+                ],
+                "full_status": {
+                  "text": "已验证并跳过",
+                  "natural_width_pt": 78,
+                  "drawing_width_pt": 92,
+                  "ink_width_pt": 76.0,
+                  "ink_height_pt": 13.0
+                }
+              }
+            }
+          }
+        ],
+        "link_editor": {
+          "class": "NSTextView",
+          "scroll_class": "NSScrollView",
+          "frame": [
+            230,
+            141,
+            766,
+            72
+          ],
+          "lines": [
+            {
+              "foreground": [
+                255,
+                255,
+                255
+              ],
+              "background": [
+                30,
+                30,
+                30
+              ],
+              "contrast": 16.67,
+              "crop_pixels": [
+                243,
+                150,
+                543,
+                165
+              ],
+              "text": "https://music.apple.com/gb/album/id/100?i=101",
+              "frame": [
+                241,
+                149,
+                303.7138671875,
+                17
+              ]
+            },
+            {
+              "foreground": [
+                255,
+                255,
+                255
+              ],
+              "background": [
+                30,
+                30,
+                30
+              ],
+              "contrast": 16.67,
+              "crop_pixels": [
+                243,
+                167,
+                545,
+                182
+              ],
+              "text": "https://music.apple.com/gb/album/id/100?i=102",
+              "frame": [
+                241,
+                166,
+                305.6689453125,
+                17
+              ]
+            }
+          ]
+        },
+        "method": "appkit",
+        "appearance": "dark",
+        "page": "queue",
+        "window_points": [
+          1024,
+          700
+        ],
+        "native_button_alignment": [
+          {
+            "label": "开始下载并处理",
+            "symbol": "arrow.down.circle.fill",
+            "class": "NSButton",
+            "primary": true,
+            "control_pixels": [
+              230,
+              224,
+              375,
+              256
+            ],
+            "scale": 1.0,
+            "icon_ink_pixels": [
+              249,
+              232,
+              262,
+              245
+            ],
+            "text_ink_pixels": [
+              267,
+              232,
+              356,
+              245
+            ],
+            "icon_text_gap_pt": 5.0,
+            "icon_minus_text_center_y_pt": 0.29,
+            "text_minus_control_center_y_pt": -1.84,
+            "margins_ltrb_pt": [
+              19.0,
+              8.0,
+              19.0,
+              11.0
+            ]
+          },
+          {
+            "label": "查看日志和报告",
+            "symbol": "doc.text",
+            "class": "NSButton",
+            "primary": false,
+            "control_pixels": [
+              852,
+              224,
+              996,
+              256
+            ],
+            "scale": 1.0,
+            "icon_ink_pixels": [
+              872,
+              231,
+              883,
+              245
+            ],
+            "text_ink_pixels": [
+              887,
+              232,
+              977,
+              245
+            ],
+            "icon_text_gap_pt": 4.0,
+            "icon_minus_text_center_y_pt": -0.15,
+            "text_minus_control_center_y_pt": -1.71,
+            "margins_ltrb_pt": [
+              20.0,
+              7.0,
+              19.0,
+              11.0
+            ]
+          }
+        ]
+      }
+    },
+    "task_tables": {
+      "downloads": {
+        "class": "NSTableView",
+        "scroll_class": "NSScrollView",
+        "columns": [
+          {
+            "id": "title",
+            "title": "曲目/链接",
+            "frame": [
+              232,
+              305,
+              309,
+              28
+            ],
+            "width": 302
+          },
+          {
+            "id": "quality",
+            "title": "音质规格",
+            "frame": [
+              541,
+              305,
+              127,
+              28
+            ],
+            "width": 125
+          },
+          {
+            "id": "progress",
+            "title": "进度",
+            "frame": [
+              668,
+              305,
+              67,
+              28
+            ],
+            "width": 65
+          },
+          {
+            "id": "status",
+            "title": "状态",
+            "frame": [
+              735,
+              305,
+              87,
+              28
+            ],
+            "width": 85
+          },
+          {
+            "id": "detail",
+            "title": "失败原因",
+            "frame": [
+              822,
+              305,
+              182,
+              28
+            ],
+            "width": 175
+          }
+        ],
+        "visible": true,
+        "hit_test": 1,
+        "vertical_scroller": true,
+        "sample_rows": 2,
+        "programmatic_selection": true,
+        "multi_selection": true,
+        "arrow_key": true,
+        "return_key": true,
+        "double_click": true,
+        "context_menu": true,
+        "progress_sort_delegate": true
+      },
+      "results": {
+        "class": "NSTableView",
+        "scroll_class": "NSScrollView",
+        "columns": [
+          {
+            "id": "file",
+            "title": "曲目",
+            "frame": [
+              232,
+              305,
+              268,
+              28
+            ],
+            "width": 261
+          },
+          {
+            "id": "preset",
+            "title": "格式",
+            "frame": [
+              500,
+              305,
+              72,
+              28
+            ],
+            "width": 70
+          },
+          {
+            "id": "status",
+            "title": "状态",
+            "frame": [
+              572,
+              305,
+              122,
+              28
+            ],
+            "width": 120
+          },
+          {
+            "id": "detail",
+            "title": "校验 / 说明",
+            "frame": [
+              694,
+              305,
+              308,
+              28
+            ],
+            "width": 301
+          }
+        ],
+        "visible": true,
+        "hit_test": 1,
+        "vertical_scroller": true,
+        "sample_rows": 2,
+        "programmatic_selection": true,
+        "multi_selection": true,
+        "arrow_key": true,
+        "return_key": true,
+        "double_click": true,
+        "context_menu": true,
+        "progress_sort_delegate": null
+      },
+      "hidden_on_discovery": true
+    },
+    "button_audit": {
+      "light": {
+        "queue": {
+          "file": "gui-smoke-queue-light.png",
+          "sha256": "0cc3fe36862944d4413a0e602a335bd3d5338c595903d75faff667e6076e687d",
+          "native_button_alignment": [
+            {
+              "label": "开始下载并处理",
+              "symbol": "arrow.down.circle.fill",
+              "class": "NSButton",
+              "primary": true,
+              "control_pixels": [
+                230,
+                224,
+                375,
+                256
+              ],
+              "scale": 1.0,
+              "icon_ink_pixels": [
+                249,
+                232,
+                262,
+                245
+              ],
+              "text_ink_pixels": [
+                267,
+                232,
+                356,
+                244
+              ],
+              "icon_text_gap_pt": 5.0,
+              "icon_minus_text_center_y_pt": 0.3,
+              "text_minus_control_center_y_pt": -1.85,
+              "margins_ltrb_pt": [
+                19.0,
+                8.0,
+                19.0,
+                11.0
+              ]
+            },
+            {
+              "label": "查看日志和报告",
+              "symbol": "doc.text",
+              "class": "NSButton",
+              "primary": false,
+              "control_pixels": [
+                852,
+                224,
+                996,
+                256
+              ],
+              "scale": 1.0,
+              "icon_ink_pixels": [
+                872,
+                231,
+                883,
+                245
+              ],
+              "text_ink_pixels": [
+                888,
+                232,
+                977,
+                245
+              ],
+              "icon_text_gap_pt": 5.0,
+              "icon_minus_text_center_y_pt": -0.26,
+              "text_minus_control_center_y_pt": -1.57,
+              "margins_ltrb_pt": [
+                20.0,
+                7.0,
+                19.0,
+                11.0
+              ]
+            }
+          ]
+        }
+      },
+      "dark": {
+        "queue": {
+          "file": "gui-smoke-queue-dark.png",
+          "sha256": "e54bae5958c7e26cbd1ed2ebe7c8a415121749915fff30c67d7f735568ef20c1",
+          "native_button_alignment": [
+            {
+              "label": "开始下载并处理",
+              "symbol": "arrow.down.circle.fill",
+              "class": "NSButton",
+              "primary": true,
+              "control_pixels": [
+                230,
+                224,
+                375,
+                256
+              ],
+              "scale": 1.0,
+              "icon_ink_pixels": [
+                249,
+                232,
+                262,
+                245
+              ],
+              "text_ink_pixels": [
+                267,
+                232,
+                356,
+                245
+              ],
+              "icon_text_gap_pt": 5.0,
+              "icon_minus_text_center_y_pt": 0.29,
+              "text_minus_control_center_y_pt": -1.84,
+              "margins_ltrb_pt": [
+                19.0,
+                8.0,
+                19.0,
+                11.0
+              ]
+            },
+            {
+              "label": "查看日志和报告",
+              "symbol": "doc.text",
+              "class": "NSButton",
+              "primary": false,
+              "control_pixels": [
+                852,
+                224,
+                996,
+                256
+              ],
+              "scale": 1.0,
+              "icon_ink_pixels": [
+                872,
+                231,
+                883,
+                245
+              ],
+              "text_ink_pixels": [
+                887,
+                232,
+                977,
+                245
+              ],
+              "icon_text_gap_pt": 4.0,
+              "icon_minus_text_center_y_pt": -0.15,
+              "text_minus_control_center_y_pt": -1.71,
+              "margins_ltrb_pt": [
+                20.0,
+                7.0,
+                19.0,
+                11.0
+              ]
+            }
+          ]
+        }
+      }
+    },
+    "link_editor": {
+      "class": "NSTextView",
+      "scroll_class": "NSScrollView",
+      "border": "none",
+      "accessibility_label": "Apple Music 下载链接",
+      "placeholder": "粘贴 Apple Music 链接，每行一个",
+      "plain_text": true,
+      "focused_keyboard_input": true,
+      "multiline_paste": true,
+      "native_paste_undo_redo": true,
+      "preserved_blank_line_and_unicode": true,
+      "deduplicated_preview_count": 2,
+      "overflow_scroll_range": 250,
+      "overflow_scroll_offset": 250,
+      "overflow_scroller_visible": 1,
+      "scroller_hidden_when_short": true,
+      "native_clear_restored_placeholder": true,
+      "catalog_to_editor": true,
+      "hidden_on_discovery": true,
+      "single_visible_editor": true,
+      "screenshot_text": "https://music.apple.com/gb/album/id/100?i=101\nhttps://music.apple.com/gb/album/id/100?i=102",
+      "screenshots": {
+        "light": {
+          "file": "gui-smoke-queue-light.png",
+          "sha256": "0cc3fe36862944d4413a0e602a335bd3d5338c595903d75faff667e6076e687d",
+          "class": "NSTextView",
+          "scroll_class": "NSScrollView",
+          "frame": [
+            230,
+            141,
+            766,
+            72
+          ],
+          "lines": [
+            {
+              "foreground": [
+                0,
+                0,
+                0
+              ],
+              "background": [
+                255,
+                255,
+                255
+              ],
+              "contrast": 21.0,
+              "crop_pixels": [
+                243,
+                150,
+                543,
+                165
+              ],
+              "text": "https://music.apple.com/gb/album/id/100?i=101",
+              "frame": [
+                241,
+                149,
+                303.7138671875,
+                17
+              ]
+            },
+            {
+              "foreground": [
+                0,
+                0,
+                0
+              ],
+              "background": [
+                255,
+                255,
+                255
+              ],
+              "contrast": 21.0,
+              "crop_pixels": [
+                243,
+                167,
+                545,
+                182
+              ],
+              "text": "https://music.apple.com/gb/album/id/100?i=102",
+              "frame": [
+                241,
+                166,
+                305.6689453125,
+                17
+              ]
+            }
+          ]
+        },
+        "dark": {
+          "file": "gui-smoke-queue-dark.png",
+          "sha256": "e54bae5958c7e26cbd1ed2ebe7c8a415121749915fff30c67d7f735568ef20c1",
+          "class": "NSTextView",
+          "scroll_class": "NSScrollView",
+          "frame": [
+            230,
+            141,
+            766,
+            72
+          ],
+          "lines": [
+            {
+              "foreground": [
+                255,
+                255,
+                255
+              ],
+              "background": [
+                30,
+                30,
+                30
+              ],
+              "contrast": 16.67,
+              "crop_pixels": [
+                243,
+                150,
+                543,
+                165
+              ],
+              "text": "https://music.apple.com/gb/album/id/100?i=101",
+              "frame": [
+                241,
+                149,
+                303.7138671875,
+                17
+              ]
+            },
+            {
+              "foreground": [
+                255,
+                255,
+                255
+              ],
+              "background": [
+                30,
+                30,
+                30
+              ],
+              "contrast": 16.67,
+              "crop_pixels": [
+                243,
+                167,
+                545,
+                182
+              ],
+              "text": "https://music.apple.com/gb/album/id/100?i=102",
+              "frame": [
+                241,
+                166,
+                305.6689453125,
+                17
+              ]
+            }
+          ]
+        }
+      }
+    },
+    "native_pages": {
+      "library": {
+        "classes": [
+          "NSCollectionView",
+          "NSTableView",
+          "NSSearchField"
+        ],
+        "scanned_albums": 2,
+        "embedded_covers": 2,
+        "cover_pixels": [
+          [
+            384,
+            384
+          ],
+          [
+            384,
+            384
+          ]
+        ],
+        "cover_source_pixels": [
+          640,
+          640
+        ],
+        "album_menu": [
+          "打开专辑",
+          "打开专辑目录",
+          "复制专辑文件夹路径",
+          "复制完整文件路径",
+          "在「标签与歌词」中批量编辑整专",
+          "发送到「本地转码」"
+        ],
+        "track_menu": [
+          "播放 / 暂停试听",
+          "打开所在文件夹（定位文件）",
+          "在「标签与歌词」中编辑",
+          "发送到「本地转码」",
+          "复制完整文件路径",
+          "复制所在文件夹路径",
+          "复制歌名与艺人",
+          "删除本地文件…"
+        ],
+        "screenshots": {
+          "albums": {
+            "file": "gui-smoke-library-native-albums.png",
+            "sha256": "4704e1a48efe84347b826c73f416a9856c0e7a5d46302f5d17486c79caf90c47",
+            "method": "windowserver"
+          },
+          "tracks": {
+            "file": "gui-smoke-library-native-tracks.png",
+            "sha256": "313a9f2a486071d55dbffac9199ce58bf0dd501f48df901e7b35df9689045fe5",
+            "method": "windowserver"
+          }
+        },
+        "verified": [
+          "scan",
+          "query",
+          "artist",
+          "format",
+          "album",
+          "back",
+          "all_tracks",
+          "preview",
+          "tag_editor"
+        ]
+      },
+      "tags": {
+        "controls": {
+          "tracks": "MWTagTable",
+          "art": "NSImageView",
+          "tag.disc_total": "NSTextField",
+          "loadLRC": "NSButton",
+          "tag.year": "NSTextField",
+          "browse": "NSButton",
+          "candidates": "NSButton",
+          "tag.comment": "NSTextField",
+          "mode": "NSPopUpButton",
+          "clear": "NSPopUpButton",
+          "exportLRC": "NSButton",
+          "tag.genre": "NSTextField",
+          "tag.album_artist": "NSTextField",
+          "template": "NSComboBox",
+          "tag.composer": "NSTextField",
+          "status": "NSTextField",
+          "selection": "NSTextField",
+          "apply": "NSButton",
+          "coverQuery": "NSTextField",
+          "tag.title": "NSTextField",
+          "tag.track": "NSTextField",
+          "scan": "NSButton",
+          "plan": "NSButton",
+          "folder": "NSTextField",
+          "saveCover": "NSButton",
+          "sidecar": "NSTextView",
+          "restore": "NSButton",
+          "tag.disc": "NSTextField",
+          "tag.lyricist": "NSTextField",
+          "saveLyrics": "NSButton",
+          "match": "NSButton",
+          "findLyrics": "NSButton",
+          "searchCover": "NSButton",
+          "base": "NSTextField",
+          "saveFields": "NSButton",
+          "lyrics": "NSTextView",
+          "later": "NSButton",
+          "shift": "NSButton",
+          "tabs": "NSSegmentedControl",
+          "pickFolder": "NSButton",
+          "tag.artist": "NSTextField",
+          "options": "NSButton",
+          "stop": "NSButton",
+          "limitCover": "NSButton",
+          "importCover": "NSButton",
+          "pickFiles": "NSButton",
+          "delta": "NSTextField",
+          "reveal": "NSButton",
+          "heading": "NSTextField",
+          "coverInfo": "NSTextField",
+          "headingIcon": "NSImageView",
+          "tag.track_total": "NSTextField",
+          "tag.album": "NSTextField",
+          "earlier": "NSButton",
+          "planTable": "MWTagTable",
+          "write": "NSButton"
+        },
+        "track_table": {
+          "selection": [
+            "I001"
+          ],
+          "first": {
+            "id": "I001",
+            "values": [
+              "01. 原生标签.flac",
+              "原生标签测试",
+              "本地艺人",
+              "待检索",
+              "同步歌词",
+              "待匹配"
+            ],
+            "color": "warning"
+          },
+          "count": 2,
+          "columns": 6,
+          "menu": [
+            "reveal",
+            "play",
+            "match",
+            "convert",
+            "copy",
+            "copyFolder",
+            "remove"
+          ]
+        },
+        "selected_field_saved": true,
+        "lyrics_offset_and_save": true,
+        "cover_thumbnail": true,
+        "cover_pixels": [
+          384,
+          384
+        ],
+        "cover_source_pixels": [
+          640,
+          640
+        ],
+        "online_cover_pixels": [
+          640,
+          640
+        ],
+        "cover_export_matches_source": true,
+        "embedded_cover_sha256": {
+          "before_edit": "e604090340d269d100bb6fd7f364ccdf077078548e4b70887ba59dc2821a78d2",
+          "after_title_save": "e604090340d269d100bb6fd7f364ccdf077078548e4b70887ba59dc2821a78d2",
+          "after_lyrics_save": "e604090340d269d100bb6fd7f364ccdf077078548e4b70887ba59dc2821a78d2"
+        },
+        "native_options_and_lyrics_candidate": true,
+        "rename_preview": true,
+        "context_copy": true,
+        "screenshot": "gui-smoke-tags-data.png",
+        "capture_method": "appkit",
+        "sha256": "211ddc1547eb64a25a75cff1a40f000dcb1531236f8038cedf409eb87f91e2f4"
+      },
+      "forms": {
+        "classes": {
+          "settings": {
+            "organize_template": "NSTextField",
+            "browse.freac": "NSButton",
+            "output": "NSTextField",
+            "workers": "NSTextField",
+            "browse.amdl_root": "NSButton",
+            "updateNote": "NSTextField",
+            "auto_embed_lyrics_after_download": "NSButton",
+            "updatePage": "NSButton",
+            "auto_close_service_after_download": "NSButton",
+            "amdl_root": "NSTextField",
+            "auto_organize_after_download": "NSButton",
+            "updateChanges": "NSButton",
+            "storefront": "NSTextField",
+            "openOutput": "NSButton",
+            "skip_existing_downloads": "NSButton",
+            "auto_open_service_before_download": "NSButton",
+            "auto_tag_after_download": "NSButton",
+            "layout": "NSPopUpButton",
+            "service": "NSButton",
+            "serviceHint": "NSTextField",
+            "updates": "NSButton",
+            "browse.output": "NSButton",
+            "flatten": "NSButton",
+            "freac": "NSTextField",
+            "workersStep": "NSStepper",
+            "notes": "NSButton",
+            "save": "NSButton",
+            "fieldError": "NSTextField",
+            "updateDetails": "NSButton",
+            "libraryPath": "NSTextField",
+            "settingsHeading": "NSTextField"
+          },
+          "convert": {
+            "folder": "NSButton",
+            "chooseOutput": "NSButton",
+            "source": "NSTextField",
+            "openDest": "NSButton",
+            "cueTracks": "MWTagTable",
+            "profile": "NSPopUpButton",
+            "resetOutput": "NSButton",
+            "loudness": "NSPopUpButton",
+            "files": "NSButton",
+            "dspHint": "NSTextField",
+            "preset": "NSButton",
+            "sample_rate": "NSPopUpButton",
+            "bit_depth": "NSPopUpButton",
+            "selection": "NSTextField",
+            "destination": "NSTextField",
+            "quality": "NSTextField",
+            "cue": "NSButton",
+            "deletePreset": "NSButton",
+            "startBatch": "NSButton",
+            "cueHint": "NSTextField",
+            "mode": "NSSegmentedControl",
+            "convertHeading": "NSTextField",
+            "startCue": "NSButton"
+          }
+        },
+        "screenshots": {
+          "settings-light": {
+            "file": "gui-smoke-forms-settings-light.png",
+            "sha256": "e41c72b3b986e76bfec5e2074c543ac3859a78e48c0bb44f8ef704e088982a9c"
+          },
+          "settings-dark": {
+            "file": "gui-smoke-forms-settings-dark.png",
+            "sha256": "d72eab6d3eee7b884a7871430b23b70fb71d0455003c739667673e3b64e226ad"
+          },
+          "convert-light": {
+            "file": "gui-smoke-forms-convert-light.png",
+            "sha256": "acfa0a6f46230c7185063988d7ed8299ed605ce81b7a1c59a7f35e0e7cbe15ab"
+          },
+          "convert-dark": {
+            "file": "gui-smoke-forms-convert-dark.png",
+            "sha256": "8e0eab2e872d04ed592091a2ad4770760bbbcb6b0d69cb0fb337fbbf0ba5a0b6"
+          }
+        },
+        "verified": [
+          "native_workers",
+          "storefront",
+          "automation",
+          "browse",
+          "presets",
+          "DSP",
+          "CUE mode",
+          "CUE table"
+        ]
+      },
+      "discover": {
+        "table": "NSTableView",
+        "catalog_selection": true,
+        "context_copy": true,
+        "output_modes": 5,
+        "radio_renders": {
+          "1": {
+            "pixels": [
+              103,
+              22
+            ],
+            "file": "gui-smoke-native-radio-1x.png",
+            "sha256": "ef463a69fbf8c740fca7895fe78541719d1e5d81216564299ed830ec1c27e714",
+            "ink": {
+              "indicator": {
+                "bounds_pt": [
+                  2.5,
+                  4.5,
+                  15.5,
+                  17.5
+                ],
+                "area_pt2": 142.0
+              },
+              "title": {
+                "bounds_pt": [
+                  23.5,
+                  6.5,
+                  94.5,
+                  16.5
+                ],
+                "area_pt2": 293.0
+              }
+            },
+            "window_crop_pixels": [
+              276,
+              618,
+              379,
+              640
+            ],
+            "window_ink": {
+              "indicator": {
+                "bounds_pt": [
+                  2.5,
+                  4.5,
+                  15.5,
+                  17.5
+                ],
+                "area_pt2": 142.0
+              },
+              "title": {
+                "bounds_pt": [
+                  23.5,
+                  6.5,
+                  94.5,
+                  16.5
+                ],
+                "area_pt2": 293.0
+              }
+            }
+          },
+          "2": {
+            "pixels": [
+              206,
+              44
+            ],
+            "file": "gui-smoke-native-radio-2x.png",
+            "sha256": "bbdb6b50488d697ad653d621c98fd941837aafc5d286cc7d1869487c8235f349",
+            "ink": {
+              "indicator": {
+                "bounds_pt": [
+                  2.25,
+                  4.25,
+                  15.75,
+                  17.75
+                ],
+                "area_pt2": 133.5
+              },
+              "title": {
+                "bounds_pt": [
+                  23.25,
+                  6.75,
+                  94.75,
+                  16.25
+                ],
+                "area_pt2": 243.75
+              }
+            },
+            "window_crop_pixels": [
+              276,
+              618,
+              379,
+              640
+            ],
+            "window_ink": {
+              "indicator": {
+                "bounds_pt": [
+                  2.5,
+                  4.5,
+                  15.5,
+                  17.5
+                ],
+                "area_pt2": 142.0
+              },
+              "title": {
+                "bounds_pt": [
+                  23.5,
+                  6.5,
+                  94.5,
+                  16.5
+                ],
+                "area_pt2": 293.0
+              }
+            },
+            "subpixel_edges": 599
+          }
+        },
+        "cover_pixels": [
+          384,
+          384
+        ],
+        "cover_source_pixels": [
+          640,
+          640
+        ]
+      },
+      "window_restore": {
+        "gui_pid": 8511,
+        "preserved_window_number": 36,
+        "cycles": [
+          {
+            "page": "tags",
+            "route": "kAEReopenApplication",
+            "reopen_delivered": true,
+            "original_window_visible": true,
+            "forwarded_by_outer_launcher": false
+          },
+          {
+            "page": "library",
+            "route": "kAEReopenApplication",
+            "reopen_delivered": true,
+            "original_window_visible": true,
+            "forwarded_by_outer_launcher": false
+          },
+          {
+            "page": "discover",
+            "route": "kAEReopenApplication",
+            "reopen_delivered": true,
+            "original_window_visible": true,
+            "forwarded_by_outer_launcher": false
+          }
+        ],
+        "baseline_stayed_minimised_after_delivered_reopen": true
+      }
+    },
+    "reduced_transparency": true,
+    "increased_contrast": 0,
+    "compact_task_strip": {
+      "tags": {
+        "strip_width": 802,
+        "controls": {
+          "stop": [
+            692,
+            98
+          ],
+          "view": [
+            588,
+            98
+          ],
+          "progress": [
+            508,
+            72
+          ]
+        }
+      },
+      "library": {
+        "strip_width": 802,
+        "controls": {
+          "stop": [
+            692,
+            98
+          ],
+          "view": [
+            588,
+            98
+          ],
+          "progress": [
+            508,
+            72
+          ]
+        }
+      },
+      "settings": {
+        "strip_width": 802,
+        "controls": {
+          "stop": [
+            692,
+            98
+          ],
+          "view": [
+            588,
+            98
+          ],
+          "progress": [
+            508,
+            72
+          ]
+        }
+      },
+      "determinate": {
+        "maximum": 8,
+        "value": 3,
+        "stop_disabled": true
+      },
+      "window_points": [
+        1004,
+        700
+      ]
+    },
+    "service_operations": 0
+  },
+  "download_environment_dialog": "passed",
+  "normal_quit": {
+    "route": "WM_DELETE_WINDOW",
+    "window_destroyed": true,
+    "gui_pid": 8511
+  }
+}

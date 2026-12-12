@@ -1,0 +1,3 @@
+d4cbf1532dab8c87628959c8753005eb5e376121b592e75b6afed10a6be9fca1  /Applications/MusicWorkbench.app/Contents/Info.plist
+db7cab169238ea7046343bc06a0f62052183b0927f8e731073ede41c8bf40f88  /Applications/MusicWorkbench.app/Contents/Resources/WorkbenchRuntime.dmg
+c4e2ba161a9a90a4bc71a24f73abd85ee7ac80438a61a3428e4f824863539ecc  /Users/runner/Library/Application Support/MusicWorkbenchMac-v0.2/settings.json
