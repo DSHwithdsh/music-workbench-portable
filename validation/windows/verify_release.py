@@ -16,7 +16,9 @@ from build_portable import sha256
 from app_updater import APP_VERSION
 
 PREVIOUS_HASH = "fa7ff4697167b9a47054301c01fc117c0534c38ff636bf25aac8760d71493f53"
-REQUIRED_TESTS = ("test_automatic_completion_preserves_raw_tags_and_all_covers",
+REQUIRED_TESTS = ("test_wsl_denial_never_offers_feature_installation",
+                  "test_unexpected_probe_failure_is_not_a_missing_component",
+                  "test_automatic_completion_preserves_raw_tags_and_all_covers",
                   "test_automatic_completion_respects_wav_info_with_no_id3",
                   "test_edit_during_tag_read_is_preserved",
                   "test_only_matching_sections_and_version_are_shown",

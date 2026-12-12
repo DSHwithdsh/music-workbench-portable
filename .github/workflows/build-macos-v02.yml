@@ -271,7 +271,7 @@ jobs:
           for installed in "$app" "$system_app"; do
             plist="$installed/Contents/Info.plist"
             test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$plist")" = '0.3.4'
-            test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$plist")" = '304.1'
+            test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$plist")" = '304.2'
           done
           echo "WORKBENCH_SYSTEM_APP=$system_app" >> "$GITHUB_ENV"
           hdiutil detach "$mount"

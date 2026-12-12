@@ -26,6 +26,23 @@ class ReleaseNoticeTests(unittest.TestCase):
             self.assertNotIn("其他系统内容", excerpt)
         self.assertEqual(platform_notes(sample("1.2.3"), "1.2.4", "darwin"), "")
 
+    @unittest.skipUnless(sys.platform == "darwin", "Mac bundle")
+    def test_current_mac_first_launch_and_platform_filter(self):
+        with TemporaryDirectory() as tmp:
+            root = tk.Tk()
+            self.addCleanup(root.destroy)
+            notice = ReleaseNotice(root, tmp)
+            text = notice.show(automatic=True)
+            root.update()
+            self.assertTrue(text.winfo_ismapped())
+            self.assertTrue(text.tag_ranges("bullet"))
+            body = text.get("1.0", "end")
+            self.assertIn("Apple Silicon Mac", body)
+            self.assertNotIn("Windows 安装版和便携版", body)
+            self.assertNotIn("WSL", body)
+            notice.dialog.destroy()
+            self.assertIsNone(ReleaseNotice(root, tmp).show(automatic=True))
+
     def test_close_mute_and_reenable_across_versions(self):
         with TemporaryDirectory() as tmp:
             state = Path(tmp) / "用户数据"
