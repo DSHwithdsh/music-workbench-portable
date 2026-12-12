@@ -1,6 +1,10 @@
 # Music 工作台维护交接
 
-## macOS 0.3.4 开发交接（候选，未正式发行）
+## Mac 0.3.4 正式版
+
+[已发布的 Mac 附件](validation/releases/v0.3.4.json)与标签指向的构建 `b7c1ada` 一致，已匿名下载验证。原交接中的媒体问题、安装及系统兼容性结论以[发布复验](validation/macos-v0.3.4/RELEASE-CHECK.md)为准。Windows 0.3.4 候选在 `dev/macos-0.3.4`，请按实际构建提交单独追溯，保留原标签及两个 Mac 附件。补齐 Windows 资产后更新清单和 Latest。
+
+## 原始 macOS 交接快照（8d95f8a）
 
 基于 `ae97f3d`，分支 `dev/macos-0.3.4`，Windows 保持原版。先读[用户可见变化](CHANGELOG-v0.3.4.md)、[回归对照](validation/macos-v0.3.4/AUDIT-TRACE.md)和[构建及复验步骤](validation/macos-v0.3.4/README.md)。其中 `build/local-candidates/` 下的链接仅指构建机产物，不随 Git 克隆；新构建须使用自己的摘要及报告。
 
