@@ -1782,7 +1782,9 @@ class AppleMusicApp(MusicApp):
         if not output or not Path(output).is_absolute():
             return
         try:
-            library = Path(output).resolve()
+            library = Path(output).resolve(strict=True)
+            if not library.is_dir():
+                return
         except (ValueError, RuntimeError, OSError):
             return
 

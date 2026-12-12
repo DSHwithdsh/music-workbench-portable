@@ -207,7 +207,9 @@ class ControllerTests(unittest.TestCase):
         cyclic = root / 'loop'
         cyclic.symlink_to(cyclic)
         a.vars = {'output': Mock()}
-        for output in ('', 'relative/path', str(cyclic)):
+        regular = root / 'file'
+        regular.touch()
+        for output in ('', 'relative/path', str(cyclic), str(regular), str(root / 'missing')):
             with self.subTest(output=output), patch('apple_music_ui.ROOT') as history:
                 a.vars['output'].get.return_value = output
                 a.load_recent()

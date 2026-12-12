@@ -594,10 +594,11 @@ def check_link_editor(app):
     item_ids = app.catalog_tree.get_children()[:2]
     assert len(item_ids) == 2
     app.catalog_tree.selection_set(item_ids)
+    selected = [f"https://music.apple.com/gb/album/id/100?i={n}" for n in (101, 102)]
     with patch.object(app, "start_download") as start:
         app.download_tracks()  # Use the normal discovery → queue_links path up to the download boundary.
-        start.assert_called_once_with()
-    expected = "\n".join(f"https://music.apple.com/gb/album/id/100?i={n}" for n in (101, 102))
+        start.assert_called_once_with(selected)
+    expected = "\n".join(selected)
     assert model() == expected, model()
     assert bridge.press("queue")
     wait_for(root, lambda: snapshot()["visible"] and snapshot()["text"] == expected and

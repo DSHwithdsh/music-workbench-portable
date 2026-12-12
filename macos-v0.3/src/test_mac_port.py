@@ -1,7 +1,7 @@
 """Platform contracts runnable on the host; these do not claim macOS execution."""
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import Mock, patch
+from unittest.mock import Mock, call, patch
 import hashlib
 import json
 import os
@@ -183,7 +183,10 @@ class MacPortTests(unittest.TestCase):
         with patch.object(core, "service_status", side_effect=[partial, dict.fromkeys(partial, True)]):
             self.assertTrue(core.Pipeline.wait_for_service(pipe))
             pipe.stop.wait.assert_called_once()
-            pipe.emit.assert_called_once_with("phase", "已自动打开解密服务，正在等待登录及 10020/20020 端口就绪…")
+            self.assertEqual(pipe.emit.call_args_list, [
+                call("stage", "download"),
+                call("phase", "已自动打开解密服务，正在等待登录及 10020/20020 端口就绪…"),
+            ])
         with patch.object(core, "service_status", return_value=partial):
             with self.assertRaisesRegex(TimeoutError, "10020/20020"):
                 core.Pipeline.wait_for_service(pipe, timeout=0)

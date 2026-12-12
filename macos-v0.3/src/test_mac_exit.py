@@ -12,7 +12,7 @@ from unittest.mock import Mock, patch
 from apple_music_ui import AppleMusicApp
 import mac_runtime
 import mac_service
-from music_core import Settings
+from music_core import Pipeline, Settings
 
 
 class ExitWindowTests(unittest.TestCase):
@@ -120,8 +120,9 @@ class ExitWindowTests(unittest.TestCase):
             entered.set()
             gate.wait(4)
             return []
-        pipe = Mock(stop=threading.Event())
+        pipe = Pipeline(self.app.settings)
         with (patch("apple_music_ui.Pipeline", return_value=pipe),
+              patch.object(pipe, "prepare_downloads"),
               patch("apple_music_ui.resolve_download_items", side_effect=resolve),
               patch("apple_music_ui.service_status") as probe,
               patch.object(self.app, "open_service") as launch,
@@ -130,6 +131,7 @@ class ExitWindowTests(unittest.TestCase):
             self.assertTrue(entered.wait(2))
             self.close_window()
             self.assertTrue(pipe.stop.is_set())
+            self.assertTrue(pipe.kill.is_set())
             self.assertTrue(self.exists())
             gate.set()
             self.until(lambda: not self.exists())
