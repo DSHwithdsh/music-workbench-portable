@@ -8,12 +8,35 @@ import queue
 import subprocess
 import threading
 import uuid
+from datetime import datetime
 from pathlib import Path
 import tkinter as tk
 from tkinter import filedialog, messagebox, scrolledtext, simpledialog, ttk
 
-from music_core import SERVICE_OPTIONS, ROOT, Pipeline, Settings, parse_links, scan_folder, service_status
+from music_core import (SERVICE_OPTIONS, STOP_LABELS, ROOT, Pipeline, Settings, parse_links, redact, scan_folder,
+                        service_status, status_tags)
 from freac_engine import DspOptions, resolve_profile, split_cue
+
+
+def completion_summary(report):
+    """Count outputs and links separately: one link can produce multiple files."""
+    if report.get("fatal"):
+        prefix = "已停止，且发生错误" if report.get("stopped") else "任务未完成"
+    else:
+        prefix = "已停止" if report.get("stopped") else "任务结束"
+    parts = [prefix]
+    for title, key in (("输出文件", "results"), ("下载链接", "downloads")):
+        rows = report.get(key, [])
+        if not rows:
+            continue
+        counts = dict.fromkeys(("完成", "跳过", "失败", "取消", "需检查"), 0)
+        labels = {"完成": "完成", "已跳过": "跳过", "已验证并跳过": "跳过", "失败": "失败", "已取消": "取消"}
+        for row in rows:
+            counts[labels.get(row.get("status"), "需检查")] += 1
+        parts.append(f"{title} {len(rows)}（" + "、".join(f"{label} {n}" for label, n in counts.items() if n) + "）")
+    if len(parts) == 1:
+        parts.append("没有输出记录")
+    return " · ".join(parts)
 
 
 def containing_folders(paths) -> list[str]:
@@ -482,7 +505,7 @@ class MusicApp:
             self.append_log("设置已保存，fre:ac 和 FFmpeg 路径均可用")
             self.phase.set("设置已保存，路径检查通过")
         except Exception as exc:
-            messagebox.showerror("设置检查", str(exc), parent=self.root)
+            messagebox.showerror("设置检查", redact(str(exc)), parent=self.root)
 
     def browse_setting(self, key):
         if key == "freac":
@@ -533,7 +556,7 @@ class MusicApp:
 
     def update_service_button_state(self):
         can_open = self.controls_enabled or self.service_state in ("ready", "partial")
-        for name in ("service_button", "settings_service_button"):
+        for name in ("service_button", "settings_service_button", "queue_service_button"):
             button = getattr(self, name, None)
             if button is not None:
                 button.configure(state="normal" if can_open else "disabled")
@@ -742,10 +765,23 @@ class MusicApp:
         pipe.log(detail)
         self.events.put(("service_log", detail))
 
-    def start(self, settings, work, downloading=False, *, pipeline=None):
+    def start(self, settings, work, downloading=False, *, pipeline=None, pending=()) -> bool:
         if self.closing or self.busy:
-            return
-        settings.save()
+            return False
+        try:
+            settings.save()
+        except OSError as exc:
+            detail = f"任务未启动：保存设置失败，{redact(str(exc))}"
+            if pipeline is not None:
+                for item in pending:
+                    pipeline.record_failed_download(item, detail)
+            self.progress.stop()
+            self.stop_button.configure(state="disabled")
+            self.set_controls(True)
+            self.phase.set(detail)
+            self.append_log(detail)
+            messagebox.showerror("任务未启动", detail, parent=self.root)
+            return False
         self.settings = settings
         self.pipeline = pipeline or Pipeline(settings, lambda kind, value: self.events.put((kind, value)))
         self.busy = True
@@ -777,8 +813,26 @@ class MusicApp:
                     report = self.pipeline.finish(fatal)
                     self.events.put(("done", report))
                 except Exception as exc:
-                    self.events.put(("done", {"fatal": f"无法写入报告：{exc}", "results": [], "downloads": []}))
-        self.start_ui_worker(worker)
+                    # Redact each cause independently so one sensitive error cannot hide the other.
+                    report = self.pipeline.report_snapshot(fatal)
+                    detail = f"无法写入报告：{redact(str(exc))}"
+                    report["fatal"] = "；".join(filter(None, (report["fatal"], detail)))
+                    report["report_write_failed"] = True
+                    self.events.put(("done", report))
+        try:
+            self.start_ui_worker(worker)
+        except RuntimeError:
+            # No worker will send completion. Keep queue updates ahead of done.
+            fatal = "任务线程未能启动，请稍后重试"
+            for item in pending:
+                self.pipeline.record_failed_download(item, fatal)
+            if downloading and getattr(self, 'service_started_by_app', False):
+                fatal += "。本应用启动的下载服务仍在运行"
+            report = self.pipeline.report_snapshot(fatal)
+            report['start_failed'] = True
+            self.events.put(('done', report))
+            return False
+        return True
 
     def start_ui_worker(self, target):
         """Track work started from the Tk thread, including short-lived media subprocesses."""
@@ -786,8 +840,8 @@ class MusicApp:
             return None
         self.ui_workers = {thread for thread in self.ui_workers if thread.is_alive()}
         worker = threading.Thread(target=target, daemon=False)
-        self.ui_workers.add(worker)
         worker.start()
+        self.ui_workers.add(worker)
         return worker
 
     def set_controls(self, enabled):
@@ -800,91 +854,129 @@ class MusicApp:
         # Settings widgets remain readable; edits apply only to the next task.
 
     def request_stop(self):
-        if self.pipeline:
-            self.pipeline.stop.set()
+        pipe = self.pipeline
+        if not self.busy or pipe is None:
+            return
+        if not pipe.stop.is_set() or self.closing:
+            pipe.stop.set()
             self.phase.set("正在安全停止：等待进行中的下载链接／曲目完成，后续任务不再开始")
-            self.stop_button.configure(state="disabled")
+            self.stop_button.configure(state="disabled" if self.closing else "normal", text="立即强制停止…")
+        elif messagebox.askyesno("强制停止任务", "立即终止本次任务的工具进程？当前曲目可能需要重做。",
+                                 parent=self.root, default="no"):
+            # The modal confirmation can run timers and complete the old job.
+            if self.busy and self.pipeline is pipe and not self.closing:
+                pipe.force_stop()
+                self.stop_button.configure(state="disabled")
+                self.phase.set("正在强制停止本次任务…")
 
     def append_log(self, text):
         self.log_view.configure(state="normal")
-        self.log_view.insert("end", text + "\n")
-        if int(self.log_view.index("end-1c").split(".")[0]) > 1500:
-            self.log_view.delete("1.0", "300.0")
-        self.log_view.see("end")
-        self.log_view.configure(state="disabled")
+        try:
+            stamp = datetime.now().strftime("%H:%M:%S")
+            self.log_view.insert("end", "".join(f"[{stamp}] {line}\n" for line in (text.splitlines() or [""])))
+            if int(self.log_view.index("end-1c").split(".")[0]) > 1500:
+                self.log_view.delete("1.0", "300.0")
+            if not getattr(self, "log_scroll_paused", False):
+                self.log_view.see("end")
+        finally:
+            self.log_view.configure(state="disabled")
+
+    def toggle_log_scroll(self):
+        self.log_scroll_paused = not self.log_scroll_paused
+        self.log_scroll_button.configure(text="恢复自动滚动" if self.log_scroll_paused else "暂停自动滚动")
+        if not self.log_scroll_paused:
+            self.log_view.see("end")
+
+    def copy_task_log(self):
+        text = self.log_view.get("1.0", "end-1c")
+        self.copy_lines((text,), "已复制任务日志")
+
+    def drain_events(self, events, handle):
+        for _ in range(250):
+            try:
+                event = events.get_nowait()
+            except queue.Empty:
+                break
+            try:
+                handle(*event)
+            except Exception as exc:
+                self.root.report_callback_exception(type(exc), exc, exc.__traceback__)
 
     def poll(self):
+        closed = False
         try:
-            for _ in range(250):
-                kind, value = self.events.get_nowait()
-                if kind == "log":
-                    self.append_log(value)
-                elif kind == "service_log":
-                    getattr(self, "append_service_log", self.append_log)(value)
-                elif kind == "service_ports":
-                    self.show_service_ports(value)
-                elif kind == "exit_cleanup":
-                    self.exit_cleanup_running = False
-                    if value:
-                        self.close_failed(value)
-                    else:
-                        self.service_session = self.service_process = None
-                        self.service_started_by_app = False
-                elif kind == "queue_item" and hasattr(self, "update_queue_row"):
-                    self.update_queue_row(value)
-                elif kind == "result_updated":
-                    for row, old in self.row_results.items():
-                        if (old["source"], old["preset"]) == (value["source"], value["preset"]):
-                            self.row_results[row] = value
-                            self.tree.item(row, values=(Path(value["output"]).name, value["preset"].upper(),
-                                           value["status"], value["detail"]), tags=("failed" if value["status"] == "失败" else "ok",))
-                            break
-                elif kind == "phase":
-                    self.phase.set(value)
-                    self.stop_button.configure(text="完成当前曲目后停止" if "转码" in value else "当前链接完成后停止")
-                elif kind == "download_progress":
-                    name = value.get("name", "")
-                    number = value.get("track_num", value.get("tracknum", ""))
-                    count = value.get("total_tracks", value.get("totaltracks", ""))
-                    quality = value.get("streamgroup", value.get("codec", "ALAC"))
-                    if name and not self.pipeline.stop.is_set():
-                        self.phase.set(f"下载 {number}/{count} · {name} · {quality}")
-                elif kind == "total":
-                    self.total = value
-                    self.progress.stop()
-                    self.progress.configure(mode="determinate", maximum=max(1, value), value=self.completed)
-                elif kind == "result":
-                    self.completed += 1
-                    tag = "failed" if value["status"] == "失败" else "ok"
-                    item = self.tree.insert("", "end", values=(Path(value["source"]).name, value["preset"].upper(), value["status"], value["detail"]), tags=(tag,))
-                    self.row_results[item] = value
-                    self.tree.see(item)
-                    self.progress.configure(value=self.completed)
-                    self.phase.set(f"已处理 {self.completed}/{self.total} 个输出")
-                elif kind == "done":
-                    self.busy = False
-                    self.last_report = value
-                    self.progress.stop()
-                    self.progress.configure(mode="determinate", maximum=max(1, self.total), value=self.completed)
-                    self.set_controls(True)
-                    self.stop_button.configure(state="disabled")
-                    successes = sum(r["status"] == "完成" for r in value["results"])
-                    skipped = sum(r["status"] == "已验证并跳过" for r in value["results"])
-                    failures = sum(r["status"] == "失败" for r in value["results"])
-                    canceled = sum(r["status"] == "已取消" for r in value["results"])
-                    warnings = sum(d["status"] not in ("完成", "已跳过") for d in value["downloads"])
-                    prefix = "已停止" if value.get("stopped") else "任务结束"
-                    summary = f"{prefix} · 完成 {successes} · 已验证跳过 {skipped} · 失败 {failures} · 取消 {canceled} · 下载需检查 {warnings}"
-                    self.phase.set(summary)
-                    self.append_log(summary)
-                    self.append_log(f"详细报告：{self.pipeline.report_path}")
-                    if value.get("fatal") and not self.closing:
-                        messagebox.showerror("任务未完成", value["fatal"], parent=self.root)
-        except queue.Empty:
-            pass
-        if self.closing and self.finish_close():
-            return
-        self.root.after(100, self.poll)
+            self.drain_events(self.events, self.handle_event)
+            closed = self.closing and self.finish_close()
+        finally:
+            if not closed:
+                delay = 100
+                if not (self.closing or self.busy or getattr(self, 'preparing_download', False)):
+                    if self.root.state() in ('iconic', 'withdrawn'):
+                        delay = 500
+                self.root.after(delay, self.poll)
+
+    def handle_event(self, kind, value):
+        if kind == "log":
+            self.append_log(value)
+        elif kind == "service_log":
+            getattr(self, "append_service_log", self.append_log)(value)
+        elif kind == "service_ports":
+            self.show_service_ports(value)
+        elif kind == "exit_cleanup":
+            self.exit_cleanup_running = False
+            if value:
+                self.close_failed(value)
+            else:
+                self.service_session = self.service_process = None
+                self.service_started_by_app = False
+        elif kind == "queue_item" and hasattr(self, "update_queue_row"):
+            self.update_queue_row(value)
+        elif kind == "result_updated":
+            for row, old in self.row_results.items():
+                if (old["source"], old["preset"]) == (value["source"], value["preset"]):
+                    self.row_results[row] = value
+                    self.tree.item(row, values=(Path(value["output"] or value["source"]).name, value["preset"].upper(),
+                                   value["status"], value["detail"]), tags=status_tags(value["status"]))
+                    break
+        elif kind == "phase":
+            if not (self.busy and self.pipeline and self.pipeline.stop.is_set()):
+                self.phase.set(value)
+        elif kind == "stage" and value in STOP_LABELS and self.busy and not self.pipeline.stop.is_set():
+            self.stop_button.configure(text=STOP_LABELS[value])
+        elif kind == "download_progress":
+            name = value.get("name", "")
+            number = value.get("track_num", value.get("tracknum", ""))
+            count = value.get("total_tracks", value.get("totaltracks", ""))
+            quality = value.get("streamgroup", value.get("codec", "ALAC"))
+            if name and not self.pipeline.stop.is_set():
+                self.phase.set(f"下载 {number}/{count} · {name} · {quality}")
+        elif kind == "total":
+            self.total = value
+            self.progress.stop()
+            self.progress.configure(mode="determinate", maximum=max(1, value), value=self.completed)
+        elif kind == "result":
+            self.completed += 1
+            item = self.tree.insert("", "end", values=(Path(value["source"]).name, value["preset"].upper(), value["status"], value["detail"]), tags=status_tags(value["status"]))
+            self.row_results[item] = value
+            self.tree.see(item)
+            self.progress.configure(value=self.completed)
+            if not (self.busy and self.pipeline and self.pipeline.stop.is_set()):
+                progress = f"{self.completed}/{self.total}" if self.total else str(self.completed)
+                self.phase.set(f"已处理 {progress} 个输出")
+        elif kind == "done":
+            self.busy = False
+            self.last_report = value
+            self.progress.stop()
+            self.progress.configure(mode="determinate", maximum=max(1, self.total), value=self.completed)
+            self.set_controls(True)
+            self.stop_button.configure(state="disabled")
+            summary = completion_summary(value)
+            self.phase.set(summary)
+            self.append_log(summary)
+            if not value.get("report_write_failed") and not value.get("start_failed"):
+                self.append_log(f"详细报告：{self.pipeline.report_path}")
+            if value.get("fatal") and not self.closing:
+                messagebox.showerror("任务未完成", value["fatal"], parent=self.root)
 
     def show_result(self, _event=None):
         selected = self.tree.selection()

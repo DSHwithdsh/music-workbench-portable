@@ -26,6 +26,7 @@ class NativeLibrary:
         self.app, self.root, self.lib, self.handle = bridge.app, bridge.root, bridge.lib, handle
         self.browser = b = self.app.library
         self.frame = self.display = self.revision = None
+        self.heavy = None
         self.by_cover = {}
         b.native = self
         b.cover_cache.clear()
@@ -54,10 +55,9 @@ class NativeLibrary:
         b = self.browser
         display = (b.note.get(), b.now_text.get(), str(b.play_button.cget("text")),
                    not b.play_button.instate(["disabled"]), not b.stop_button.instate(["disabled"]))
-        if self.revision == b.revision and self.display == display:
-            return
-        state = dict(zip(("note", "now", "playTitle", "canPause", "canStop"), display))
+        grid = None
         if self.revision != b.revision:
+            self.revision = b.revision
             self.by_cover = {str(tracks[0]["path"]): key for key, tracks in b.albums}
             albums = [{"id": str(tracks[0]["path"]), "title": title, "artist": artist or "未知艺人",
                        "detail": f'{len(tracks)} 首 · {tracks[0]["quality"]}'}
@@ -68,11 +68,23 @@ class NativeLibrary:
                     seconds = int(track["duration"])
                     rows.append({**{key: track[key] for key in ("title", "artist", "album", "quality")},
                                  "id": str(track["path"]), "duration": f"{seconds // 60}:{seconds % 60:02}"})
-            state.update(grid=b.view.get() == "专辑网格", detail=b.album is not None, query=b.query.get(),
-                         generation=b.generation, artists=list(b.filters[0]["values"]), artist=b.artist.get(),
-                         formats=list(b.filters[1]["values"]), fmt=b.fmt.get(), albums=albums, tracks=rows)
-            self.revision = b.revision
+            grid = dict(grid=b.view.get() == "专辑网格", detail=b.album is not None, query=b.query.get(),
+                        generation=b.generation, artists=list(b.filters[0]["values"]), artist=b.artist.get(),
+                        formats=list(b.filters[1]["values"]), fmt=b.fmt.get(), albums=albums, tracks=rows,
+                        selected=b.selected_ids(), selectedAlbum=next((path for path, key in self.by_cover.items()
+                                                                       if key == b.selected_album), ""))
+            # A filter that resolves to the same rows must not re-encode and re-send
+            # every album and track; AppKit keeps the block it already applied.
+            if grid != self.heavy:
+                self.heavy = grid
+            else:
+                grid = None
+        if grid is None and self.display == display:
+            return
         self.display = display
+        state = dict(zip(("note", "now", "playTitle", "canPause", "canStop"), display))
+        if grid:
+            state.update(grid)
         self.lib.mw_library_state(self.handle, json.dumps(state, ensure_ascii=False).encode())
 
     def set_cover(self, path, data):
@@ -99,7 +111,14 @@ class NativeLibrary:
             b.render()
             return
         row = event.get("id")
-        if b.view.get() == "专辑网格":
+        grid_mode = b.view.get() == "专辑网格"
+        # All track events carry `selected` (even when empty); grid events never
+        # do. A delayed track command must not act on a whole album after a switch.
+        if grid_mode == ("selected" in event):
+            return
+        if grid_mode:
+            if row and row not in self.by_cover:
+                return  # An action queued before a filter/rescan must not target another album.
             if row in self.by_cover:
                 b.selected_album = self.by_cover[row]
             if action == "openAlbum" and row in self.by_cover:
@@ -109,7 +128,9 @@ class NativeLibrary:
                 return
         elif "selected" in event:
             indices = {str(t["path"]): str(i) for i, t in enumerate(b.visible)}
-            selected = [indices[p] for p in event["selected"] if p in indices]
+            if (row and row not in indices) or any(p not in indices for p in event["selected"]):
+                return
+            selected = [indices[p] for p in event["selected"]]
             b.tree.selection_set(selected)
             b.tree.focus(indices.get(row, selected[0] if selected else ""))
         if action in ("selection", "openAlbum"):

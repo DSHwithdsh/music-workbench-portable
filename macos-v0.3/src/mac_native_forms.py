@@ -2,11 +2,12 @@
 import ctypes
 import dataclasses
 import json
-from tkinter import messagebox
 
 from freac_engine import save_custom_preset
 from mac_native_tags import button, control, field, label, row, table
 from music_core import AUTOMATION_OPTIONS, FOLDER_LAYOUT_LABELS, SERVICE_OPTIONS
+from release_notice import UPDATE_ACTIONS, enabled_update_actions, perform_update_action
+from mac_service_window import service_guidance
 
 
 def heading(key, title, symbol):
@@ -39,7 +40,7 @@ def settings_rows():
     rows.extend([section("下载与地区"), row(label("并行曲目数"), control("field","workers","并行曲目数",width=45),
                  control("stepper","workersStep","调整并行曲目数"), label("AMDL 商店地区"),
                  control("field","storefront","商店地区",width=62), primary("save","保存并检查路径","checkmark")),
-                 section("解密服务自动化")])
+                 row(value_label("fieldError", "")), section("解密服务自动化")])
     for key, title in SERVICE_OPTIONS.items():
         if key != "auto_open_service_on_startup":
             rows.append(row(control("toggle", key, title)))
@@ -51,6 +52,7 @@ def settings_rows():
              row(label("下载目录层级"),popup("layout","下载目录层级",FOLDER_LAYOUT_LABELS.values()),
                  button("flatten","整理已有杂乱目录")), section("软件更新"),
              row(value_label("updateNote","当前版本"),button("updates","检查更新"),button("notes","本版更新日志")),
+             row(*(button(key, title) for key, title in UPDATE_ACTIONS.items())),
              section("当前音乐库"),row(value_label("libraryPath","音乐库位置"))]
     return rows
 
@@ -104,6 +106,7 @@ class NativeForms:
         self.bridge, self.app, self.lib = bridge,bridge.app,bridge.lib
         self.handles, self.frames, self.cache = handles,{},{}
         self.pending_preset = None
+        self.preset_serial = 0
         for page in handles:
             getattr(self.app,page+"_fallback").pack_forget()
             for event in ("<Map>","<Configure>"):
@@ -130,6 +133,10 @@ class NativeForms:
             workers = values["workers"]
             values.update(workersStep=int(workers) if str(workers).isascii() and str(workers).isdecimal() and len(str(workers))<3 else 1,
                           layout=a.layout_box.get(),updateNote=a.update_note.get(),libraryPath=a.vars["output"].get())
+            available = enabled_update_actions(getattr(a, "update_result", {}))
+            values.update({"enabled." + key: key in available for key in UPDATE_ACTIONS})
+            service_title, _ = service_guidance(a.service_port_state)
+            values["serviceHint"] = service_title + " · 本地功能无需下载服务"
             for k,w in (("save",a.save_button),("updates",a.check_button),("service",a.settings_service_button)):
                 values["enabled."+k] = not w.instate(["disabled"])
             for key, box in zip((k for k in SERVICE_OPTIONS if k!="auto_open_service_on_startup"),a.service_checkboxes):
@@ -194,33 +201,62 @@ class NativeForms:
                 a.select_dsp()
 
     def open_preset(self):
+        if self.pending_preset is not None:
+            return
         profile = self.app.studio_profile()
         self.pending_preset = profile
-        spec = {}
+        self.preset_serial += 1
+        spec = {"serial": self.preset_serial}
         for field_name,title,options in (("compression","FLAC 压缩等级",range(9)),
                 ("bitrate","码率（kb/s）",()),("vbr_quality","VBR 质量",range(10))):
             value = getattr(profile,field_name)
             if value is not None:
-                spec = dict(field=field_name,label=title,options=list(map(str,options)),value=str(value))
+                spec.update(field=field_name,label=title,options=list(map(str,options)),value=str(value))
                 break
         self.lib.mw_forms_preset(self.handles["convert"],_encode(spec))
 
     def commit_preset(self, data):
-        profile, self.pending_preset = self.pending_preset, None
-        if profile is None:
+        profile = self.pending_preset
+        if profile is None or not isinstance(data, dict) or data.get("serial") != self.preset_serial:
             return
+        response = {"serial": self.preset_serial}
         try:
+            name = data.get("name")
+            if not isinstance(name, str) or not name.strip():
+                raise ValueError("请输入预设名称。")
             key = next((k for k in ("compression","bitrate","vbr_quality") if getattr(profile,k) is not None),None)
-            changes = {key:int(data["quality"])} if key else {}
+            changes = {}
+            if key:
+                quality = str(data.get("quality", "")).strip()
+                if not quality.isascii() or not quality.isdecimal() or len(quality) > 4:
+                    raise ValueError("质量参数须为整数。")
+                changes[key] = int(quality)
             settings = dataclasses.replace(self.app.settings)
-            save_custom_preset(settings,data["name"],profile,**changes)
-            self.app.persist_studio(settings)
-        except (ValueError,OSError) as exc:
-            messagebox.showerror("保存预设",str(exc),parent=self.app.root)
+            save_custom_preset(settings, name, profile, **changes)
+            settings.save()
+        except (ValueError, OSError) as exc:
+            message = str(exc)
+            response.update(result="error", message=message)
+            if isinstance(exc, ValueError):
+                response["field"] = "name" if "名称" in message else "quality"
+        else:
+            self.pending_preset = None
+            self.app.settings = settings
+            response["result"] = "ok"
+        self.lib.mw_forms_preset(self.handles["convert"], _encode(response))
+        if response["result"] == "ok":
+            self.app.refresh_profiles()
 
     def receive(self,event):
         page,key = event.get("page"),event.get("key")
-        if page not in self.handles or page!=self.app.current_page:
+        if page not in self.handles or not isinstance(key, str):
+            return
+        if page == "convert" and event.get("type") == "action" and key == "cancelPreset":
+            data = event.get("value")
+            if isinstance(data, dict) and data.get("serial") == self.preset_serial:
+                self.pending_preset = None
+            return
+        if page != self.app.current_page:
             return
         a = self.app
         if event.get("type")=="edit":
@@ -228,8 +264,10 @@ class NativeForms:
         elif event.get("type")=="action":
             if key.startswith("browse.") and key[7:] in ("amdl_root","freac","output"):
                 a.browse_setting(key[7:])
-            elif key=="commitPreset":
-                self.commit_preset(event["value"])
+            elif page == "convert" and key == "commitPreset":
+                self.commit_preset(event.get("value"))
+            elif page == "settings" and key in UPDATE_ACTIONS:
+                perform_update_action(a, key)
             else:
                 actions = {"openOutput":a.open_output,"save":a.save_button.invoke,"service":a.settings_service_button.invoke,
                      "flatten":a.flatten_legacy,"updates":a.check_button.invoke,"notes":a.release_notice.show,

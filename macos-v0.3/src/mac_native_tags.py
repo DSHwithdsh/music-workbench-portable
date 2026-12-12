@@ -18,6 +18,10 @@ CONTEXT = (("定位文件", "reveal"), ("试听此曲目", "play"), ("自动匹�
 OPTIONS = {"overwrite": "更新已有标签", "replace_lyrics": "替换已有歌词／LRC", "cover": "补全封面",
            "only_confident": "仅写入高置信度或确认项", "auto_apply": "匹配后自动补全"}
 TRACK_COLUMNS = (("文件", 220), ("歌名", 160), ("艺人", 120), ("标签匹配", 95), ("歌词匹配", 100), ("结果", 180))
+# Semantic row state and the AppKit colour role it maps to. The Tk rows already
+# carry both through their tags; the native table only received the text.
+ROW_STATES = (("error", ("error", "failed", "失败")), ("ok", ("ok",)), ("review", ("review",)))
+ROW_COLORS = {"ok": "success", "review": "warning", "error": "error", "normal": "label"}
 
 
 def control(kind, key, title="", **attributes):
@@ -40,8 +44,9 @@ def table(key, title, columns, **extra):
     return control("table", key, title, flex=1, columns=columns, **extra)
 
 
-def row(*items, height=30, tab=-1):
-    return dict(items=items, height=height, tab=tab)
+def row(*items, height=30, tab=-1, grow=0, minheight=0):
+    """grow/minheight let a table row take the height the page has left over."""
+    return dict(items=items, height=height, tab=tab, grow=grow, minheight=minheight)
 
 
 def page_rows():
@@ -50,7 +55,7 @@ def page_rows():
             control("heading", "heading", "MusicTag Studio", flex=1), button("reveal", "打开所在文件夹"),
             button("pickFolder", "选择文件夹"), button("pickFiles", "选择文件"), height=38),
         row(field("folder", "音乐文件夹路径"), button("scan", "读取文件夹"), button("stop", "停止")),
-        row(table("tracks", "音频文件", TRACK_COLUMNS, multiple=True, menu=CONTEXT), height=150),
+        row(table("tracks", "音频文件", TRACK_COLUMNS, multiple=True, menu=CONTEXT), height=150, grow=1, minheight=110),
         row(control("segments", "tabs", "编辑区域", choices=TABS, symbols=[TAB_SYMBOLS[tab] for tab in TABS])),
         row(control("label", "selection", "", flex=1),
             control("checkmenu", "clear", "清空字段", choices=list(LABELS.values())), tab=0),
@@ -82,10 +87,17 @@ def page_rows():
             button("plan", "预览改动"), button("apply", "确认执行"), tab=3),
         row(label("目标根目录"), field("base", "整理目标根目录"), button("browse", "浏览…"), tab=3),
         row(table("planTable", "改动预览", (("原路径", 260), ("目标路径 / 提取字段", 330), ("状态", 110))),
-            height=125, tab=3),
+            height=125, grow=1, minheight=96, tab=3),
         row(control("label", "status", "", flex=1), height=35),
     ))
     return rows
+
+
+def _tag_row(model, iid):
+    item = model.item(iid)
+    tags = item.get("tags") or ()
+    state = next((role for role, aliases in ROW_STATES if any(t in tags for t in aliases)), "normal")
+    return {"id": iid, "values": [str(v) for v in item["values"]], "color": ROW_COLORS[state]}
 
 
 def _json(value):
@@ -174,15 +186,21 @@ class NativeTags:
         values.update(tabs=tab, selection=p.selection_note.get(), status=p.status.get(),
                       clear=[var.get() for var in p.clear_vars.values()], coverInfo=p.cover_info.get(),
                       multiple=len(p.selected()) > 1)
+        selected = p.selected()
+        if selected:
+            track = p.rows[selected[0]]["track"] if len(selected) == 1 else None
+            dirty = [LABELS[k] for k in LABELS if p.clear_vars[k].get() or
+                     (values["tag." + k].strip() and values["tag." + k] !=
+                      (track.get("tag_title" if k == "title" else k, "") if track else KEEP))]
+            if dirty:
+                values["selection"] += " · 未保存：" + "、".join(dirty)
         if tab == 2:
             values.update({key: box.get("1.0", "end-1c") for key, box in self.texts.items()})
         changes = {key: val for key, val in values.items() if self.state.get(key) != val}
         payload = {"values": changes}
         for key, model in self.tables.items():
             if self.revisions.get(key) != model.revision:
-                payload.setdefault("rows", {})[key] = [
-                    {"id": iid, "values": [str(v) for v in model.item(iid, "values")]}
-                    for iid in model.get_children()]
+                payload.setdefault("rows", {})[key] = [_tag_row(model, iid) for iid in model.get_children()]
                 self.revisions[key] = model.revision
             ids = model.selection()
             if self.state.get("selected." + key) != ids or key in payload.get("rows", {}):

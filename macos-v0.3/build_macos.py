@@ -21,6 +21,10 @@ APP_NAME = "MusicWorkbench"
 DMG_SHA = "22e29d73bdaf6dcb851a03bfe344028e38457c85b21e7378ffac8625a8ed4f12"
 DOWNLOADS = BASE / "downloads"
 
+VERSION = "0.3.4"
+BUILD_NUMBER = "304.1"
+CHANGELOG = BASE.parent / f"CHANGELOG-v{VERSION}.md"
+
 
 def run(args, **kwargs):
     return subprocess.run(list(map(str, args)), check=True, **kwargs)
@@ -157,40 +161,28 @@ def detach_test_image(mount):
         time.sleep(1)
 
 
-def main():
-    if sys.platform != "darwin" or platform.machine() != "arm64":
-        raise SystemExit("This build must run on native Apple Silicon macOS; Windows cannot freeze the Mac Python runtime.")
-    glass = build_glass_bridge()
-    freac_app = prepare_freac()
-    install_fdk(freac_app)
-    tools = executable_paths()
-    run(["lipo", freac_app / "Contents/MacOS/freaccmd", "-verify_arch", "arm64"])
-    env = os.environ.copy()
-    env["MUSIC_WORKBENCH_FFMPEG"] = str(tools["ffmpeg"])
-    env["MUSIC_WORKBENCH_MP4BOX"] = str(tools["MP4Box"])
-    env["MUSIC_WORKBENCH_ROOT"] = str(BASE / "build/source-test-state")
-    reports = BASE / "build/reports"
-    reports.mkdir(parents=True, exist_ok=True)
-    run([sys.executable, BASE / "src/mac_entry.py", "--doctor", reports / "source-doctor.json"], env=env)
-    run([sys.executable, BASE / "src/mac_entry.py", "--self-test", reports / "source-tests.json"], env=env)
-    command = [sys.executable, "-m", "PyInstaller", "--noconfirm", "--clean", "--windowed", "--onedir",
+def freeze_app(glass, freac_app, tools, *, python=sys.executable, extra_args=(), candidate=False):
+    command = [python, "-m", "PyInstaller", "--noconfirm", "--clean", "--windowed", "--onedir",
                "--target-architecture", "arm64", "--name", APP_NAME, "--osx-bundle-identifier", "io.github.dshwithdsh.musicworkbench",
                "--distpath", str(BASE / "dist"), "--workpath", str(BASE / "build/pyinstaller"), "--specpath", str(BASE / "build"),
                "--collect-submodules", "mutagen", "--copy-metadata", "mutagen", "--codesign-identity", "-"]
+    command += list(extra_args)
     for name, path in tools.items():
         command += ["--add-binary", str(path) + ":tools/bin"]
     command += ["--add-binary", str(glass) + ":native",
                 "--add-binary", str(RES / "tools/amdl/downloader") + ":tools/amdl",
                 "--add-data", str(RES / "tools/amdl/config.yaml") + ":defaults",
                 "--add-data", str(RES / "service") + ":service",
-                "--add-data", str(BASE.parent / "CHANGELOG-v0.3.3.md") + ":.",
+                "--add-data", str(CHANGELOG) + ":.",
                 "--add-data", str(BASE / "licenses") + ":licenses", str(BASE / "src/mac_entry.py")]
     run(command, cwd=BASE)
     app = BASE / "dist" / (APP_NAME + ".app")
     plist_path = app / "Contents/Info.plist"
     info = plistlib.loads(plist_path.read_bytes())
-    info.update(CFBundleVersion="303.1", CFBundleShortVersionString="0.3.3", MusicWorkbenchRuntimeID=str(uuid.uuid4()),
+    info.update(CFBundleVersion=BUILD_NUMBER, CFBundleShortVersionString=VERSION, MusicWorkbenchRuntimeID=str(uuid.uuid4()),
                 NSHighResolutionCapable=True)
+    if candidate:
+        info["MusicWorkbenchBuildChannel"] = "local-candidate"
     plist_path.write_bytes(plistlib.dumps(info))
     helpers = app / "Contents/Helpers"
     helpers.mkdir(exist_ok=True)
@@ -215,6 +207,33 @@ def main():
                              "LC_LAZY_LOAD_DYLIB", "LC_LOAD_UPWARD_DYLIB"}:
                 if line.startswith(("name /opt/homebrew/", "name /usr/local/")):
                     raise RuntimeError("Unbundled dependency: " + str(path) + "\n" + line)
+    return app
+
+
+def main():
+    if sys.platform != "darwin" or platform.machine() != "arm64":
+        raise SystemExit("This build must run on native Apple Silicon macOS; Windows cannot freeze the Mac Python runtime.")
+    # Official builds only use the originals restored from the pinned BuildKit.
+    # Signed tool bytes recovered from a published DMG belong to the separate
+    # candidate recipe, never to the raw BuildKit provenance chain.
+    from restore_release_inputs import INPUTS
+    for name, expected in INPUTS.items():
+        if not (BASE / name).is_file() or sha(BASE / name) != expected:
+            raise RuntimeError("Restore the pinned BuildKit input: " + name)
+    glass = build_glass_bridge()
+    freac_app = prepare_freac()
+    install_fdk(freac_app)
+    tools = executable_paths()
+    run(["lipo", freac_app / "Contents/MacOS/freaccmd", "-verify_arch", "arm64"])
+    env = os.environ.copy()
+    env["MUSIC_WORKBENCH_FFMPEG"] = str(tools["ffmpeg"])
+    env["MUSIC_WORKBENCH_MP4BOX"] = str(tools["MP4Box"])
+    env["MUSIC_WORKBENCH_ROOT"] = str(BASE / "build/source-test-state")
+    reports = BASE / "build/reports"
+    reports.mkdir(parents=True, exist_ok=True)
+    run([sys.executable, BASE / "src/mac_entry.py", "--doctor", reports / "source-doctor.json"], env=env)
+    run([sys.executable, BASE / "src/mac_entry.py", "--self-test", reports / "source-tests.json"], env=env)
+    app = freeze_app(glass, freac_app, tools)
     package_portable_app(app)
     bundled_env = os.environ.copy()
     for name in ("MUSIC_WORKBENCH_FFMPEG", "MUSIC_WORKBENCH_MP4BOX", "MUSIC_WORKBENCH_FREAC", "PYTHONPATH"):
@@ -232,10 +251,10 @@ def main():
         (stage / "Applications").symlink_to("/Applications", target_is_directory=True)
     shutil.copy2(BASE / "Mac安装说明.txt", stage / "Mac安装说明.txt")
     shutil.copy2(BASE / "Mac使用说明.txt", stage / "Mac使用说明.txt")
-    changelog = BASE.parent / "CHANGELOG-v0.3.3.md"
+    changelog = CHANGELOG
     shutil.copy2(changelog, stage / "更新日志.md")
-    disk = BASE / "dist/MusicWorkbench-0.3.3-arm64.dmg"
-    run(["hdiutil", "create", "-volname", "MusicWorkbench v0.3.3", "-srcfolder", stage, "-ov", "-format", "UDZO", disk])
+    disk = BASE / f"dist/MusicWorkbench-{VERSION}-arm64.dmg"
+    run(["hdiutil", "create", "-volname", f"MusicWorkbench v{VERSION}", "-srcfolder", stage, "-ov", "-format", "UDZO", disk])
     mount = BASE / "build" / ("mounted-" + uuid.uuid4().hex[:10])
     mount.mkdir()
     run(["hdiutil", "attach", "-readonly", "-nobrowse", "-mountpoint", mount, disk])

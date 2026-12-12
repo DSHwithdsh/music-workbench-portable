@@ -47,6 +47,22 @@ class QueueTests(unittest.TestCase):
         with patch("apple_music_ui.lookup", return_value={"items": [header, songs[0]], "country": "us"}):
             self.assertEqual([r["url"] for r in resolve_download_items([ALBUM], {}, "us", False)], [ALBUM])
 
+    def test_album_progress_counts_input_links_not_expanded_rows(self):
+        import threading
+        header = dict(wrapperType="collection", collectionName="Record", trackCount=2)
+        songs = [dict(kind="song", trackId=i, trackName=str(i), collectionId=123) for i in (41, 42)]
+        progress = []
+        with patch("apple_music_ui.lookup", return_value={"items": [header, *songs], "country": "us"}) as lookup:
+            items = resolve_download_items([ALBUM], {}, "us", False, progress=lambda n, total: progress.append((n, total)))
+            self.assertEqual([r["url"] for r in items], [ONE, TWO])
+            self.assertEqual(progress, [(1, 1)])
+            stop = threading.Event()
+            lookup.reset_mock()
+            items = resolve_download_items([ALBUM, ONE], {}, "us", False, cancel=stop,
+                                           progress=lambda n, total: stop.set())
+            self.assertEqual(items, [])
+            lookup.assert_called_once_with(ALBUM, "us")
+
     def test_duplicate_identity_album_completeness_and_normalization(self):
         tracks = [dict(title=" SONG  X ", artist="Ｔest", album="Other", path=f"/Music/Record/{i}.flac",
                        track=i, adamId=str(i+40)) for i in (1, 2)]

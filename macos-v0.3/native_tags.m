@@ -2,6 +2,7 @@
 @class MWTagSurface;
 @interface MWTagTable : NSTableView <NSTableViewDataSource, NSTableViewDelegate>
 @property (weak) MWTagSurface *surface;
+@property (strong) NSTextField *emptyLabel;
 @property (copy) NSArray<NSDictionary *> *entries;
 @property (copy) NSArray<NSArray *> *menuItems;
 - (NSArray *)selectedIDs;
@@ -46,6 +47,9 @@
     NSArray *vals = self.entries[i][@"values"];
     NSInteger index = column.identifier.integerValue;
     cell.textField.stringValue = index < (NSInteger)vals.count ? [vals[index] description] : @"";
+    NSString *role = self.entries[i][@"color"];
+    cell.textField.textColor = [role isEqual:@"error"] ? NSColor.systemRedColor :
+        [role isEqual:@"success"] ? NSColor.systemGreenColor : [role isEqual:@"warning"] ? NSColor.systemOrangeColor : NSColor.labelColor;
     cell.toolTip = cell.textField.stringValue;
     return cell;
 }
@@ -196,6 +200,14 @@
             image.image = [NSImage imageWithSystemSymbolName:d[@"symbol"] accessibilityDescription:title];
             image.contentTintColor = NSColor.systemPinkColor;
         } else image.imageFrameStyle = NSImageFrameGrayBezel;
+        if ([key isEqual:@"art"]) {
+            NSTextField *placeholder = [MWTablePlaceholder labelWithString:@"暂无封面"];
+            placeholder.textColor = NSColor.secondaryLabelColor;
+            placeholder.translatesAutoresizingMaskIntoConstraints = NO;
+            [image addSubview:placeholder];
+            [NSLayoutConstraint activateConstraints:@[[placeholder.centerXAnchor constraintEqualToAnchor:image.centerXAnchor],
+                [placeholder.centerYAnchor constraintEqualToAnchor:image.centerYAnchor]]];
+        }
         view = control = image;
     } else if ([kind isEqual:@"table"]) {
         MWTagTable *table = [MWTagTable new];
@@ -216,6 +228,11 @@
         scroll.hasVerticalScroller = YES; scroll.hasHorizontalScroller = YES;
         scroll.autohidesScrollers = YES; scroll.borderType = NSBezelBorder;
         scroll.documentView = table;
+        table.allowsColumnSelection = NO;
+        table.usesAlternatingRowBackgroundColors = NO;
+        NSString *empty = [key isEqual:@"tracks"] ? @"暂无音频文件，请选择文件或文件夹。" :
+            [key isEqual:@"cueTracks"] ? @"选择 CUE 文件以查看分轨列表。" : [key isEqual:@"planTable"] ? @"暂无整理预览。" : @"暂无候选结果。";
+        table.emptyLabel = MWEmptyLabel(scroll, empty);
         view = scroll; control = table;
     } else {
         NSScrollView *scroll = [NSTextView scrollableTextView];
@@ -237,7 +254,7 @@
     return view;
 }
 - (void)relayout {
-    CGFloat width = MAX(620, self.outer.contentSize.width);
+    CGFloat width = MAX(1, self.outer.contentSize.width);
     CGFloat pad = 8, gap = 7, y = pad;
     for (NSUInteger i=0; i<self.rows.count; ++i) {
         NSDictionary *row = self.rows[i];
@@ -265,7 +282,7 @@
             NSView *v = children[j];
             CGFloat weight = [item[@"flex"] doubleValue], w = [widths[j] doubleValue];
             if (weight > 0) w += MAX(56, free * weight/flex);
-            w = MIN(w, width-2*pad);
+            w = MIN(w, MAX(0, width-2*pad));
             if (x > pad + .5 && x+w > width-pad+1) { x = pad; y += h + 3; }
             BOOL regular = [v isKindOfClass:NSControl.class] && ![v isKindOfClass:NSImageView.class];
             CGFloat natural = regular ? MAX(18, ceil(v.fittingSize.height)) : h;
@@ -323,7 +340,12 @@
             [(NSButton *)view setState:[value boolValue] ? NSControlStateValueOn : NSControlStateValueOff];
         } else if ([view isKindOfClass:NSImageView.class]) {
             NSData *data = [[NSData alloc] initWithBase64EncodedString:[value description] options:0];
-            [(NSImageView *)view setImage:data.length ? [[NSImage alloc] initWithData:data] : nil];
+            NSImage *image = data.length ? [[NSImage alloc] initWithData:data] : nil;
+            [(NSImageView *)view setImage:image];
+            if ([key isEqual:@"art"]) {
+                for (NSView *label in [(NSImageView *)view subviews]) if ([label isKindOfClass:MWTablePlaceholder.class]) label.hidden = image != nil;
+                [view setAccessibilityLabel:image ? @"专辑封面" : @"暂无封面"];
+            }
         } else if ([view isKindOfClass:NSTextView.class]) {
             NSTextView *text = view;
             if (![text.string isEqual:value] && !text.hasMarkedText) { text.string = [value description]; [text.undoManager removeAllActionsWithTarget:text]; }
@@ -336,6 +358,8 @@
     for (NSString *key in payload[@"rows"]) {
         MWTagTable *table = (MWTagTable *)self.controls[key];
         table.entries = payload[@"rows"][key];
+        table.emptyLabel.hidden = table.entries.count != 0;
+        table.usesAlternatingRowBackgroundColors = table.entries.count != 0;
         [table reloadData];
     }
     for (NSString *key in payload[@"selections"]) {

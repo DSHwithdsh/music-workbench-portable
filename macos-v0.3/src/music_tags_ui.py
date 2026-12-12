@@ -22,6 +22,9 @@ LABELS = {"title": "歌名", "artist": "艺人", "album": "专辑", "album_artis
           "lyricist": "作词", "composer": "作曲", "comment": "注释"}
 KEEP = "保持各曲目原值"
 TEMPLATES = (DEFAULT_TEMPLATE, "{track:02d} - {title}", "{artist} - {title}", "{track}. {title}")
+# Arrow keys and shift-clicks arrive as a burst of selection events. One cover
+# job per burst, and a late thumbnail must never replace a newer selection.
+COVER_DEBOUNCE_MS = 200
 
 
 class TagTree(ttk.Treeview):
@@ -70,6 +73,8 @@ class TagPanel(ttk.Frame):
         self.buttons = []
         self.editor_key = None
         self.cover_key = None
+        self.cover_timer = None
+        self.cover_version = 0
         self.preview_timer = None
         self.plan_version = 0
         self.plan_running = False
@@ -682,14 +687,28 @@ class TagPanel(ttk.Frame):
                     self.status.set("任务未完成：" + value)
         except queue.Empty:
             pass
-        self.after(100, self.poll)
+        except Exception as exc:
+            self.status.set(f"标签事件处理失败：{exc}")
+            self.app.append_log(f"标签事件处理失败：{exc}")
+        finally:
+            if not self.app.closing:
+                self.after(100, self.poll)
 
     def show_cover(self):
+        """Coalesce selection changes; an in-flight thumbnail must not win a race."""
+        if self.cover_timer is not None:
+            self.after_cancel(self.cover_timer)
+        self.cover_timer = self.after(COVER_DEBOUNCE_MS, self.load_cover)
+
+    def load_cover(self):
+        self.cover_timer = None
         tracks = [self.rows[row]["track"] for row in self.selected()]
         key = self.editor_key
         if self.cover_key == key:
             return
         self.cover_key = key
+        self.cover_version += 1
+        version = self.cover_version
         self.cover_image = None
         self.native_cover_png = None
         self.cover_view.configure(text="暂无封面", image="")
@@ -710,13 +729,13 @@ class TagPanel(ttk.Frame):
             png = resize_image(data, max(RETINA_COVER_EDGE, fallback_edge or 0), ffmpeg, thumbnail=True)
             return png, fallback_preview(png, fallback_edge, ffmpeg)
         def show(result):
-            if self.editor_key == key:
+            if self.cover_version == version and self.editor_key == key:
                 self.native_cover_png, fallback = result
                 if fallback and not getattr(self, "native", None):
                     self.cover_image = tk.PhotoImage(master=self, data=fallback)
                     self.cover_view.configure(text="", image=self.cover_image)
         def failed(error):
-            if self.editor_key == key:
+            if self.cover_version == version and self.editor_key == key:
                 self.cover_view.configure(text="预览不可用")
                 self.status.set(error)
         self.background(thumbnail, show, passive=True, on_error=failed)

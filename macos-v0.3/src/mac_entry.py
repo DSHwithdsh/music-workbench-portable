@@ -63,11 +63,41 @@ def doctor(report):
     report.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
 
 
+OFFLINE_TESTS = (
+    "test_ui_ctrl034", "test_native_bridge034", "test_app_updater", "test_music_catalog",
+    "test_pipeline.ProcessLifetimeTests", "test_v030_workflows.QueueTests",
+    "test_pipeline.UnicodeFilesystemTests", "test_pipeline.PublicationTests",
+    "test_freac_engine.ProfileTests", "test_mac_exit.ExitSessionTests",
+    "test_music_tags.ReceiptScanTests",
+    "test_mac_port.MacPortTests.test_frozen_tools_cannot_fall_back_to_build_host_installations",
+    "test_mac_port.MacPortTests.test_settings_defaults_legacy_and_boolean_roundtrip",
+    "test_mac_port.MacPortTests.test_relocate_bundled_encoder_and_preserve_custom_paths",
+)
+
+
+def write_self_test(suite, report, *, offline):
+    import unittest
+    stream = io.StringIO()
+    result = unittest.TextTestRunner(stream=stream, verbosity=2).run(suite)
+    report.parent.mkdir(parents=True, exist_ok=True)
+    report.write_text(json.dumps({"tests": result.testsRun, "success": result.wasSuccessful(),
+         "offline": offline, "host": platform.platform(), "machine": platform.machine(),
+         "skipped": [{"test": case.id(), "reason": reason} for case, reason in result.skipped],
+         "failures": [case.id() for case, _ in result.failures],
+         "errors": [case.id() for case, _ in result.errors],
+         "expected_failures": [case.id() for case, _ in result.expectedFailures],
+         "unexpected_successes": [case.id() for case in result.unexpectedSuccesses],
+         "output": stream.getvalue()}, ensure_ascii=False, indent=2), encoding="utf-8")
+    if not result.wasSuccessful():
+        raise RuntimeError(stream.getvalue())
+
+
 def main():
     parser = argparse.ArgumentParser(allow_abbrev=False)
     modes = parser.add_mutually_exclusive_group()
     modes.add_argument("--doctor", type=Path)
     modes.add_argument("--self-test", type=Path)
+    modes.add_argument("--offline-self-test", type=Path, help="运行不打开窗口、不调用音频工具的回归测试")
     modes.add_argument("--gui-smoke", type=Path)
     modes.add_argument("--service", action="store_true")
     modes.add_argument("--prepare-download-env", action="store_true", help="准备本机 Docker 并启动下载服务")
@@ -91,6 +121,11 @@ def main():
         except (OSError, RuntimeError, ValueError) as error:
             raise SystemExit(str(error)) from None
         return
+    if options.offline_self_test:
+        import unittest
+        suite = unittest.defaultTestLoader.loadTestsFromNames(OFFLINE_TESTS)
+        write_self_test(suite, options.offline_self_test, offline=True)
+        return
     initialize_engine()
     if options.doctor:
         doctor(options.doctor)
@@ -110,17 +145,13 @@ def main():
         import test_mac_service_input
         import test_mac_exit
         import test_release_notice
-        modules = (test_music_catalog, test_music_tags, test_pipeline, test_mac_port, test_mac_docker_setup,
+        import test_ui_ctrl034
+        import test_native_bridge034
+        modules = (test_ui_ctrl034, test_native_bridge034, test_music_catalog, test_music_tags, test_pipeline, test_mac_port, test_mac_docker_setup,
                    test_app_updater, test_freac_engine, test_music_library, test_music_organizer,
                    test_v030_workflows, test_mac_ui_v030, test_mac_service_input, test_mac_exit, test_release_notice)
         suite = unittest.TestSuite(unittest.defaultTestLoader.loadTestsFromModule(m) for m in modules)
-        stream = io.StringIO()
-        result = unittest.TextTestRunner(stream=stream, verbosity=2).run(suite)
-        options.self_test.parent.mkdir(parents=True, exist_ok=True)
-        options.self_test.write_text(json.dumps({"tests": result.testsRun, "success": result.wasSuccessful(),
-             "host": platform.platform(), "machine": platform.machine(), "output": stream.getvalue()}, ensure_ascii=False, indent=2), encoding="utf-8")
-        if not result.wasSuccessful():
-            raise RuntimeError(stream.getvalue())
+        write_self_test(suite, options.self_test, offline=False)
     elif options.gui_smoke:
         from mac_ui_acceptance import run_gui_smoke
         run_gui_smoke(options.gui_smoke)

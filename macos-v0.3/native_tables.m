@@ -1,4 +1,6 @@
 // AppKit's native table view for the two task lists. Included by native_glass.m.
+#import "native_task_order.h"
+#import "native_task_drag.h"
 @class MWTableHost;
 @interface MWTaskTable : NSTableView
 @property (weak) MWTableHost *host;
@@ -7,6 +9,7 @@
 @interface MWTaskCell : NSTableCellView
 @property (strong) NSColor *ink;
 @property (strong) NSProgressIndicator *progress;
+@property (strong) NSProgressIndicator *spinner;
 @property BOOL hasSymbol;
 - (CGFloat)naturalTextWidth;
 - (CGFloat)drawingWidthInBounds:(NSRect)bounds;
@@ -39,6 +42,8 @@
     [super layout];
     CGFloat h = NSHeight(self.bounds), w = NSWidth(self.bounds), inset = 5, iconSize = 15, gap = 3;
     CGFloat iconX = inset, left = self.hasSymbol ? inset + iconSize + gap : inset;
+    BOOL spin = self.spinner && !self.spinner.hidden;
+    if (spin) left += 14 + gap;
     CGFloat textWidth = MAX(0, w - left - inset);
     if (self.hasSymbol && self.textField.alignment == NSTextAlignmentCenter) {
         // A centered, truncating NSTextField can elide the label even at its
@@ -57,11 +62,21 @@
         self.textField.lineBreakMode = NSLineBreakByTruncatingTail;
     }
     self.imageView.frame = NSMakeRect(iconX, floor((h - iconSize) / 2), iconSize, iconSize);
+    if (spin) self.spinner.frame = NSMakeRect(inset, floor((h - 14) / 2), 14, 14);
     CGFloat th = MIN(h, ceil(self.textField.fittingSize.height));
     BOOL bar = self.progress && !self.progress.hidden;
-    CGFloat textY = floor((h - th) / 2) + (bar ? (self.isFlipped ? -3 : 3) : 0);
+    // The bar owns the bottom 7 pt and keeps a 2 pt gap below the text, so a
+    // 5 pt hairline can no longer hide the progress inside a 29 pt row.
+    CGFloat barHeight = 7, barInset = 3, barGap = 2;
+    CGFloat textY = floor((h - th) / 2);
+    if (bar) {
+        CGFloat room = MAX(0, h - barInset - barHeight - barGap);
+        textY = barInset + barHeight + barGap + floor((room - th) / 2);
+        self.progress.frame = NSMakeRect(inset, self.isFlipped ? h - barInset - barHeight : barInset,
+                                         MAX(0, w - 2 * inset), barHeight);
+    }
+    if (bar && self.isFlipped) textY = h - textY - th;
     self.textField.frame = NSMakeRect(left, textY, textWidth, th);
-    if (bar) self.progress.frame = NSMakeRect(5, self.isFlipped ? h - 7 : 2, MAX(0, w - 10), 5);
 }
 - (void)refreshInk {
     NSColor *color = self.backgroundStyle == NSBackgroundStyleEmphasized ? NSColor.alternateSelectedControlTextColor : self.ink;
@@ -78,10 +93,12 @@
 @property (weak) MWChrome *chrome;
 @property (strong) MWTaskTable *table;
 @property (strong) NSScrollView *scroll;
+@property (strong) NSTextField *emptyLabel;
 @property (strong) NSArray<NSDictionary *> *columns;
 @property (strong) NSMutableArray<NSString *> *ids;
 @property (strong) NSMutableDictionary<NSString *, NSDictionary *> *rows;
 @property (strong) NSMutableDictionary<NSString *, NSDictionary *> *savedLayouts;
+@property (strong) NSMutableDictionary<NSString *, NSSortDescriptor *> *sortByView;
 @property (copy) NSString *viewName;
 @property (copy) NSString *focusID;
 @property (strong) NSData *snapshotData;
@@ -92,11 +109,47 @@
 - (void)contextAtRow:(NSInteger)row event:(NSEvent *)event;
 - (void)activateRow:(NSInteger)row;
 - (void)applyState:(NSDictionary *)state;
+- (void)refreshEmpty;
 - (NSRect)rootRect:(NSRect)rect from:(NSView *)view;
 - (NSDictionary *)snapshot;
 @end
 
+// A real static-text AX element anchored to the viewport, not a fake data
+// row. Keep pointer and keyboard events going to the table underneath it.
+@interface MWTablePlaceholder : NSTextField
+@end
+@implementation MWTablePlaceholder
+- (NSView *)hitTest:(NSPoint)point { return nil; }
+@end
+static NSTextField *MWEmptyLabel(NSScrollView *scroll, NSString *message) {
+    NSTextField *label = [MWTablePlaceholder labelWithString:message];
+    label.textColor = NSColor.secondaryLabelColor;
+    label.alignment = NSTextAlignmentCenter;
+    label.lineBreakMode = NSLineBreakByTruncatingTail;
+    label.toolTip = message;
+    label.translatesAutoresizingMaskIntoConstraints = NO;
+    [scroll addSubview:label positioned:NSWindowAbove relativeTo:scroll.contentView];
+    [NSLayoutConstraint activateConstraints:@[
+        [label.centerXAnchor constraintEqualToAnchor:scroll.contentView.centerXAnchor],
+        [label.centerYAnchor constraintEqualToAnchor:scroll.contentView.centerYAnchor],
+        [label.widthAnchor constraintEqualToAnchor:scroll.contentView.widthAnchor]]];
+    return label;
+}
+
 @implementation MWTaskTable
+- (void)drawBackgroundInClipRect:(NSRect)clipRect {
+    [NSColor.controlBackgroundColor setFill];
+    NSRectFill(clipRect);
+    if (!self.numberOfRows) return;
+    // The header is in a separate clip view; it is not in table coordinates.
+    NSRect rows = NSUnionRect([self rectOfRow:0], [self rectOfRow:self.numberOfRows - 1]);
+    NSRect dirty = NSIntersectionRect(clipRect, rows);
+    if (NSIsEmptyRect(dirty)) return;
+    [NSGraphicsContext saveGraphicsState];
+    NSRectClip(dirty);
+    [super drawBackgroundInClipRect:dirty];
+    [NSGraphicsContext restoreGraphicsState];
+}
 - (void)rightMouseDown:(NSEvent *)event {
     [self.host contextAtRow:[self rowAtPoint:[self convertPoint:event.locationInWindow fromView:nil]] event:event];
 }
@@ -115,13 +168,15 @@ static NSString *MWTableString(id value) {
 }
 
 static NSColor *MWStatusColor(NSString *state) {
-    if ([@[@"success", @"failed", @"active", @"muted"] containsObject:state]) {
+    if ([@[@"success", @"failed", @"active", @"muted", @"cancelled", @"review", @"waiting"] containsObject:state]) {
         return [NSColor colorWithName:nil dynamicProvider:^NSColor *(NSAppearance *appearance) {
             BOOL dark = [[appearance bestMatchFromAppearancesWithNames:@[NSAppearanceNameAqua, NSAppearanceNameDarkAqua]]
                          isEqualToString:NSAppearanceNameDarkAqua];
             if ([state isEqualToString:@"success"]) return MWColor(dark ? 0x8de2a5 : 0x126438);
             if ([state isEqualToString:@"failed"]) return MWColor(dark ? 0xffa5a5 : 0xb02b35);
-            if ([state isEqualToString:@"muted"]) return MWColor(dark ? 0xc5c5ce : 0x565660);
+            if ([state isEqualToString:@"cancelled"]) return MWColor(dark ? 0xcaafff : 0x674198);
+            if ([state isEqualToString:@"review"]) return MWColor(dark ? 0xffcc80 : 0x8c5600);
+            if ([state isEqualToString:@"muted"] || [state isEqualToString:@"waiting"]) return MWColor(dark ? 0xc5c5ce : 0x565660);
             return MWColor(dark ? 0x8bc7ff : 0x195b9c);
         }];
     }
@@ -130,6 +185,7 @@ static NSColor *MWStatusColor(NSString *state) {
 
 static NSString *MWStatusIcon(NSString *state) {
     return @{@"success":@"checkmark.circle.fill", @"failed":@"exclamationmark.circle.fill",
+             @"cancelled":@"xmark.circle", @"review":@"exclamationmark.triangle", @"waiting":@"clock",
              @"active":@"arrow.down.circle", @"muted":@"arrow.uturn.forward.circle"}[state];
 }
 
@@ -147,6 +203,7 @@ static NSDictionary *MWTableJSON(const char *json) {
     _ids = [NSMutableArray array];
     _rows = [NSMutableDictionary dictionary];
     _savedLayouts = [NSMutableDictionary dictionary];
+    _sortByView = [NSMutableDictionary dictionary];
     _columns = @[];
     _focusID = @"";
     _viewName = @"";
@@ -168,16 +225,29 @@ static NSDictionary *MWTableJSON(const char *json) {
     _table.columnAutoresizingStyle = NSTableViewNoColumnAutoresizing;
     _table.selectionHighlightStyle = NSTableViewSelectionHighlightStyleRegular;
     _table.focusRingType = NSFocusRingTypeExterior;
+    // A header click must sort, never select the whole column and turn the
+    // selection event into an "everything is selected" multi-edit.
+    _table.allowsColumnSelection = NO;
+    [_table setDraggingSourceOperationMask:NSDragOperationCopy forLocal:NO];
+    [_table setDraggingSourceOperationMask:NSDragOperationNone forLocal:YES];
     _scroll = [[NSScrollView alloc] initWithFrame:NSZeroRect];
     _scroll.borderType = NSNoBorder;
     _scroll.hasVerticalScroller = YES;
     _scroll.hasHorizontalScroller = YES;
     _scroll.autohidesScrollers = YES;
     _scroll.documentView = _table;
+    _emptyLabel = MWEmptyLabel(_scroll, @"");
     _scroll.hidden = YES;
     [chrome.window.contentView addSubview:_scroll positioned:NSWindowAbove relativeTo:nil];
     chrome.taskTableScroll = _scroll;
     return self;
+}
+- (void)refreshEmpty {
+    self.emptyLabel.hidden = self.ids.count != 0;
+    if (self.emptyLabel.hidden) return;
+    NSString *message = [self.viewName isEqual:@"downloads"] ? @"暂无下载任务，添加 Apple Music 链接后开始下载。" : @"暂无转码或归档结果。";
+    self.emptyLabel.stringValue = message;
+    self.emptyLabel.toolTip = message;
 }
 - (NSArray<NSString *> *)selectedIDs {
     NSMutableArray *selected = [NSMutableArray array];
@@ -232,6 +302,10 @@ static NSDictionary *MWTableJSON(const char *json) {
 }
 - (void)doubleClicked:(id)sender { [self activateRow:self.table.clickedRow >= 0 ? self.table.clickedRow : self.table.selectedRow]; }
 - (NSInteger)numberOfRowsInTableView:(NSTableView *)table { return self.ids.count; }
+- (id<NSPasteboardWriting>)tableView:(NSTableView *)table pasteboardWriterForRow:(NSInteger)row {
+    if (self.applying || row < 0 || row >= (NSInteger)self.ids.count) return nil;
+    return MWTaskDragFileURL(MWTableString(self.rows[self.ids[row]][@"dragPath"]));
+}
 - (NSView *)tableView:(NSTableView *)table viewForTableColumn:(NSTableColumn *)column row:(NSInteger)row {
     if (row < 0 || row >= (NSInteger)self.ids.count) return nil;
     NSInteger index = [table.tableColumns indexOfObjectIdenticalTo:column];
@@ -312,6 +386,22 @@ static NSDictionary *MWTableJSON(const char *json) {
         column.width = MAX(column.minWidth, floor(w));
     }
 }
+- (void)refreshSortIndicator {
+    NSSortDescriptor *sort = self.sortByView[self.viewName];
+    for (NSTableColumn *column in self.table.tableColumns) {
+        NSImage *indicator = [sort.key isEqualToString:column.identifier] ?
+            [NSImage imageWithSystemSymbolName:(sort.ascending ? @"chevron.up" : @"chevron.down")
+                       accessibilityDescription:(sort.ascending ? @"升序" : @"降序")] : nil;
+        [self.table setIndicatorImage:indicator inTableColumn:column];
+    }
+}
+- (void)tableView:(NSTableView *)table didClickTableColumn:(NSTableColumn *)column {
+    if (self.applying || !self.viewName.length) return;
+    NSSortDescriptor *previous = self.sortByView[self.viewName];
+    BOOL ascending = ![previous.key isEqualToString:column.identifier] || !previous.ascending;
+    self.sortByView[self.viewName] = [NSSortDescriptor sortDescriptorWithKey:column.identifier ascending:ascending];
+    [self applyState:@{@"view":self.viewName, @"sortChanged":@YES}];
+}
 - (void)setUpColumns:(NSArray *)specs {
     for (NSTableColumn *column in self.table.tableColumns.copy) [self.table removeTableColumn:column];
     self.columns = specs;
@@ -366,10 +456,22 @@ static NSDictionary *MWTableJSON(const char *json) {
             if (![self.rows[key] isEqual:value]) [changed addObject:key];
             records[key] = value;
         }
+        NSSortDescriptor *sort = self.sortByView[next];
+        BOOL sortChanged = [state[@"sortChanged"] boolValue];
+        if (sort && (sortChanged || all || switched || columnsChanged || state[@"updates"] || state[@"removed"])) {
+            NSUInteger column = [self.columns indexOfObjectPassingTest:^BOOL(NSDictionary *spec, NSUInteger idx, BOOL *stop) {
+                return [spec[@"id"] isEqual:sort.key];
+            }];
+            if (column != NSNotFound) {
+                MWOrderTaskIDs(ids, records, column, sort.ascending);
+            }
+        }
+        if (sortChanged || switched || columnsChanged) [self refreshSortIndicator];
         self.ids = ids;
         self.rows = records;
         BOOL structureChanged = ![ids isEqual:oldIDs];
-        if (switched || columnsChanged) {
+        BOOL reloadedAll = switched || columnsChanged;
+        if (reloadedAll) {
             [self.table reloadData];
         } else if (structureChanged) {
             NSSet *before = [NSSet setWithArray:oldIDs];
@@ -387,14 +489,19 @@ static NSDictionary *MWTableJSON(const char *json) {
                 if (removed.count) [self.table removeRowsAtIndexes:removed withAnimation:NSTableViewAnimationEffectNone];
                 if (inserted.count) [self.table insertRowsAtIndexes:inserted withAnimation:NSTableViewAnimationEffectNone];
                 [self.table endUpdates];
-            } else [self.table reloadData];
+            } else {
+                [self.table reloadData];
+                reloadedAll = YES;
+            }
         }
-        if (!switched && !columnsChanged && changed.count && self.columns.count) {
+        // A full reload already reads the updated rows; only patch cells after incremental updates.
+        if (!reloadedAll && changed.count && self.columns.count) {
             NSIndexSet *indexes = [ids indexesOfObjectsPassingTest:^BOOL(NSString *key, NSUInteger idx, BOOL *stop) {
                 return [changed containsObject:key];
             }];
             [self.table reloadDataForRowIndexes:indexes columnIndexes:[NSIndexSet indexSetWithIndexesInRange:NSMakeRange(0, self.columns.count)]];
         }
+        [self refreshEmpty];
         if (state[@"selected"] || structureChanged || switched || columnsChanged) {
             NSSet *selected = [NSSet setWithArray:state[@"selected"] ?: (switched ? @[] : oldSelected)];
             NSIndexSet *indexes = [ids indexesOfObjectsPassingTest:^BOOL(NSString *key, NSUInteger idx, BOOL *stop) {
@@ -466,7 +573,7 @@ static NSDictionary *MWTableJSON(const char *json) {
         NSView *hit = [root hitTest:p];
         result = @{@"class":([self.table isKindOfClass:NSTableView.class] ? @"NSTableView" : @""),
                    @"implementation_class":NSStringFromClass(self.table.class), @"scroll_class":NSStringFromClass(self.scroll.class),
-                   @"view":self.viewName, @"visible":@(shown), @"frame":MWRect(self.slot),
+                   @"view":self.viewName, @"empty_text":self.emptyLabel.hidden ? @"" : self.emptyLabel.stringValue, @"visible":@(shown), @"frame":MWRect(self.slot),
                    @"hit_test":@(shown && hit && (hit == self.table || [hit isDescendantOf:self.table] || hit == self.scroll.contentView)),
                    @"columns":cols, @"rows":rows, @"selected":[self selectedIDs], @"focus":self.focusID,
                    @"row_height":@(self.table.rowHeight), @"double_action":@(self.table.doubleAction != NULL),
@@ -549,6 +656,12 @@ int mw_table_press(void *handle, const char *json) {
                 windowNumber:host.chrome.window.windowNumber context:nil characters:characters
                 charactersIgnoringModifiers:characters isARepeat:NO keyCode:[codes[key] unsignedShortValue]];
             [host.table keyDown:event];
+            return 1;
+        }
+        if ([type isEqualToString:@"sortHeader"]) {
+            NSTableColumn *column = [host.table tableColumnWithIdentifier:MWTableString(action[@"column"])];
+            if (!column) return 0;
+            [host tableView:host.table didClickTableColumn:column];
             return 1;
         }
         NSUInteger row = [host.ids indexOfObject:MWTableString(action[@"id"])];

@@ -332,7 +332,7 @@ class MacWindowTests(unittest.TestCase):
             send.assert_called_once_with(receipt, "123456", expected_prompt=(1, 2, 3))
         self.assertNotIn("123456", app.service_log.get("1.0", "end"))
 
-    def test_owned_prompt_opens_once_and_cancel_leaves_terminal_running(self):
+    def test_owned_prompt_notifies_without_opening_dialog_or_stopping_terminal(self):
         app = AppleMusicApp(self.root, interactive=False)
         receipt = self.folder / "launch-test"
         receipt.touch()
@@ -349,12 +349,13 @@ class MacWindowTests(unittest.TestCase):
             ports.return_value = {10020: False, 20020: False}
             app.watch_otp_prompt(receipt)
             app.watch_otp_prompt(receipt)
-            ask.assert_called_once()
+            ask.assert_not_called()
+            self.assertIn('发送验证码', app.phase.get())
             self.assertTrue(app.service_started_by_app)
             prompt.return_value = (1, 3, 4)
             ports.return_value = {10020: True, 20020: True}
             app.watch_otp_prompt(receipt)
-            ask.assert_called_once()
+            ask.assert_not_called()
             send.assert_not_called()
             stop.assert_not_called()
             receipt.unlink()

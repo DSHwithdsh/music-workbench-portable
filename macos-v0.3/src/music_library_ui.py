@@ -12,6 +12,11 @@ from music_library import AudioPreviewPlayer, filter_tracks, group_by_album, sca
 from music_tags import extract_cover_bytes, resize_image
 
 
+# One keystroke must not refilter, regroup and repaint the whole page. 180 ms
+# matches the tag page's own debounce (music_tags_ui.queue_plan).
+FILTER_DEBOUNCE_MS = 180
+
+
 class LibraryBrowser(ttk.Frame):
     def __init__(self, parent, app):
         super().__init__(parent)
@@ -31,6 +36,7 @@ class LibraryBrowser(ttk.Frame):
         self.cover_jobs = queue.Queue()
         self.cover_thread = None
         self.scan_cancel = threading.Event()
+        self.filter_timer = None
         self.player = AudioPreviewPlayer(app.settings.ffmpeg)
         self.now = None
         self.query, self.artist, self.fmt = (tk.StringVar(self, value=v) for v in ("", "全部艺人", "全部格式"))
@@ -70,7 +76,10 @@ class LibraryBrowser(ttk.Frame):
         self.canvas = tk.Canvas(self.body, bg="white", highlightthickness=0)
         self.canvas.bind("<Configure>", lambda _: self.draw_grid())
         self.canvas.bind("<MouseWheel>", self.wheel)
-        self.canvas.bind("<Button-1>", self.open_album)
+        self.canvas.configure(takefocus=True)
+        self.canvas.bind("<Button-1>", self.select_card)
+        self.canvas.bind("<Double-Button-1>", self.open_album)
+        self.canvas.bind("<Return>", lambda _: self.open_selected_album())
         self.tree = ttk.Treeview(self.body, columns=("title", "artist", "album", "quality", "duration"), show="headings")
         for key, label, width in (("title", "曲目", 210), ("artist", "艺人", 120), ("album", "专辑", 145),
                                   ("quality", "音质规格", 142), ("duration", "时长", 65)):
@@ -95,7 +104,7 @@ class LibraryBrowser(ttk.Frame):
             ("在「标签与歌词」中批量编辑整专", lambda: app.edit_local_files(self.selected_paths())),
             ("发送到「本地转码」", lambda: app.convert_local_files(self.selected_paths()))], select=self.select_card)
         for var in (self.query, self.artist, self.fmt):
-            var.trace_add("write", lambda *_: self.render())
+            var.trace_add("write", lambda *_: self.schedule_render())
         self.render()
         self.bind("<Destroy>", self.destroyed)
         self.timer = self.after(120, self.poll)
@@ -117,7 +126,66 @@ class LibraryBrowser(ttk.Frame):
                 self.events.put(("error", generation, str(exc)))
         self.app.start_ui_worker(work)
 
+    def schedule_render(self):
+        """Coalesce filter edits; the last value in a burst wins."""
+        if self.app.closing:
+            return
+        if self.filter_timer is not None:
+            self.after_cancel(self.filter_timer)
+        self.filter_timer = self.after(FILTER_DEBOUNCE_MS, self.flush_render)
+
+    def flush_render(self):
+        self.filter_timer = None
+        self.render()
+
+    def selected_ids(self):
+        """Stable track ids for the current selection, independent of row numbers."""
+        if self.view.get() != "曲目列表":
+            return []
+        ids = []
+        for row in self.tree.selection():
+            try:
+                index = int(row)
+            except ValueError:
+                continue
+            if 0 <= index < len(self.visible):
+                ids.append(str(self.visible[index]["path"]))
+        return ids
+
+    def restore_selection(self, ids):
+        """Re-apply a selection captured before the rows moved."""
+        if self.view.get() != "曲目列表":
+            return
+        rows = {str(track["path"]): str(index) for index, track in enumerate(self.visible)}
+        chosen = [rows[key] for key in ids if key in rows]
+        if tuple(self.tree.selection()) != tuple(chosen):
+            self.tree.selection_set(chosen)
+        if chosen and self.tree.focus() not in chosen:
+            self.tree.focus(chosen[0])
+
+    def fill_tree(self):
+        """Update only the rows that changed; surviving rows keep their row numbers."""
+        rows = []
+        for track in self.visible:
+            seconds = int(track["duration"])
+            rows.append((str(track["title"]), str(track["artist"]), str(track["album"]), str(track["quality"]),
+                         f"{seconds // 60}:{seconds % 60:02}"))
+        existing = self.tree.get_children()
+        common = min(len(existing), len(rows))
+        for index in range(common):
+            iid = existing[index]
+            if tuple(self.tree.item(iid, "values")) != rows[index]:
+                self.tree.item(iid, values=rows[index])
+        for iid in existing[common:]:
+            self.tree.delete(iid)
+        for index in range(common, len(rows)):
+            self.tree.insert("", "end", iid=str(index), values=rows[index])
+
     def render(self):
+        if self.filter_timer is not None:
+            self.after_cancel(self.filter_timer)
+            self.filter_timer = None
+        keep = self.selected_ids()
         items = filter_tracks(self.tracks, self.query.get(), self.artist.get() if self.artist.get() != "全部艺人" else "",
                               self.fmt.get() if self.fmt.get() != "全部格式" else "")
         albums = group_by_album(items)
@@ -130,11 +198,8 @@ class LibraryBrowser(ttk.Frame):
             self.scroll.configure(command=self.tree.yview)
             self.tree.configure(yscrollcommand=self.scroll.set)
             self.visible = albums.get(self.album, []) if self.album else items
-            self.tree.delete(*self.tree.get_children())
-            for index, t in enumerate(self.visible):
-                seconds = int(t["duration"])
-                self.tree.insert("", "end", iid=str(index), values=(t["title"], t["artist"], t["album"],
-                                 t["quality"], f"{seconds//60}:{seconds%60:02}"))
+            self.fill_tree()
+            self.restore_selection(keep)
             self.note.set(f"{self.album[1] if self.album else '全部曲目'} · {len(self.visible)} 首")
         else:
             self.album = None
@@ -163,12 +228,17 @@ class LibraryBrowser(ttk.Frame):
             for tag in self.canvas.gettags(item):
                 if tag.startswith("album-"):
                     self.selected_album = self.albums[int(tag[6:])][0]
+                    self.canvas.focus_set()
                     self.draw_grid()
                     return True
         return False
 
     def open_album(self, event):
         if self.select_card(event):
+            self.open_selected_album()
+
+    def open_selected_album(self):
+        if self.selected_album is not None:
             self.album = self.selected_album
             self.view.set("曲目列表")
             self.render()
@@ -325,6 +395,16 @@ class LibraryBrowser(ttk.Frame):
         self.stop_button.configure(state="disabled")
 
     def poll(self):
+        try:
+            self.process_events()
+        except Exception as exc:
+            self.note.set(f"曲库事件处理失败：{exc}")
+            self.app.append_log(f"曲库事件处理失败：{exc}")
+        finally:
+            if not self.app.closing:
+                self.timer = self.after(120, self.poll)
+
+    def process_events(self):
         dirty = False
         while not self.events.empty():
             kind, generation, value = self.events.get_nowait()
@@ -362,7 +442,6 @@ class LibraryBrowser(ttk.Frame):
                 self.stop(str(exc))
         if self.native:
             self.native.sync()
-        self.timer = self.after(120, self.poll)
 
     def cancel_work(self):
         self.scan_cancel.set()
@@ -374,6 +453,9 @@ class LibraryBrowser(ttk.Frame):
     def destroyed(self, event):
         if event.widget is self:
             self.after_cancel(self.timer)
+            if self.filter_timer is not None:
+                self.after_cancel(self.filter_timer)
+                self.filter_timer = None
             self.scan_cancel.set()
             if self.cover_thread and self.cover_thread.is_alive():
                 self.generation += 1

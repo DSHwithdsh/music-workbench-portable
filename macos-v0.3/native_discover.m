@@ -1,14 +1,28 @@
 // Discovery and the shared download-output controls live in the Aqua window.
 @class MWDiscovery;
+@protocol MWCatalogMenuTarget <NSObject>
+- (NSMenu *)catalogMenuForRow:(NSInteger)row;
+@end
 @interface MWCatalogTable : NSTableView
 @end
 @implementation MWCatalogTable
+- (void)keyDown:(NSEvent *)event {
+    NSEventModifierFlags mods = event.modifierFlags & (NSEventModifierFlagCommand | NSEventModifierFlagOption | NSEventModifierFlagControl | NSEventModifierFlagShift);
+    BOOL enter = event.keyCode == 36 || event.keyCode == 76;
+    BOOL queue = (enter && mods == NSEventModifierFlagCommand) || (event.keyCode == 49 && !mods);
+    if ((enter && !mods) || queue) {
+        if (self.selectedRow >= 0 && !event.isARepeat && !self.window.attachedSheet)
+            [self sendAction:queue ? @selector(queueSelection:) : @selector(expandSelection:) to:self.target];
+        return;
+    }
+    [super keyDown:event];
+}
 - (NSMenu *)menuForEvent:(NSEvent *)event {
     NSInteger row = [self rowAtPoint:[self convertPoint:event.locationInWindow fromView:nil]];
     if (row < 0) return nil;
     if (![self.selectedRowIndexes containsIndex:row])
         [self selectRowIndexes:[NSIndexSet indexSetWithIndex:row] byExtendingSelection:NO];
-    return self.menu;
+    return [(id<MWCatalogMenuTarget>)self.target catalogMenuForRow:row];
 }
 @end
 
@@ -19,13 +33,13 @@
 - (void)drawRect:(NSRect)rect { [NSColor.windowBackgroundColor setFill]; NSRectFill(NSIntersectionRect(rect,self.bounds)); }
 @end
 
-@interface MWDiscovery : NSObject <NSTableViewDelegate,NSTableViewDataSource>
+@interface MWDiscovery : NSObject <NSTableViewDelegate,NSTableViewDataSource,MWCatalogMenuTarget>
 @property (weak) MWChrome *chrome;
 @property (strong) MWDiscoverySurface *page, *footer;
 @property (strong) NSTableView *table;
 @property (strong) NSScrollView *scroll;
 @property (strong) NSImageView *cover, *headingIcon;
-@property (strong) NSTextField *heading,*kind,*title,*artist,*detail,*note,*hint,*phase,*outputLabel;
+@property (strong) NSTextField *heading,*kind,*title,*artist,*detail,*note,*hint,*phase,*outputLabel,*empty;
 @property (strong) NSButton *album,*tracks,*open,*library,*stop;
 @property (strong) NSArray<NSButton *> *radios;
 @property (strong) NSProgressIndicator *progress;
@@ -78,7 +92,7 @@
     _tracks = [self button:@"下载选中曲目" symbol:@"arrow.down" key:@"tracks" parent:_page];
     _open = [self button:@"在 Apple Music 中打开" symbol:@"arrow.up.right.square" key:@"open" parent:_page];
     _note = [self label:@"搜索结果" size:12 weight:NSFontWeightMedium color:NSColor.secondaryLabelColor parent:_page];
-    _hint = [self label:@"双击专辑查看曲目" size:11 weight:NSFontWeightRegular color:NSColor.secondaryLabelColor parent:_page];
+    _hint = [self label:@"回车查看曲目 · 空格或 ⌘↩ 加入队列" size:11 weight:NSFontWeightRegular color:NSColor.secondaryLabelColor parent:_page];
     _table = [MWCatalogTable new];
     _table.delegate = self; _table.dataSource = self; _table.target = self;
     _table.style = NSTableViewStyleFullWidth;
@@ -105,6 +119,7 @@
     _table.menu = menu;
     _scroll = [NSScrollView new]; _scroll.hasVerticalScroller = YES; _scroll.autohidesScrollers = YES;
     _scroll.documentView = _table; [_page addSubview:_scroll];
+    _empty = MWEmptyLabel(_scroll, @"搜索歌曲、艺人、专辑或链接以查看结果。");
     _outputLabel = [self label:@"下载输出" size:12 weight:NSFontWeightSemibold color:NSColor.secondaryLabelColor parent:_footer];
     NSMutableArray *radios = [NSMutableArray array];
     for (NSArray *pair in @[@[@"FLAC + AAC",@"both"],@[@"FLAC",@"flac"],@[@"AAC-LC 256k",@"aac"],@[@"仅 ALAC",@"none"],@[@"转码预设",@"active"]]) {
@@ -129,17 +144,50 @@
     return selected;
 }
 - (void)emit:(NSString *)type value:(NSString *)value {
-    if (self.applying) return;
+    [self emit:type value:value focusRow:self.table.selectedRow];
+}
+- (void)emit:(NSString *)type value:(NSString *)value focusRow:(NSInteger)row {
+    if (self.applying || self.chrome.window.attachedSheet) return;
     NSMutableDictionary *msg = [@{@"type":type} mutableCopy];
     if (value) msg[@"value"] = value;
-    if (!self.page.hidden) msg[@"ids"] = [self selection];
-    NSData *json = [NSJSONSerialization dataWithJSONObject:msg options:0 error:nil];
+    if (!self.page.hidden) {
+        msg[@"ids"] = [self selection];
+        if (row >= 0 && (NSUInteger)row < self.rows.count && [self.table.selectedRowIndexes containsIndex:row])
+            msg[@"focus"] = self.rows[row][@"id"];
+    }
+    NSData *json = [NSJSONSerialization dataWithJSONObject:msg options:0 error:NULL];
     [self.chrome emit:[@"discoverEvent:" stringByAppendingString:[[NSString alloc] initWithData:json encoding:NSUTF8StringEncoding]]];
 }
 - (void)activate:(NSButton *)b { [self emit:b.identifier value:nil]; }
 - (void)changedOutput:(NSButton *)b { [self emit:@"output" value:b.identifier]; }
-- (void)expand:(id)sender { if (self.table.clickedRow >= 0) [self emit:@"expand" value:nil]; }
-- (void)menuAction:(NSMenuItem *)item { [self emit:item.representedObject value:nil]; }
+- (void)expandSelection:(id)sender { if (self.table.selectedRow >= 0) [self emit:@"expand" value:nil]; }
+- (void)queueSelection:(id)sender { if (self.table.selectedRow >= 0) [self emit:@"queueSelected" value:nil]; }
+- (void)expand:(id)sender {
+    NSInteger row = self.table.clickedRow;
+    if (row >= 0 && [self.table.selectedRowIndexes containsIndex:row])
+        [self emit:@"expand" value:nil focusRow:row];
+}
+- (NSMenu *)catalogMenuForRow:(NSInteger)row {
+    if (row < 0 || (NSUInteger)row >= self.rows.count || ![self.table.selectedRowIndexes containsIndex:row]) return nil;
+    NSMenu *menu = [self.table.menu copy];
+    NSArray *ids = [self selection];
+    for (NSMenuItem *item in menu.itemArray) {
+        item.target = self;
+        item.representedObject = @{@"type":item.representedObject, @"ids":ids, @"focus":self.rows[row][@"id"]};
+    }
+    return menu;
+}
+- (void)menuAction:(NSMenuItem *)item {
+    id context = item.representedObject;
+    // The original menu is also used by keyboard copy, without a mouse context.
+    if ([context isKindOfClass:NSString.class]) { [self emit:context value:nil]; return; }
+    if (self.page.hidden || ![[self selection] isEqual:context[@"ids"]]) return;
+    NSUInteger row = [self.rows indexOfObjectPassingTest:^BOOL(NSDictionary *entry, NSUInteger idx, BOOL *stop) {
+        return [entry[@"id"] isEqual:context[@"focus"]];
+    }];
+    if (row != NSNotFound && [self.table.selectedRowIndexes containsIndex:row])
+        [self emit:context[@"type"] value:nil focusRow:(NSInteger)row];
+}
 - (NSInteger)numberOfRowsInTableView:(NSTableView *)table { return self.rows.count; }
 - (NSView *)tableView:(NSTableView *)table viewForTableColumn:(NSTableColumn *)col row:(NSInteger)row {
     NSTableCellView *cell = [table makeViewWithIdentifier:col.identifier owner:self];
@@ -204,7 +252,16 @@
 }
 - (void)apply:(NSDictionary *)s {
     self.applying=YES;
-    if (s[@"rows"]) { self.rows=s[@"rows"]; [self.table reloadData]; }
+    if (s[@"rows"]) {
+        self.rows=s[@"rows"];
+        self.table.usesAlternatingRowBackgroundColors=self.rows.count != 0;
+        [self.table reloadData];
+    }
+    self.empty.hidden=self.rows.count != 0;
+    if (!self.empty.hidden) {
+        self.empty.stringValue=[s[@"note"] length] && ![s[@"note"] isEqual:@"搜索结果"] ? s[@"note"] : @"搜索歌曲、艺人、专辑或链接以查看结果。";
+        self.empty.toolTip=self.empty.stringValue;
+    }
     if (s[@"selected"]) {
         NSSet *selected=[NSSet setWithArray:s[@"selected"]];
         NSIndexSet *ids=[self.rows indexesOfObjectsPassingTest:^BOOL(NSDictionary *row, NSUInteger i, BOOL *stop) {
@@ -230,6 +287,7 @@
         radio.state=[radio.identifier isEqual:s[@"output"]] ? NSControlStateValueOn : NSControlStateValueOff;
         radio.enabled=[s[@"output_enabled"] boolValue]; radio.toolTip=radio.title;
     }
+    if ([s[@"stop_title"] length]) { self.stop.title=s[@"stop_title"]; [self.stop setAccessibilityLabel:self.stop.title]; }
     self.phase.stringValue=s[@"phase"]; self.stop.enabled=[s[@"stop_enabled"] boolValue];
     BOOL animate=[s[@"busy"] boolValue] && [s[@"indeterminate"] boolValue];
     self.progress.hidden=![s[@"busy"] boolValue]; self.progress.indeterminate=animate;
@@ -241,7 +299,7 @@
 
 void *mw_discover_attach(void *owner) {
     MWChrome *c=(__bridge MWChrome *)owner;
-    return c.window && NSThread.isMainThread ? CFBridgingRetain([[MWDiscovery alloc] initWithChrome:c]) : NULL;
+    return c.window && NSThread.isMainThread ? (__bridge_retained void *)[[MWDiscovery alloc] initWithChrome:c] : NULL;
 }
 void mw_discover_layout(void *handle, int footer, double x,double y,double w,double h,double rw,double rh) {
     MWDiscovery *d=(__bridge MWDiscovery *)handle;
@@ -275,7 +333,7 @@ const char *mw_discover_snapshot(void *handle) {
         @"radios":radios,@"backing_scale":@(d.chrome.window.backingScaleFactor),
         @"table":[d.table isKindOfClass:NSTableView.class] ? @"NSTableView" : @"",
         @"cover":NSStringFromClass(d.cover.class), @"cover_pixels":MWArtworkPixels(d.cover.image),
-        @"title":d.title.stringValue,@"selected":[d selection],
+        @"title":d.title.stringValue,@"empty_text":d.empty.hidden ? @"" : d.empty.stringValue,@"selected":[d selection],
         @"rows":@(d.table.numberOfRows),@"menu":d.table.menu.itemArray.count ? [d.table.menu.itemArray valueForKey:@"title"] : @[],
         @"album":MWControlInfo(d.album,d.album.title),@"open":MWControlInfo(d.open,d.open.title),
         @"duration":MWRect([d.table rectOfColumn:4]),@"visible_rect":MWRect(d.table.visibleRect)};

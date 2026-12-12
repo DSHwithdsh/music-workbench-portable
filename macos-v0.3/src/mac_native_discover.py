@@ -63,8 +63,8 @@ class NativeDiscover:
                      tracks_enabled=not app.track_download_button.instate(["disabled"]),
                      output=app.mode.get(), preset=app.active_output.get(),
                      output_enabled=not app.preset_buttons[0].instate(["disabled"]),
-                     phase=app.phase.get(), stop_enabled=not app.stop_button.instate(["disabled"]),
-                     busy=bool(app.busy), indeterminate=str(app.progress["mode"]) == "indeterminate",
+                     phase=app.phase.get(), stop_title=str(app.stop_button["text"]), stop_enabled=not app.stop_button.instate(["disabled"]),
+                     busy=bool(app.busy or getattr(app, "preparing_download", False)), indeterminate=str(app.progress["mode"]) == "indeterminate",
                      progress=float(app.progress["value"]) if str(app.progress["mode"]) == "determinate" else 0,
                      maximum=float(app.progress["maximum"]))
         changed = state != self.last_state
@@ -83,17 +83,19 @@ class NativeDiscover:
     def receive(self, event):
         app, tree = self.app, self.app.catalog_tree
         kind = event["type"]
-        if app.current_page != "discover" and (app.current_page not in ("convert", "queue")
-                                               or kind not in ("output", "stop", "library")):
+        toolbar = kind in ("output", "stop", "library")
+        if app.current_page != "discover" and (app.current_page not in ("convert", "queue") or not toolbar):
             return
-        if "ids" in event:
+        # A queued toolbar click can outlive the search rows attached to it.
+        if not toolbar and "ids" in event:
             ids = [i for i in event["ids"] if tree.exists(i)]
             if len(ids) != len(event["ids"]):
                 return
             if tuple(tree.selection()) != tuple(ids):
                 tree.selection_set(ids)
             if ids:
-                tree.focus(ids[0])
+                focus = event.get('focus')
+                tree.focus(focus if focus in ids else ids[0])
             app.select_catalog()
         if kind == "album" and not app.album_download_button.instate(["disabled"]):
             app.download_album()
