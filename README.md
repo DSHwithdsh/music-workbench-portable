@@ -1,10 +1,14 @@
-# Music 工作台 0.3.3
+# Music 工作台
 
 Music 工作台把 AMDL 下载、fre:ac 本地转码、标签与歌词编辑放在同一个中文桌面应用中。本版提供 Windows x64 和 Apple Silicon Mac 两个平台的成品。
 
 接手开发请从 [维护交接](HANDOVER.md) 开始。这里列有两套源码的模块入口、可运行的测试、构建依赖和仍需真机复核的问题。[AI 协作入口](AGENTS.md) · [发布与校验](docs/releasing.md)
 
-## 下载与安装
+## 0.3.4 双端候选版
+
+[更新说明](CHANGELOG-v0.3.4.md) · [Windows 复验记录](validation/v0.3.4.json) · [Mac 复验记录](validation/macos-v0.3.4/RELEASE-CHECK.md)
+
+## 下载与安装（当前正式版 0.3.3）
 
 | 平台 | 下载文件 | 使用方式 |
 | --- | --- | --- |
@@ -27,9 +31,9 @@ Windows 安装目录和 Mac DMG 中都附有「更新日志.md」。自动补全
 
 | 平台 | 源码与构建 | 验收记录 |
 | --- | --- | --- |
-| Windows x64 | [工作台源码](src)、[重建指南](packaging/windows/README.md)、[构建输入摘要](BUILD-INFO.json) | [Windows 0.3.3 本地验收摘要](validation/v0.3.3.json) |
-| macOS arm64 | [Mac 源码和构建入口](macos-v0.3)、[GitHub Actions 工作流](.github/workflows/build-macos-v02.yml) | [macOS 27 安装包验证](macos-v0.3/BUILD-STATUS.json) |
+| Windows x64 | [工作台源码](src)、[重建指南](packaging/windows/README.md)、[构建输入摘要](BUILD-INFO.json) | [Windows 0.3.4 云端验收摘要](validation/v0.3.4.json) |
+| macOS arm64 | [Mac 源码和构建入口](macos-v0.3)、[GitHub Actions 工作流](.github/workflows/build-macos-v02.yml) | [macOS 15 和 27 验收](validation/macos-v0.3.4/RELEASE-CHECK.md) |
 
-Windows 安装版与便携版均验证了按系统显示更新、同版本只提醒一次，以及 FLAC、ALAC/MP4 和 WAV 的标签与封面保护。安装升级使用 v0.3.2 作为起点。Mac 验收记录包含 AppKit 原生页面交互、系统盘和 exFAT 卷的组合，以及窗口最小化后的恢复结果。
+Windows Server 2025 x64 上验证了从 0.3.3 升级、保留配置、首次启动提示、六页界面、编码和标签保护。升级使用安装器的便携模式。WSL 实例和 Windows 10/11 真机仍待复核。Mac 验证了新旧系统的原生界面、安装、共存和四种磁盘组合。
 
 第三方组件及许可证见[第三方说明](THIRD-PARTY.md)和发行包中的 licenses 目录。

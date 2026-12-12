@@ -1,35 +1,29 @@
 {
-  "name": "Music 工作台",
-  "version": "0.3.3",
+  "version": "0.3.4",
   "platform": "Windows x64",
-  "date": "2026-12-04",
-  "bundled": [
-    "CPython 3.14.7",
-    "AMDL downloader",
-    "freac 1.1.7",
-    "FFmpeg",
-    "MP4Box",
-    "Mutagen 1.48.1",
-    "clean Ubuntu Base 22.04.5 + wrapper"
-  ],
+  "python": "3.14.7",
+  "baseline": {
+    "url": "https://github.com/DSHwithdsh/music-workbench-portable/releases/download/v0.2.0/MusicWorkbench-0.2.0-Portable-Windows-x64.zip",
+    "sha256": "1956c71c8435de7345d1041cb8a8cfda66adf8279787cb5a2df6dd084aba75f5"
+  },
   "source_sha256": {
-    "app_updater.py": "eae95ee6b0cd2cf161c7643f867bf1e98260cd68caca7a066a6cd93321c2202a",
-    "apple_music_ui.py": "5978c98b986a6e00dc47e97a70dc7867be2ff255a0d0d21a631dc8541579de65",
+    "app_updater.py": "8595b86e1108bd6ed4e48d29d7115b0bbb460ff794c63eb7aa40308eebad2240",
+    "apple_music_ui.py": "2bba931db9421ae810ab056f3df406f083d2a1eb27977a2914d6f41f0bc60d73",
     "credentials_store.py": "4d306303599e8afe5ccf579b70cd5f4a863acd78067cc3b3b1f0158703ec18aa",
     "freac_engine.py": "1619a8ec15b20cb835a364dbd93e2e0f2d110ddaf6d48b32e0ebfa4512485496",
-    "frozen_checks.py": "13cf81ac5ff71056a4661fb12ece636b7854c6c8acd83205c188b2f218365a83",
-    "music_app.py": "875aaa873acec1e285b69666b5c846bab316a10adcb91098d54497006d8d2ff1",
-    "music_catalog.py": "d4e1b16a923c5a022ab7c184e9c675c404c335a0812c887bc17615a0432fb287",
-    "music_core.py": "b1743b56a898ebeed194cb45359600e875be76fe7803292cf48ce4ed691431ea",
-    "music_library.py": "4e81d3ad168ee2e5846d124ea61c4884b6798a3e1692c2814443d8b883c54f00",
+    "frozen_checks.py": "c9e9af09c99e92c4b9b7ecc31ec1cdede557202798d33b4efc4091a0d3b8d49c",
+    "music_app.py": "a6700d1ae41bca7adbb4e1ceec9a506ca361e010548d63e21a8a78137466fab0",
+    "music_catalog.py": "311b6ea42c8a085aaa8d5fdc2b116d52a3310ff7240e27b6c9c203a18e75dda2",
+    "music_core.py": "f0ce9d24e48ba803b187e94db4549cb1332b0e85c3c6934685a4c1738fc96414",
+    "music_library.py": "4ffc978ab069f4a1177267e19e69a61a686b5952876bb50bf541bfee6c4e5a42",
     "music_library_ui.py": "16e1266606ae5b470976b701ea0754448cc7d6ff37942c8992edd244e5f372e9",
     "music_matching.py": "fe15d167a58e00d97848254901d36dcfdb4155cb0eadcbdba6a34d4c9785cb47",
     "music_organizer.py": "0ad715992a11ee83f0940317c4d383957660204e0a12f408ecde4839f05b3092",
     "music_tags.py": "28061cb508d363387eaa8aa0d086b9973f13b8a228c7ab43552f0f19aadbfa0e",
     "music_tags_ui.py": "bf0395a84c7ab78f384bc479a2052eaf6605922fa354638dcfea132eb3e9778f",
-    "portable_entry.py": "58f5d9a68218f3e8fc2f1270ecc0a53c3b4068fffe25dfdadd726cf0f7c9c5ac",
+    "portable_entry.py": "163c5e05e8560f5f71555656ea54b775e748aa92358fe130e88a8cf486c04a53",
     "release_notice.py": "b62e9be60c40f4b6ea5b20ffe22490993f228d7d714746bbde692c5b78c34d9a",
-    "service_manager.py": "9d830006949814d0b9f4bec7079009054b0d1f59336705b8bf0bed9e5f152774",
+    "service_manager.py": "a0ea5130be74582d74df22276479b405c0af07ec7f26c4ab93735834a72a1892",
     "test_app_updater.py": "664b5da5716b645d65797f0b7899b371bce12a89f3af6c2959db1a1ddaa8e45f",
     "test_credentials_store.py": "16f4e726ea681dfa4bf8c2beb75a63a4b3e10e65303469024a5c8a55b06a19de",
     "test_freac_engine.py": "4759c30c6b0fbdcf4c668a8d7d50dbe2f75093630889f34722cd90a9daadcb5c",
@@ -39,30 +33,10 @@
     "test_music_tags.py": "28d7468bb8c3358dd74e3ccff38c11b386eaa8c57181ff30ecc874d3f66bee14",
     "test_pipeline.py": "eba10971822216106b2d8eb1906cd4326db550dce73584abaca4c8e663a5efa5",
     "test_release_notice.py": "b0acf457762a8993020d908cfd42a44db4e932012f519aac6845a87cef6f4f83",
-    "test_service_manager.py": "daee35e2437165c462828c8c2a399f2576995d230c6bf73658bd676f924d254a",
+    "test_service_manager.py": "054b94eae35d1b57a81dfdce51cf1f9a5c03225ac7f17d2f81360f2a90881c73",
+    "test_ui_ctrl034.py": "50a4d53a41e0ad32d426524975eac4c08b6afe1e35ba8ac131debd71a5a06ed8",
     "test_v030_workflows.py": "c2109b7d010bf9a2cbf305c3322e578efd909c8ee94ddda5d8675bdd87707bf8",
     "test_windows_login_ui.py": "7274f03ceb411b4174e2391cc35ebd23233f2be91d93d914e78f8da91b32eee3",
     "test_windows_session.py": "27c8c7b0e1dc74e8830e46a1640d903a48225dc6d69054bf49c651f9004df1e5"
-  },
-  "validation": "validation/v0.3.3.json",
-  "windows_service_launch": "WSL1 chroot /root/rootfs /system/bin/main with validated urandom (1:9) and null (1:3) nodes",
-  "windows_executable_sha256": {
-    "MusicWorkbench.exe": "a5f999293a570a47afe7f5bbca38832ff870e62779a3503eca42d82f52602784",
-    "service-tools/ServiceManager.exe": "a99edd30bc484ac214f18ccbce25df0692a56fbd544a12d8b05107a168b80889"
-  },
-  "revision": "platform-release-notes-and-preserve-tags",
-  "windows_installer_modes": [
-    "fresh",
-    "update",
-    "downgrade"
-  ],
-  "windows_credentials": {
-    "setting": "remember_service_credentials",
-    "protection": "win32-dpapi-current-user",
-    "preserved_on_update": "service-runtime/account-cred.json"
-  },
-  "baseline": {
-    "filename": "MusicWorkbench-0.2.0-Portable-Windows-x64.zip",
-    "sha256": "1956c71c8435de7345d1041cb8a8cfda66adf8279787cb5a2df6dd084aba75f5"
   }
 }

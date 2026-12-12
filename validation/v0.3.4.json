@@ -1,0 +1,88 @@
+{
+  "version": "0.3.4",
+  "upgrade_from": "0.3.3",
+  "archives": {
+    "MusicWorkbench-0.3.4-Setup-x64.exe": {
+      "bytes": 207953262,
+      "sha256": "3d8522b847cb2803278b1f3022f869122219d4861082f635394ee6542e8c5fb9"
+    },
+    "MusicWorkbench-0.3.4-Portable-Windows-x64.zip": {
+      "bytes": 248152410,
+      "sha256": "cebb2cb88be8650e298b4f131149165658280ce4e7b411c10395c82a6e7a8685"
+    }
+  },
+  "settings_preserved": true,
+  "variants": {
+    "installer": {
+      "manifest_files": 732,
+      "source_files": 31,
+      "gui_pages": [
+        "discover",
+        "library",
+        "tags",
+        "queue",
+        "convert",
+        "settings"
+      ],
+      "codec_outputs": 2,
+      "frozen_tests": {
+        "run": 132,
+        "skipped": [
+          "test_wsl_exec_argument_and_session_fidelity"
+        ]
+      },
+      "normal_launch": {
+        "previous_seen_retained": true,
+        "first_launch_visible": true,
+        "close_button_or_window": "WM_CLOSE",
+        "second_launch_suppressed": true,
+        "version": "0.3.4"
+      }
+    },
+    "portable": {
+      "manifest_files": 731,
+      "source_files": 31,
+      "gui_pages": [
+        "discover",
+        "library",
+        "tags",
+        "queue",
+        "convert",
+        "settings"
+      ],
+      "codec_outputs": 2,
+      "frozen_tests": {
+        "run": 132,
+        "skipped": [
+          "test_wsl_exec_argument_and_session_fidelity"
+        ]
+      },
+      "normal_launch": {
+        "previous_seen_retained": true,
+        "first_launch_visible": true,
+        "close_button_or_window": "WM_CLOSE",
+        "second_launch_suppressed": true,
+        "version": "0.3.4"
+      }
+    }
+  },
+  "source_tests": {
+    "run": 200,
+    "skipped": [
+      "test_wsl_exec_argument_and_session_fidelity"
+    ]
+  },
+  "build_commit": "6c808038b35a281bc5c56f406f9926de49d54e5a",
+  "workflow": "https://github.com/DSHwithdsh/music-workbench-portable/actions/runs/48989162217",
+  "platform": "Windows Server 2025 x64",
+  "limitations": [
+    "No MW_TEST_WSL_DISTRO. WSL transport skipped in all suites.",
+    "Inno /PORTABLE=1 on a disposable runner. Standard registration, uninstall and Windows 10/11 desktops unverified."
+  ],
+  "macos": {
+    "build_commit": "b7c1ada72627a4c8d5e0d8da34adceec60cfde19",
+    "workflow": "https://github.com/DSHwithdsh/music-workbench-portable/actions/runs/48984921040",
+    "report": "macos-v0.3.4/RELEASE-CHECK.md",
+    "dmg_sha256": "a95c1e0634090f78d1437feafd9bc28b4b1c1a56fd428a393147b634f3d3634b"
+  }
+}

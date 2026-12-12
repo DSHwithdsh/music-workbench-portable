@@ -1,6 +1,12 @@
 # Music 工作台维护交接
 
-## macOS 0.3.4 开发交接（候选，未正式发行）
+## 双端 0.3.4 候选版
+
+当前分支为 `dev/macos-0.3.4`。先读[双端更新](CHANGELOG-v0.3.4.md)和 [Mac 发布复验](validation/macos-v0.3.4/RELEASE-CHECK.md)。Mac 的两项媒体失败在允许 fre:ac 运行后均已通过，旧系统、安装和共存复验结果以发布复验记录为准。Windows 已同步发现页、任务取消、恢复与日志修复，保留 WSL 和 Windows 原有界面。双端共同发布前需用户确认。
+
+[Windows 最终构建](https://github.com/DSHwithdsh/music-workbench-portable/actions/runs/48989162217) 使用 `6c80803`。[验收摘要](validation/v0.3.4.json)记录两个版本的文件和测试数。Windows Server 2025 的 ACP 1252 环境下，[对照测试](https://github.com/DSHwithdsh/music-workbench-portable/actions/runs/48987941856)复现中文路径无法加载 freac.dll。提交 `f63459d` 通过临时联接启动工具，要求临时路径可用当前代码页表示。提交 `6c80803` 修复重定向日志的中文编码。两个包各通过 131 项，源码通过 199 项，三轮各跳过同一项 WSL 实例测试。复验真实 WSL 时，单独设置 MW_TEST_WSL_DISTRO 并运行 test_service_manager.HostTransportTests，常规打包验收会清除此变量。Windows 10/11 桌面、标准安装注册和卸载仍需实机复核。
+
+## 原始 macOS 交接快照（8d95f8a，以下状态仅供追溯）
 
 基于 `ae97f3d`，分支 `dev/macos-0.3.4`，Windows 保持原版。先读[用户可见变化](CHANGELOG-v0.3.4.md)、[回归对照](validation/macos-v0.3.4/AUDIT-TRACE.md)和[构建及复验步骤](validation/macos-v0.3.4/README.md)。其中 `build/local-candidates/` 下的链接仅指构建机产物，不随 Git 克隆；新构建须使用自己的摘要及报告。
 
