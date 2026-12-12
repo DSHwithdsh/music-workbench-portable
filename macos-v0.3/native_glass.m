@@ -336,6 +336,13 @@ static NSArray<NSString *> *MWSectionSymbols(void) { return @[@"list.bullet", @"
 static const CGFloat MWGlassSidebarRadius = 20;
 static const CGFloat MWGlassSearchRadius = 19;
 
+// Resolve AppKit's macOS 26 class at runtime so older SDKs can build the
+// same binary without a link-time dependency on the new class.
+@protocol MWGlassHost
+@property(nonatomic) CGFloat cornerRadius;
+@property(nonatomic, strong) NSView *contentView;
+@end
+
 // One glass host for both shells. macOS 26 keeps NSGlassEffectView; earlier
 // systems get an NSVisualEffectView with the same corner radius so the native
 // shell never silently disappears on macOS 13-25. `content` sits inside a
@@ -347,11 +354,12 @@ static NSView *MWGlass(NSView *content, CGFloat radius, NSVisualEffectMaterial m
     [host addSubview:content];
     NSView *glass = nil;
     if (@available(macOS 26.0, *)) {
-        NSGlassEffectView *effect = [[NSGlassEffectView alloc] initWithFrame:NSZeroRect];
+        NSView<MWGlassHost> *effect = [[NSClassFromString(@"NSGlassEffectView") alloc] initWithFrame:NSZeroRect];
         effect.cornerRadius = radius;
         effect.contentView = host;
         glass = effect;
-    } else {
+    }
+    if (!glass) {
         NSVisualEffectView *effect = [[NSVisualEffectView alloc] initWithFrame:NSZeroRect];
         effect.material = material;
         effect.state = NSVisualEffectStateFollowsWindowActiveState;
