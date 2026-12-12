@@ -205,6 +205,9 @@ jobs:
           .venv/bin/python -m pip install -r requirements-macos.txt
           .venv/bin/python restore_release_inputs.py
           .venv/bin/python build_macos.py
+      - name: Rehearse replacement and real GUI restart with the built DMG
+        working-directory: macos-v0.3
+        run: PYTHONPATH=src .venv/bin/python evidence/verify_update_restart.py
       - name: Upload DMG and acceptance reports
         if: always()
         uses: actions/upload-artifact@v4

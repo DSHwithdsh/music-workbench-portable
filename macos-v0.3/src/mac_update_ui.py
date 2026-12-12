@@ -95,7 +95,7 @@ def offer(app, result):
             messages.put(("ready", (appdir, stage)))
         except mac_update.Cancelled:
             messages.put(("error", "已取消下载。"))
-        except (ValueError, PermissionError) as error:
+        except ValueError as error:
             messages.put(("error", str(error)))
         except Exception:
             messages.put(("error", "下载或安装包检查失败，请检查网络、磁盘空间和写入权限。"))

@@ -35,6 +35,8 @@ def is_newer_version(latest, current):
 def _release_json(url, timeout):
     request = Request(url, headers={"Accept": "application/vnd.github+json", "User-Agent": "MusicWorkbench"})
     with urlopen(request, timeout=timeout) as response:
+        if hasattr(response, "geturl") and response.geturl() != url:
+            raise ValueError("GitHub 更新接口发生重定向")
         return json.loads(response.read(2 * 1024 * 1024))
 
 
