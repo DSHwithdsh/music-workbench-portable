@@ -64,17 +64,21 @@ def env():
     win = str(known(36))
     return dict(SystemRoot=win, WINDIR=win, SYSTEMDRIVE=known(36).drive,
                 ProgramData=str(known(35)), ProgramFiles=str(known(38)),
+                USERPROFILE=str(known(40)), LOCALAPPDATA=str(known(28)), APPDATA=str(known(26)),
                 TEMP=str(known(28)/"Temp"), TMP=str(known(28)/"Temp"),
                 PATH=str(known(37)), COMSPEC=str(system("cmd.exe")))
 
 
 def run(name, *args, timeout=40, codes=(0,)):
+    # The service started by an MSI can inherit stdio handles. Waiting for pipe
+    # EOF instead of the installer exit code would block for the service lifetime.
+    output = subprocess.DEVNULL if name == "msiexec.exe" else subprocess.PIPE
     p = subprocess.run([str(system(name)), *map(str, args)], cwd=known(37), env=env(),
-                       stdin=subprocess.DEVNULL, capture_output=True, timeout=timeout,
+                       stdin=subprocess.DEVNULL, stdout=output, stderr=subprocess.DEVNULL, timeout=timeout,
                        creationflags=subprocess.CREATE_NO_WINDOW)
     if p.returncode not in codes:
         raise Access(f"Windows 操作未完成（{name} · {p.returncode}）")
-    return p.stdout
+    return p.stdout or b""
 
 
 def registry(path, value=None):
