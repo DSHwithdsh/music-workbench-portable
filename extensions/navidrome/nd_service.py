@@ -171,7 +171,7 @@ def probe(port=4533, music=""):
     if registry(SERVICE) or registry(UNINSTALL):
         try:
             record = owned()
-            state.update(owned=True, version=record["version"], port=record["port"], lan=record["lan"], music=record["music"],
+            state.update(owned=True, running=service_status()[0]==4, version=record["version"], port=record["port"], lan=record["lan"], music=record["music"],
                          url="http://127.0.0.1:"+str(record["port"]))
         except (OSError, ValueError, Access, KeyError, TypeError):
             pass
@@ -225,44 +225,66 @@ def configuration(port, music, app, data, backups):
         f"Backup.Path = '{backups}'", "Backup.Schedule = '0 3 * * *'", "Backup.Count = 7", ""])
 
 
-def service(action):
-    if action not in ("stop", "start"):
-        raise Access("不支持的服务操作")
-    run("sc.exe", action, "Navidrome", codes=(0, 1062) if action == "stop" else (0, 1056))
-    # sc.exe status text is localized. QueryServiceStatus returns numeric states.
+def service_status():
     api = ctypes.WinDLL("advapi32", use_last_error=True)
     api.OpenSCManagerW.restype = api.OpenServiceW.restype = wt.HANDLE
     api.OpenServiceW.argtypes = (wt.HANDLE, wt.LPCWSTR, wt.DWORD)
     api.CloseServiceHandle.argtypes = (wt.HANDLE,)
-    api.QueryServiceStatus.argtypes = (wt.HANDLE, ctypes.c_void_p)
+    api.QueryServiceStatusEx.argtypes = (wt.HANDLE,wt.DWORD,ctypes.c_void_p,wt.DWORD,ctypes.c_void_p)
     scm = api.OpenSCManagerW(None, None, 1)
+    if not scm:
+        raise ctypes.WinError(ctypes.get_last_error())
     handle = api.OpenServiceW(scm, "Navidrome", 4)
     try:
-        status = (wt.DWORD*7)()
-        until = time.monotonic()+50
-        while time.monotonic() < until:
-            if not api.QueryServiceStatus(handle, ctypes.byref(status)):
-                raise ctypes.WinError(ctypes.get_last_error())
-            if status[1] == (1 if action == "stop" else 4):
-                return
-            time.sleep(.25)
-        raise Access("等待服务状态超时")
+        status = (wt.DWORD*9)()
+        needed=wt.DWORD()
+        if not handle or not api.QueryServiceStatusEx(handle,0,status,ctypes.sizeof(status),ctypes.byref(needed)):
+            raise ctypes.WinError(ctypes.get_last_error())
+        return status[1],status[7]
     finally:
         if handle:
             api.CloseServiceHandle(handle)
-        if scm:
-            api.CloseServiceHandle(scm)
+        api.CloseServiceHandle(scm)
+
+
+def service(action):
+    if action not in ("stop","start"):
+        raise Access("不支持的服务操作")
+    run("sc.exe",action,"Navidrome",codes=(0,1062) if action=="stop" else (0,1056))
+    until=time.monotonic()+50
+    while time.monotonic()<until:
+        if service_status()[0]==(1 if action=="stop" else 4):
+            return
+        time.sleep(.25)
+    raise Access("等待服务状态超时")
+
 
 def listeners(port):
-    """Return addresses for the expected service PID only, in one constant query."""
-    script = (
-        "$ErrorActionPreference='Stop';"
-        "$n=Get-CimInstance Win32_Service -Filter \"Name='Navidrome'\";"
-        "if(!$n.ProcessId){exit 2};"
-        "Get-NetTCPConnection -State Listen -OwningProcess $n.ProcessId -ErrorAction SilentlyContinue|"
-        "ForEach-Object {Write-Output ($_.LocalAddress+'|'+$_.LocalPort)};exit 0")
-    data = run(r"WindowsPowerShell\v1.0\powershell.exe", "-NoProfile", "-NonInteractive", "-Command", script)
-    return [s.strip().rsplit("|", 1) for s in data.decode("ascii", "ignore").splitlines() if "|" in s]
+    """Read only the managed PID's listeners. Do not depend on WMI, locale or shell modules."""
+    status,pid=service_status()
+    if status!=4 or not pid:
+        return []
+    api=ctypes.WinDLL(str(system("iphlpapi.dll")))
+    addresses=[]
+    for family,width,offset,length,port_offset in (
+            (socket.AF_INET,24,4,4,8),(socket.AF_INET6,56,0,16,20)):
+        size=wt.DWORD(16384)
+        for _ in range(5):
+            data=ctypes.create_string_buffer(size.value)
+            rc=api.GetExtendedTcpTable(data,ctypes.byref(size),False,int(family),3,0)
+            if rc!=122: # ERROR_INSUFFICIENT_BUFFER
+                break
+        if rc:
+            raise ctypes.WinError(rc)
+        count=int.from_bytes(data[:4],"little")
+        if 4+count*width>len(data):
+            raise Access("无法确认监听地址")
+        for pos in range(4,4+count*width,width):
+            if int.from_bytes(data[pos+width-4:pos+width],"little")==pid:
+                address=socket.inet_ntop(family,data[pos+offset:pos+offset+length])
+                port_number=int.from_bytes(data[pos+port_offset:pos+port_offset+2],"big")
+                addresses.append([address,str(port_number)])
+    return addresses
 
 
 def health(port, lan):
@@ -375,8 +397,8 @@ def firewall(record, allow):
     if allow:
         # Only create an explicit private-network rule when firewall enforcement is on.
         script = ("$ErrorActionPreference='Stop';"
-                  "if(@(Get-NetFirewallProfile -PolicyStore ActiveStore|Where-Object {$_.Enabled -ne 'True'}).Count){exit 2};"
-                  "if(@(Get-NetFirewallProfile -PolicyStore ActiveStore).Count -ne 3){exit 3}")
+                  "$p=New-Object -ComObject HNetCfg.FwPolicy2;"
+                  "foreach($i in @(1,2,4)){if(!$p.FirewallEnabled($i)){exit 2}}")
         run(r"WindowsPowerShell\v1.0\powershell.exe", "-NoProfile", "-NonInteractive", "-Command", script)
         run("netsh.exe", *args, "add", "rule", *rule, "action=allow", "enable=yes", "edge=no")
     else:
