@@ -60,6 +60,8 @@ def main():
             assert test.api("ping")["status"] == "ok"
             assert svc.digest(song) == original
             assert len(svc.user_ids(app)) == 1
+            assert test.api("getPlaylists")["playlists"]["playlist"][0]["name"]=="QAList"
+            assert test.api("getStarred2")["starred2"]["song"][0]["userRating"]==4
             assert (app/"navidrome.ini").read_bytes() == ini
             assert (data/"navidrome.db").exists()
         svc.install(packages[0],port,music,rel.OLDER)
@@ -90,6 +92,10 @@ def main():
                 time.sleep(1)
             else:
                 raise AssertionError("Service cannot read the fixture")
+            sid=test.api("search3",query="Sample")["searchResult3"]["song"][0]["id"]
+            for method,kw in (("createPlaylist",dict(name="QAList",songId=sid)),
+                              ("star",dict(id=sid)),("setRating",dict(id=sid,rating=4))):
+                assert test.api(method,**kw)["status"]=="ok"
             guard()
             svc.apply("backup",port)
             assert list(vault.glob("snapshot-*/*.db"))

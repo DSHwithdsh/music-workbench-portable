@@ -30,7 +30,7 @@ MSI_SHA = "06936edfd69ab0cf9f2d806678d1dffcdebc111fa75ba8716003f889bc8aa31a"
 HASHES = {
     "Navidrome.exe": "144ccf386f4f705f1737282bd373ab53bd0be7643cd83fd876d0b63b050c10d1",
     "ffmpeg.exe": "d222dec42a031ea4eec7886598d496677553bfff5328612e069cc27d36aa668e",
-    "ffprobe.exe": "79bbe775cfe70bffa9d3d430162488c74086dda85520f8252516bd20d26f605",
+    "ffprobe.exe": "79bbe775cfe70bffa9d3d430162488c74086ddaa85520f8252516bd20d26f605",
 }
 SERVICE = r"SYSTEM\CurrentControlSet\Services\Navidrome"
 UNINSTALL = r"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall" + "\\" + PRODUCT
@@ -445,6 +445,18 @@ def set_network(record, enabled):
         raise
 
 
+def check_database(file):
+    # Verify the cold snapshot (never open a live Navidrome database).
+    import sqlite3
+    db=sqlite3.connect(file.as_uri()+"?mode=ro&immutable=1",uri=True)
+    try:
+        db.execute("PRAGMA trusted_schema=OFF")
+        if db.execute("PRAGMA integrity_check").fetchall()!=[("ok",)]:
+            raise Access("备份数据库完整性未通过")
+    finally:
+        db.close()
+
+
 def backup(record):
     app, _, backups = layout()
     dest = backups/("snapshot-"+time.strftime("%Y%m%d-%H%M%S")+"-"+secrets.token_hex(4))
@@ -455,6 +467,7 @@ def backup(record):
     db, = dest.glob("*.db")
     if not regular(db) or db.stat().st_size < 4096:
         raise Access("备份未完成，已保留原服务")
+    check_database(db)
     dump(dest/"SHA256.txt", "".join(digest(p)+"  "+p.name+"\n" for p in (db, dest/"navidrome.ini")))
     return dest
 
@@ -643,7 +656,9 @@ def upgrade(record, source, version):
             service("stop")
             dump(ini,before,True)
             owned_exe(app,record)
-            cli(app,"backup","restore","-b",saved,"-i","-f")
+            check_database(saved)
+            extra=["-i"] if b"--integrity-check" in cli(app,"backup","restore","--help") else []
+            cli(app,"backup","restore","-b",saved,"-f",*extra)
             service("start")
             health(record["port"],record["lan"])
             if user_ids(app) != original_users:
