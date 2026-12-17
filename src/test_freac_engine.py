@@ -59,11 +59,6 @@ class NativeCodecTests(unittest.TestCase):
         root_patch.start()
         cls.addClassCleanup(root_patch.stop)
         settings = Settings()
-        if not Path(settings.freac).is_file():
-            # Source checkouts keep the binaries in an existing extracted bundle.
-            bundle = Path(__file__).resolve().parents[1] / "build/v0.2.2-portable/MusicWorkbench/tools"
-            settings = dataclasses.replace(settings, freac=str(bundle / "freac/freaccmd.exe"),
-                                           amdl_root=str(bundle / "amdl"))
         settings.check()
         cls.settings = settings
         pipe = Pipeline(settings)

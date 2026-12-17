@@ -350,6 +350,13 @@ class LocalWorkflowTests(unittest.TestCase):
              patch.object(AppleMusicApp, "open_service") as launch, patch("app_updater.urlopen", side_effect=TimeoutError) as fetch:
             app = self.app()
             app.service_checked({"status": "wsl_missing"})
+            app.show_page("settings")
+            self.assertFalse({"amdl_root", "freac"} & app.vars.keys())
+            original = app.vars["output"].get()
+            with patch("music_app.filedialog.askdirectory", return_value=str(self.base)):
+                app.browse_library()
+            self.assertEqual(app.read_settings().output, str(self.base))
+            app.vars["output"].set(original)
             app.show_page("convert")
             custom = self.base / "转码 输出"
             custom.mkdir()
@@ -571,7 +578,7 @@ class LocalWorkflowTests(unittest.TestCase):
             retry.assert_called_once_with([ALBUM+"#mw-track-2"], retry=True)
 
     def offline_app(self):
-        self.settings.amdl_root = str(self.base / "unconfigured-amdl")
+        self.enterContext(patch.object(core, "AMDL_DIR", self.base / "unconfigured-amdl"))
         guards = [self.enterContext(patch(name, side_effect=AssertionError(name))) for name in (
             "music_core.service_status", "music_app.inspect_environment", "service_manager.ports_ready",
             "apple_music_ui.AppleMusicApp.open_service")]

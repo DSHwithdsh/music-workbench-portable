@@ -1,4 +1,3 @@
-import dataclasses
 import tempfile
 import json
 from pathlib import Path
@@ -64,11 +63,7 @@ class LyricsSourcesTests(unittest.TestCase):
 
 
 def fixture_settings(output):
-    settings = dataclasses.replace(Settings(), output=str(output))
-    if not settings.ffmpeg.is_file():
-        tools = Path(__file__).resolve().parents[1] / "build/v0.2.2-portable/MusicWorkbench/tools"
-        settings = dataclasses.replace(settings, freac=str(tools / "freac/freaccmd.exe"), amdl_root=str(tools / "amdl"))
-    return settings
+    return Settings(output=str(output))
 
 
 class TagTests(unittest.TestCase):

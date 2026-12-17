@@ -13,6 +13,25 @@ from music_library import scan_music_library
 from test_music_tags import fixture_settings
 
 
+class BundledToolsTests(unittest.TestCase):
+    def test_legacy_tool_paths_are_ignored_and_not_saved(self):
+        import music_core as core
+
+        with tempfile.TemporaryDirectory() as temp:
+            config = Path(temp) / "settings.json"
+            config.write_text(json.dumps(dict(amdl_root="old-amdl", freac="old.exe",
+                                              output="音乐库", transcode_output="转码", workers=3)))
+            with patch.object(core, "CONFIG", config):
+                settings = core.Settings.load()
+                self.assertEqual(Path(settings.freac), core.ROOT / "tools/freac/freaccmd.exe")
+                self.assertTrue(settings.downloader.is_relative_to(core.ROOT / "tools/amdl"))
+                settings.save()
+                saved = json.loads(config.read_text(encoding="utf-8"))
+                self.assertFalse({"amdl_root", "freac"} & saved.keys())
+                self.assertEqual((saved["output"], saved["transcode_output"], saved["workers"]),
+                                 ("音乐库", "转码", 3))
+
+
 class IntegrationTests(unittest.TestCase):
     def test_staging_receipt_does_not_skip_a_download(self):
         from music_core import file_hash

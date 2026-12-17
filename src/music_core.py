@@ -26,6 +26,8 @@ import freac_engine as engine
 
 ROOT = Path(os.environ.get("MUSIC_WORKBENCH_ROOT", str(Path(sys.executable).resolve().parent if getattr(sys, "frozen", False) else Path(__file__).resolve().parent))).resolve()
 CONFIG = ROOT / "settings.json"
+AMDL_DIR = ROOT / "tools/amdl"
+FREAC_EXE = ROOT / "tools/freac/freaccmd.exe"
 AUDIO_EXTENSIONS = {".m4a", ".flac", ".wav", ".aiff", ".aif", ".alac", ".mp3", ".aac", ".ogg", ".opus", ".wma", ".wv", ".ape"}
 LOSSLESS = {"alac", "flac", "wavpack", "ape"}
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
@@ -149,8 +151,6 @@ def process_timeout(settings):
 
 @dataclasses.dataclass
 class Settings:
-    amdl_root: str = str(ROOT / "tools/amdl")
-    freac: str = str(ROOT / "tools/freac/freaccmd.exe")
     output: str = str(ROOT / "Music")
     workers: int = 4
     storefront: str = "us"
@@ -187,21 +187,25 @@ class Settings:
             setattr(self, key, value in ("true", "1", "yes", "on"))
 
     @property
+    def freac(self):
+        return str(FREAC_EXE)
+
+    @property
     def downloader(self):
-        return Path(self.amdl_root) / "GUI-downloader/_internal/src/core/downloader.exe"
+        return AMDL_DIR / "GUI-downloader/_internal/src/core/downloader.exe"
 
     @property
     def freac_ffmpeg(self):
-        return Path(self.freac).parent / "codecs/cmdline/ffmpeg.exe"
+        return FREAC_EXE.parent / "codecs/cmdline/ffmpeg.exe"
 
     @property
     def ffmpeg(self):
-        full = Path(self.amdl_root) / "wsl1/deps-win/ffmpeg.exe"
+        full = AMDL_DIR / "wsl1/deps-win/ffmpeg.exe"
         return full if full.is_file() else self.freac_ffmpeg
 
     @property
     def service_script(self):
-        return Path(self.amdl_root) / "1.Run decryptor.bat"
+        return AMDL_DIR / "1.Run decryptor.bat"
 
     @property
     def effective_transcode_output(self) -> Path:
@@ -212,14 +216,14 @@ class Settings:
         if not CONFIG.exists():
             return cls()
         data = json.loads(CONFIG.read_text(encoding="utf-8"))
-        for key in ("amdl_root", "freac", "output", "musictag"):
+        for key in ("output", "musictag"):
             if data.get(key) and not Path(data[key]).is_absolute():
                 data[key] = str(ROOT / data[key])
         return cls(**{f.name: data[f.name] for f in dataclasses.fields(cls) if f.name in data})
 
     def save(self):
         data = dataclasses.asdict(self)
-        for key in ("amdl_root", "freac", "output", "musictag", "transcode_output"):
+        for key in ("output", "musictag", "transcode_output"):
             if not data[key]:
                 continue
             path = Path(data[key]).resolve()

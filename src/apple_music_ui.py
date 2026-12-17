@@ -877,7 +877,7 @@ class AppleMusicApp(MusicApp):
 
     def build_settings(self, page):
         px = self.px
-        self.heading(page, "设置", "管理下载、转码工具与音乐库位置。")
+        self.heading(page, "设置", "管理音乐库位置、下载选项和软件更新。")
         canvas = tk.Canvas(page, bg="white", highlightthickness=0, yscrollincrement=px(20))
         scroll = ttk.Scrollbar(page, command=canvas.yview)
         scroll.pack(side="right", fill="y")
@@ -901,20 +901,19 @@ class AppleMusicApp(MusicApp):
                 body.pack(fill="x")
             return body
 
-        grid = section("路径与工具")
+        grid = section("存储位置")
         grid.columnconfigure(0, minsize=px(116))
         grid.columnconfigure(1, weight=1)
-        for index, (name, key) in enumerate((("AMDL 安装目录", "amdl_root"), ("freaccmd.exe", "freac"), ("音乐库位置", "output"))):
-            tk.Label(grid, text=name, bg=CARD, fg=SECONDARY, font=(FONT, 10)).grid(row=index, column=0, sticky="w", padx=px(0, 6))
-            ttk.Entry(grid, textvariable=self.vars[key], width=1).grid(row=index, column=1, sticky="ew", pady=px(1))
-            ttk.Button(grid, text="浏览…", command=lambda k=key: self.browse_setting(k)).grid(row=index, column=2, padx=px(6, 0))
-        ttk.Button(grid, text="打开所在文件夹", command=self.open_output).grid(row=2, column=3, padx=px(6, 0))
+        tk.Label(grid, text="音乐库位置", bg=CARD, fg=SECONDARY, font=(FONT, 10)).grid(row=0, column=0, sticky="w", padx=px(0, 6))
+        ttk.Entry(grid, textvariable=self.vars["output"], width=1).grid(row=0, column=1, sticky="ew", pady=px(1))
+        ttk.Button(grid, text="浏览…", command=self.browse_library).grid(row=0, column=2, padx=px(6, 0))
+        ttk.Button(grid, text="打开所在文件夹", command=self.open_output).grid(row=0, column=3, padx=px(6, 0))
         row = section("下载与地区", inline=True)
         tk.Label(row, bg=CARD, fg=SECONDARY, font=(FONT, 10), text="并行曲目数").pack(side="left")
         ttk.Spinbox(row, from_=1, to=10, width=4, textvariable=self.vars["workers"]).pack(side="left", padx=px(10, 24))
         tk.Label(row, bg=CARD, fg=SECONDARY, font=(FONT, 10), text="AMDL 商店地区").pack(side="left")
         ttk.Entry(row, width=5, textvariable=self.vars["storefront"]).pack(side="left", padx=px(10))
-        self.save_button = ttk.Button(row, text="保存并检查路径", command=self.save_settings, style="Accent.TButton")
+        self.save_button = ttk.Button(row, text="保存设置", command=self.save_settings, style="Accent.TButton")
         self.save_button.pack(side="right")
         automation = section("解密服务自动化")
         self.service_options(automation, card=True).pack(fill="x")

@@ -227,7 +227,7 @@ class MusicApp:
         self.source_folder = tk.StringVar(value=str(ROOT / "Music/ALAC"))
         self.file_selection = []
         self.vars = {name: tk.StringVar(value=str(getattr(self.settings, name)))
-                     for name in ("amdl_root", "freac", "output", "workers", "storefront")}
+                     for name in ("output", "workers", "storefront")}
         self.phase = tk.StringVar(value="就绪 · 粘贴链接下载，或选择已有音频转码")
         self.service = tk.StringVar(value="等待检查")
         self.service_vars = {key: tk.BooleanVar(root, value=getattr(self.settings, key))
@@ -335,22 +335,21 @@ class MusicApp:
         self.convert_button.pack(side="right")
         ttk.Label(convert_tab, text="保留原目录层级、文件名和内嵌标签／封面；同名 LRC 随成品复制。有损输入会跳过。", style="Muted.TLabel").pack(anchor="w", pady=px(10, 0))
 
-        for index, (label, key) in enumerate((("AMDL 安装目录", "amdl_root"), ("freaccmd.exe", "freac"), ("音乐库输出目录", "output"))):
-            ttk.Label(settings_tab, text=label).grid(row=index, column=0, sticky="w", padx=px(0, 10), pady=px(4))
-            ttk.Entry(settings_tab, textvariable=self.vars[key]).grid(row=index, column=1, sticky="ew", pady=px(4))
-            ttk.Button(settings_tab, text="浏览…", command=lambda k=key: self.browse_setting(k)).grid(row=index, column=2, padx=px(8, 0), pady=px(4))
+        ttk.Label(settings_tab, text="音乐库位置").grid(row=0, column=0, sticky="w", padx=px(0, 10), pady=px(4))
+        ttk.Entry(settings_tab, textvariable=self.vars["output"]).grid(row=0, column=1, sticky="ew", pady=px(4))
+        ttk.Button(settings_tab, text="浏览…", command=self.browse_library).grid(row=0, column=2, padx=px(8, 0), pady=px(4))
         settings_tab.columnconfigure(1, weight=1)
         options = ttk.Frame(settings_tab)
-        options.grid(row=3, column=0, columnspan=3, sticky="ew", pady=px(9, 0))
+        options.grid(row=1, column=0, columnspan=3, sticky="ew", pady=px(9, 0))
         ttk.Label(options, text="并行曲目数").pack(side="left")
         ttk.Spinbox(options, from_=1, to=10, width=4, textvariable=self.vars["workers"]).pack(side="left", padx=px(8, 18))
         ttk.Label(options, text="AMDL 商店地区").pack(side="left")
         ttk.Entry(options, width=5, textvariable=self.vars["storefront"]).pack(side="left", padx=px(8))
-        self.save_button = ttk.Button(options, text="保存并检查路径", command=self.save_settings)
+        self.save_button = ttk.Button(options, text="保存设置", command=self.save_settings)
         self.save_button.pack(side="right")
-        ttk.Label(settings_tab, text="地区应与账号对应。原 AMDL 的 config.yaml 继续生效；输出目录由本工具指定。", style="Muted.TLabel").grid(row=4, column=0, columnspan=3, sticky="w", pady=px(8, 0))
+        ttk.Label(settings_tab, text="商店地区应与账号对应。", style="Muted.TLabel").grid(row=2, column=0, columnspan=3, sticky="w", pady=px(8, 0))
 
-        self.service_options(settings_tab).grid(row=5, column=0, columnspan=3, sticky="w")
+        self.service_options(settings_tab).grid(row=3, column=0, columnspan=3, sticky="w")
 
         preset = ttk.LabelFrame(outer, text="输出方案", padding=px(12, 8))
         preset.pack(fill="x", pady=px(12, 7))
@@ -411,18 +410,15 @@ class MusicApp:
             settings.check()
             settings.save()
             self.settings = settings
-            self.append_log("设置已保存，fre:ac 和 FFmpeg 路径均可用")
-            self.phase.set("设置已保存，路径检查通过")
+            self.append_log("设置已保存")
+            self.phase.set("设置已保存")
         except Exception as exc:
             messagebox.showerror("设置检查", redact(str(exc)), parent=self.root)
 
-    def browse_setting(self, key):
-        if key == "freac":
-            value = filedialog.askopenfilename(title="选择 freaccmd.exe", filetypes=[("程序", "freaccmd.exe")])
-        else:
-            value = filedialog.askdirectory(title="选择 AMDL 安装目录" if key == "amdl_root" else "选择音乐库目录")
+    def browse_library(self):
+        value = filedialog.askdirectory(title="选择音乐库目录")
         if value:
-            self.vars[key].set(value)
+            self.vars["output"].set(value)
 
     def choose_source_folder(self):
         value = filedialog.askdirectory(title="选择已有无损音频目录")
