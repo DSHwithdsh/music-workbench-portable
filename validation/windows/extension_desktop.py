@@ -21,7 +21,7 @@ def children(w):
         yield from children(child)
 
 
-def run_scenario(server, work, archive, capture=None):
+def run_scenario(server, work, archive, capture=None, live=False):
     from apple_music_ui import AppleMusicApp, enable_windows_dpi_awareness
     from music_core import Settings
     from music_library import scan_music_library
@@ -68,9 +68,42 @@ def run_scenario(server, work, archive, capture=None):
             app.size_window(root,1040,700)
             check("empty",root)
             assert not center.store.base.exists() and center.worker is None
-            center.install(archive)
-            wait(lambda:not center.installing)
-            assert not center.worker and center.store.package.is_file()
+            def click_install():
+                next(w for w in children(center.actions) if isinstance(w,ttk.Button)
+                     and w.cget("text")=="从 GitHub 下载并安装").invoke()
+
+            with patch("extension_ui.download_package") as fetch, \
+                    patch("tkinter.messagebox.askokcancel",return_value=False):
+                click_install()
+                root.update()
+                fetch.assert_not_called()
+                assert not center.store.base.exists() and not center.installing
+            report["cancel_before_network"] = True
+            with patch("extension_ui.download_package",return_value=b"wrong bytes"):
+                click_install()
+                wait(lambda:not center.installing)
+                assert not center.store.package.exists() and "SHA-256" in center.notice.get()
+            report["bad_download_rejected"] = True
+            if live:
+                click_install()
+                wait(lambda:not center.installing,75)
+            else:
+                with patch("extension_ui.download_package",return_value=archive.read_bytes()):
+                    click_install()
+                    wait(lambda:not center.installing)
+            assert center.store.package.exists(), center.notice.get()
+            assert center.store.package.read_bytes()==archive.read_bytes()
+            assert not center.worker and not center.store.active()
+            assert "SHA-256" in center.notice.get()
+            report["installed_on_request"] = "github" if live else "fixture"
+            check("installed",root)
+            if not live:
+                center.disable(True)
+                assert not center.store.package.exists()
+                center.install(archive)
+                wait(lambda:not center.installing)
+                assert not center.worker and center.store.package.read_bytes()==archive.read_bytes()
+                report["offline_reinstall"] = True
             center.enable()
             wait(lambda:center.worker and "已启用" in center.notice.get())
             check("enabled",root)
@@ -143,6 +176,7 @@ def run_scenario(server, work, archive, capture=None):
 
 def main(capture=None):
     parser=argparse.ArgumentParser()
+    parser.add_argument("--live-release", action="store_true", help="Opt in to downloading this Windows release's extension from GitHub")
     for flag in ("app","server","package","output"):
         parser.add_argument("--"+flag, type=Path, required=True)
     args=parser.parse_args()
@@ -158,7 +192,7 @@ def main(capture=None):
         os.environ.update(TEMP=tmp,TMP=tmp,TMPDIR=tmp,MUSIC_WORKBENCH_ROOT=str(app),
                           MUSIC_WORKBENCH_CRED_DIR=str(work/"isolated"))
         with Server(args.server,work/"loopback") as server:
-            result=run_scenario(server,work,args.package.resolve(),capture)
+            result=run_scenario(server,work,args.package.resolve(),capture,args.live_release)
         time.sleep(.5)
     (base/"ui.json").write_text(json.dumps(result,indent=2)+"\n",encoding="utf-8")
     print(result)

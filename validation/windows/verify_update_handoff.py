@@ -123,7 +123,7 @@ def check(work,prior,old,assets):
     release=dict(tag_name="v0.4.0+windows",draft=False,prerelease=False,
                  assets=[dict(name=p.name,state="uploaded",browser_download_url=u,size=p.stat().st_size,
                               digest="sha256:"+current.digest(p)) for u,p in paths.items()])
-    entries=[dict(release,tag_name="ext-navidrome-v1.0.0"),dict(release,tag_name="v9.0.0+macos"),release]
+    entries=[dict(release,tag_name="v9.0.0+macos"),release]
     with patch.object(feed,"_release_json",return_value=entries):
         update=feed.check_latest_release()
     assert update["status"]=="update_available" and update["release"]==release
@@ -179,14 +179,14 @@ def check(work,prior,old,assets):
 
 def main():
     parser=argparse.ArgumentParser()
-    for opt in ("setup","zip","prior-portable","old-portable","prior-installer","old-installer","output"):
+    for opt in ("setup","zip","extension","prior-portable","old-portable","prior-installer","old-installer","output"):
         parser.add_argument("--"+opt,type=Path,required=True)
     args=parser.parse_args()
     if os.name!="nt" or not __debug__:
         parser.error("Use Windows with assertions enabled")
     dest=args.output.resolve()
     dest.mkdir(parents=True,exist_ok=False)
-    artifacts=[args.setup.resolve(),args.zip.resolve()]
+    artifacts=[args.setup.resolve(),args.zip.resolve(),args.extension.resolve()]
     artifacts += [p.with_name(p.name+".sha256") for p in artifacts]
     results={}
     for variant in ("portable","installer"):

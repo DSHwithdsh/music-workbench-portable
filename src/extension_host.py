@@ -16,10 +16,12 @@ import sys
 import threading
 import types
 from urllib.error import HTTPError
+from urllib.parse import quote
 from urllib.request import Request
 import uuid
 import zipfile
 
+import app_updater
 from credentials_store import _crypt
 from music_core import ROOT, Settings, atomic_json
 
@@ -32,7 +34,7 @@ NAVIDROME = dict(id="navidrome", version="1.0.0", platform="windows-x64", api=1,
 MAX_PACKAGE = 512 * 1024
 MAX_FRAME = 4 * 1024 * 1024
 NAME = "mw-ext-{id}-{version}-{platform}.zip".format(**NAVIDROME)
-TAG = "ext-{id}-v{version}".format(**NAVIDROME)
+TAG = f"v{app_updater.APP_VERSION}+windows"
 
 
 def read_limit(path, limit=MAX_PACKAGE):
@@ -58,9 +60,9 @@ def check_package(data):
 
 
 def download_package():
-    import app_updater
     import windows_update
-    api = f"https://api.github.com/repos/{app_updater.REPOSITORY}/releases/tags/{TAG}"
+    escaped = quote(TAG, safe="")
+    api = f"https://api.github.com/repos/{app_updater.REPOSITORY}/releases/tags/{escaped}"
     try:
         with windows_update.urlopen(Request(api, headers={"User-Agent": "MusicWorkbench"}), timeout=12) as r:
             if r.geturl() != api:
@@ -68,24 +70,30 @@ def download_package():
             release = json.loads(r.read(1024**2))
     except HTTPError as e:
         if e.code == 404:
-            raise ValueError("此组件尚未在官方仓库发布。测试版请选择配套的本地 ZIP。") from None
+            raise ValueError("未找到对应的 Windows 发布页。可选择配套的本地扩展 ZIP。") from None
         raise
-    if (release.get("tag_name") != TAG or release.get("prerelease") is not False
-            or release.get("draft") is not False):
-        raise ValueError("未找到相符的扩展正式版")
+    if (not isinstance(release, dict) or release.get("tag_name") != TAG
+            or release.get("prerelease") is not False or release.get("draft") is not False
+            or not app_updater._windows_release(release)):
+        raise ValueError("未找到相符的 Windows 正式版")
 
     def get(name, limit):
-        url = f"{app_updater.RELEASES}/download/{TAG}/{name}"
-        items = [a for a in release["assets"] if a["name"] == name]
-        if (len(items) != 1 or items[0]["state"] != "uploaded" or
-                items[0]["browser_download_url"] != url or not 0 < items[0]["size"] <= limit):
+        items = [a for a in release["assets"] if isinstance(a, dict) and a.get("name") == name]
+        if len(items) != 1:
+            raise ValueError("缺少唯一的扩展文件或校验文件")
+        item = items[0]
+        url = item.get("browser_download_url")
+        if (item.get("state") != "uploaded" or type(item.get("size")) is not int
+                or not 0 < item["size"] <= limit
+                or url not in (f"{app_updater.RELEASES}/download/{escaped}/{name}",
+                               f"{app_updater.RELEASES}/download/{TAG}/{name}")):
             raise ValueError("官方仓库附件不完整")
         with windows_update.urlopen(Request(url, headers={"User-Agent": "MusicWorkbench"}), timeout=18) as r:
             if not windows_update.trusted(r.geturl()):
                 raise ValueError("附件下载地址不可信")
             data = r.read(limit+1)
-        if (len(data) != items[0]["size"] or
-                "sha256:"+hashlib.sha256(data).hexdigest() != items[0].get("digest")):
+        if (len(data) != item["size"] or
+                "sha256:"+hashlib.sha256(data).hexdigest() != item.get("digest")):
             raise ValueError("扩展文件与 GitHub 摘要不一致")
         return data
 
@@ -167,6 +175,8 @@ class Store:
                     os.fsync(f.fileno())
                 check_package(read_limit(temp))
                 os.replace(temp, self.package)
+                # Verify the final path before the UI offers to enable code.
+                check_package(read_limit(self.package))
             finally:
                 temp.unlink(missing_ok=True)
 

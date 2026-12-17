@@ -1,9 +1,9 @@
-name: Build MusicWorkbench 0.3.8 for Windows x64
+name: Build MusicWorkbench 0.4.0 for Windows x64
 on:
   workflow_dispatch:
   push:
-    branches: [dev/windows-0.3.8]
-    paths: ['src/**', 'packaging/windows/**', 'packaging/v0.2-local/installer.iss', 'validation/windows/**', '.github/workflows/build-windows.yml']
+    branches: [dev/windows-0.4.0]
+    paths: ['src/**', 'extensions/navidrome/**', 'packaging/windows/**', 'packaging/v0.2-local/installer.iss', 'validation/windows/**', '.github/workflows/build-windows.yml']
 permissions:
   contents: read
 jobs:
@@ -29,6 +29,12 @@ jobs:
           if ((Get-FileHash inno.exe).Hash -ne '8a5a6711c3766a6e5fb74f280ba0e3551e719ce94538d901fdbd1f8f9920b3f0') { throw 'Inno checksum' }
           $p = Start-Process .\inno.exe -ArgumentList '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /DIR=C:\Inno7 /TYPE=full' -Wait -PassThru
           if ($p.ExitCode -ne 0 -or !(Test-Path C:\Inno7\Languages\ChineseSimplified.isl)) { throw 'Inno installation' }
+      - name: Build and verify the separate optional Navidrome ZIP
+        run: |
+          python packaging/windows/build_extension.py --output build/extensions
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python validation/windows/test_navidrome.py
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
       - name: Build portable ZIP
         run: |
           python packaging/windows/build_portable.py --output build/portable
@@ -41,8 +47,8 @@ jobs:
           if ($recipe -notcontains 'AppId={{536C28F7-AC48-4543-A0DE-918B0E87D7CB}') { throw 'Unexpected AppId' }
       - name: Check upgrade, normal startup, codecs, frozen and source suites
         run: |
-          curl.exe --retry 3 -fsSL https://github.com/DSHwithdsh/music-workbench-portable/releases/download/v0.3.7%2Bwindows/MusicWorkbench-0.3.7-Setup-x64.exe -o previous.exe
-          python validation/windows/verify_release.py --previous-setup previous.exe --previous-version 0.3.7 --previous-sha256 3662597c041dc0dfd8ba58a4cc785275d97ba04a6e39db6c7f0777a86f4def71 --zip build/portable/MusicWorkbench-0.3.8-Portable-Windows-x64.zip --setup build/installer/release/MusicWorkbench-0.3.8-Setup-x64.exe --output build/check
+          curl.exe --retry 3 -fsSL https://github.com/DSHwithdsh/music-workbench-portable/releases/download/v0.3.8%2Bwindows/MusicWorkbench-0.3.8-Setup-x64.exe -o previous.exe
+          python validation/windows/verify_release.py --previous-setup previous.exe --previous-version 0.3.8 --previous-sha256 b0604744ee615ef8fd9b60b9d583f150a0c890b7aeadfd7e3fb1baa60a8cb9fa --zip build/portable/MusicWorkbench-0.4.0-Portable-Windows-x64.zip --setup build/installer/release/MusicWorkbench-0.4.0-Setup-x64.exe --output build/check
       - name: Collect source failures independently of frozen checks
         if: failure()
         run: |
@@ -67,9 +73,10 @@ jobs:
             build/check/**/logs/*.json
       - uses: actions/upload-artifact@v4
         with:
-          name: MusicWorkbench-0.3.8-Windows-x64
+          name: MusicWorkbench-0.4.0-Windows-x64
           if-no-files-found: error
           path: |
             build/portable/*.zip*
             build/portable/MusicWorkbench/BUILD-INFO.json
             build/installer/release/*.exe*
+            build/extensions/*.zip*

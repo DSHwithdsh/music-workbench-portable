@@ -85,7 +85,7 @@ class ExtensionCenter:
         self.message.pack(side="bottom", fill="x", pady=px(6, 0))
         self.intro = ttk.Frame(page, padding=px(12, 8))
         for headline, detail in [
-            ("01    安装并启用", "使用配套的独立 ZIP，或从官方 GitHub 获取。未启用时不启动扩展进程。"),
+            ("01    安装并启用", "按需下载并校验扩展，也可选本地 ZIP。需已有 Navidrome 服务器。"),
             ("02    选择服务器和曲库", "支持多个独立连接。只搜索和试听时可留空目标目录。"),
             ("03    验证目录后入库", "支持本机或局域网共享文件夹。自动入库默认关闭，不会搬运已有曲库。")]:
             ttk.Label(self.intro, text=headline, font=("Microsoft YaHei UI", 11, "bold")).pack(
@@ -118,13 +118,13 @@ class ExtensionCenter:
         active = self.worker is not None
         version = "v"+NAVIDROME["version"]
         self.state.set((version+"  ·  已启用") if active else
-                       ("未安装" if not installed else ("未运行" if self.store.enabled.exists() else "已停用")))
+                       ("未安装" if not installed else ("未运行" if self.store.enabled.exists() else "已安装 · 未启用")))
         self.indicator.configure(foreground=GOOD if active else MUTED)
         if self.installing:
             ttk.Label(self.actions, text="正在核验扩展包…", style="ExtCard.TLabel").pack(side="right")
         elif not installed:
             button(self.actions, "从本地 ZIP 安装", self.install_local)
-            button(self.actions, "从 GitHub 下载", self.install_online, accent=True, pad=self.px(6))
+            button(self.actions, "从 GitHub 下载并安装", self.install_online, accent=True, pad=self.px(6))
         else:
             if active or self.store.enabled.exists():
                 button(self.actions, "停用", self.disable)
@@ -146,8 +146,11 @@ class ExtensionCenter:
         self.install(None)
 
     def install(self, path):
+        source = ("将读取所选的本地 ZIP。" if path else
+                  "将从工作台官方 GitHub 发布页下载扩展 ZIP，核对 SHA-256 后自动安装。")
         if self.installing or not messagebox.askokcancel(
-                "安装 Navidrome 扩展", PERMISSIONS+"\n\n安装后仍需单独启用。", parent=self.root):
+                "安装 Navidrome 扩展", source+"\n\n"+PERMISSIONS+
+                "\n\n仅安装扩展，不安装服务器。安装后仍需单独启用。", parent=self.root):
             return
         self.installing = True
         self.render()
@@ -251,7 +254,7 @@ class ExtensionCenter:
                         self.note(error, True)
                     else:
                         self.store.install(data)
-                        self.note("已完成核验和安装。点「启用」开始设置。")
+                        self.note("安装完成，SHA-256 和扩展文件均已验证。点「启用」开始设置。")
                 except ValueError as e:
                     self.note(str(e)[:120], True)
                 except Exception:

@@ -76,40 +76,70 @@ class System(unittest.TestCase):
         self.assertFalse(self.store.active())
 
     def test_official_feed_validation(self):
-        api = f"https://api.github.com/repos/{app_updater.REPOSITORY}/releases/tags/{host.TAG}"
-        prefix = f"{app_updater.RELEASES}/download/{host.TAG}/"
+        self.assertEqual(host.TAG, f"v{app_updater.APP_VERSION}+windows")
+        tag = f"v{app_updater.APP_VERSION}%2Bwindows"
+        api = f"https://api.github.com/repos/{app_updater.REPOSITORY}/releases/tags/{tag}"
+        prefix = f"{app_updater.RELEASES}/download/{tag}/"
         side = self.package.with_name(host.NAME+".sha256").read_bytes()
         bodies = {prefix+host.NAME:self.data, prefix+host.NAME+".sha256":side}
+        requested = []
         def release():
+            files = bodies.copy()
+            for suffix in ("Setup-x64.exe", "Portable-Windows-x64.zip"):
+                name = f"MusicWorkbench-{app_updater.APP_VERSION}-{suffix}"
+                files[prefix+name] = b"installer or portable"
+                files[prefix+name+".sha256"] = b"installer or portable checksum"
             return dict(draft=False, prerelease=False, tag_name=host.TAG,
                         assets=[dict(name=url.split("/")[-1], browser_download_url=url,
                                      digest="sha256:"+hashlib.sha256(data).hexdigest(),
-                                     size=len(data),state="uploaded") for url,data in bodies.items()])
+                                     size=len(data),state="uploaded") for url,data in files.items()])
         def fetch(request,timeout):
             url = request.full_url
-            return FakeResponse(json.dumps(feed).encode() if url==api else bodies[url], url)
+            requested.append(url)
+            return FakeResponse(json.dumps(feed).encode() if url==api else bodies[url.replace("+","%2B")], url)
         with patch("windows_update.urlopen",side_effect=fetch):
             feed=release()
             self.assertEqual(host.download_package(),self.data)
-            for field,value in (("draft",True),("prerelease",True),("tag_name","v0.4.0+windows")):
+            self.assertEqual(requested,[api,prefix+host.NAME+".sha256",prefix+host.NAME])
+            for item in feed["assets"]:
+                item["browser_download_url"] = item["browser_download_url"].replace("%2B","+")
+            self.assertEqual(host.download_package(),self.data)
+            for field,value in (("draft",True),("prerelease",True),("tag_name","ext-navidrome-v1.0.0"),
+                                ("tag_name",host.TAG.replace("+windows","+macos"))):
                 feed=release()
                 feed[field]=value
                 with self.assertRaises(ValueError):
                     host.download_package()
             for field,value in (("digest","sha256:"+"0"*64),("state","new"),
-                                ("size",host.MAX_PACKAGE+1),("browser_download_url","https://example.invalid/x")):
+                                ("size",host.MAX_PACKAGE+1),("browser_download_url","https://example.invalid/x"),
+                                ("browser_download_url",prefix.replace("windows","macos")+host.NAME)):
                 feed=release()
                 feed["assets"][0][field]=value
                 with self.assertRaises(ValueError):
                     host.download_package()
+            for idx in (0,1,2,4):
+                feed=release()
+                feed["assets"].pop(idx)
+                with self.assertRaises(ValueError):
+                    host.download_package()
             feed=release()
-            feed["assets"].pop()
+            feed["assets"].append(feed["assets"][0])
             with self.assertRaises(ValueError):
                 host.download_package()
             bodies[prefix+host.NAME+".sha256"]=b"0"*64+b"  "+host.NAME.encode()
             feed=release()
             with self.assertRaises(ValueError):
                 host.download_package()
+
+    def test_install_checks_final_path_before_reporting_success(self):
+        read = host.read_limit
+        def final_read(path):
+            return b"changed after write" if path == self.store.package else read(path)
+        with patch.object(host,"read_limit",side_effect=final_read):
+            with self.assertRaises(ValueError):
+                self.store.install(self.data)
+        self.assertFalse(self.store.active())
+        self.assertFalse(self.store.enabled.exists())
 
     def test_profile_and_purpose_bound_vault(self):
         a, b = uid(), uid()
