@@ -1,6 +1,12 @@
 # Windows 0.4.0 · Navidrome 扩展开发与复验
 
-安装器、便携包和 Navidrome 扩展随 [Windows 0.4.0](https://github.com/DSHwithdsh/music-workbench-portable/releases/tag/v0.4.0%2Bwindows) 一同发布。先阅读[使用说明](../使用说明.md)和[首轮候选版测试](../validation/windows/v0.4.0-local.json)。该记录中的两个主程序是加入同页下载前的候选包，正式包请以 GitHub 发布附件及其校验文件为准。**SMB 限制**　这台 Windows 11 机器上，打包程序访问本机 SMB 共享时收到 WinError 65。源码进程已通过同目录访问和普通命名共享入库。该区别还需要在另一台 Windows 和实际 Mac mini 共享上复核。
+安装器、便携包和 Navidrome 扩展随 [Windows 0.4.0](https://github.com/DSHwithdsh/music-workbench-portable/releases/tag/v0.4.0%2Bwindows) 一同发布。按[使用说明](../使用说明.md)安装主程序。需要 Navidrome 时，在「扩展中心」点击「从 GitHub 下载并安装」，确认后才会下载独立组件。安装完成后可单独启用。
+
+- [正式发行文件与 SHA-256](../validation/releases/v0.4.0+windows.json)记录本次公开的六个附件，发布源提交为 `b8af10e`。
+- [正式版验收](../validation/windows/v0.4.0-release.json)包含两个发行包的隔离升级、回滚、本地入库和公开下载结果。[Windows 工作流](https://github.com/DSHwithdsh/music-workbench-portable/actions/runs/50151718359)已通过。在线安装在隔离的源码界面中复验，两个发行包分别验证扩展进程和文件交付。
+- [首轮候选版测试](../validation/windows/v0.4.0-local.json)保留加入同页下载前的测试结果。请用正式版清单校验下载文件。
+
+**SMB 限制**　这台 Windows 11 机器上，打包程序访问本机 SMB 共享时收到 WinError 65。源码进程已通过同目录访问和普通命名共享入库。该区别还需要在另一台 Windows 和实际 Mac mini 共享上复核。
 
 ## 开发边界
 
@@ -72,12 +78,14 @@ $common = @('--app', $app, '--server', $server, '--package', $zip)
 
 公开后用 `extension_desktop.py --live-release @common --output build/live-desktop` 复验按需安装、用户取消、校验失败后重试、单独启用、连接测试库和退出。只从官方仓库获取扩展，其余使用合成数据和回环服务器。
 
+需要在一次性 Windows 测试机上验证已发布的附件时，可手动运行 `build-windows.yml`，选择分支 `dev/windows-0.4.0` 和选项 `verify_published`。该模式跳过打包，只对已核验的安装版、便携版和独立扩展做检查。它在 GitHub 托管机中执行标准安装和卸载，用既有的本机管理共享比较两种扩展进程，再从源码界面触发在线安装。不会创建共享、注册 Navidrome 服务或上传测试机文件。
+
 ## 后续验收
 
 本地演示脚本为 `validation/windows/extension_demo.py`，沿用 `--app`、`--package`、`--server` 和单独的 `--work` 临时根目录。仅接受本次已校验的服务端可执行文件。演示明确征得同意后创建一次性测试曲库和 10 首合成歌曲，先发送其中 3 首。退出时清理临时数据。加 `--verify` 可自动验证 3 首歌曲在服务器上可查询且内容摘要一致。不要在此演示中添加真实文件或账号。
 
 本轮另用没有内嵌歌词的合成歌曲分别验证主歌词文件。服务器能读到同名 LRC 的 100 毫秒起始时间、同名 TTML 的 200 毫秒起始时间。仅提供 `.ja.lrc` 和 `.zh-Hans.lrc` 时文件内容一致，但测试实例返回 0 组歌词。需要服务器显示时，请保留同名主歌词或内嵌歌词。
 
-- 在第二台 Windows 11 上复跑打包版共享探针。此机最小 PyInstaller 测试程序的 `GetFileAttributesW` 也收到 65，未得到足以归因的系统事件。不可据此认定所有局域网共享都会失败，也不可将源码版通过计为交付包通过。
+- 在第二台 Windows 11 上复跑打包版共享探针。此机最小 PyInstaller 程序和独立 C# 程序调用 `GetFileAttributesW` 均收到 65。C# 对照测试的系统文件跟踪记录为 `STATUS_NETWORK_OPEN_RESTRICTION`，同一文件用普通 Python 经共享访问及直接访问本地路径都成功。没有证据能指认特定安全产品或策略。不可据此认定所有局域网共享都会失败，也不可将源码版通过计为交付包通过。
 - Windows → Mac mini 的联调需独立测试曲库、普通 SMB 共享和受限测试账号，分别核对扫描权限、目录可见性、长路径和 Unicode 名称。不要对实际曲库试写。确认之前保留此项为未测。
 - 干净 Windows VM 复验 MSI 按预期安装、卸载与服务行为。真实 WSL 和 Apple 登录完全独立，本轮没有启动真实下载会话。

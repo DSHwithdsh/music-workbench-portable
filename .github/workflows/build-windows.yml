@@ -1,13 +1,41 @@
 name: Build MusicWorkbench 0.4.0 for Windows x64
 on:
   workflow_dispatch:
+    inputs:
+      verify_published:
+        description: 'Only test the published Windows 0.4.0 packages and optional extension on a disposable runner'
+        type: boolean
+        required: false
+        default: false
   push:
     branches: [dev/windows-0.4.0]
     paths: ['src/**', 'extensions/navidrome/**', 'packaging/windows/**', 'packaging/v0.2-local/installer.iss', 'validation/windows/**', '.github/workflows/build-windows.yml']
 permissions:
   contents: read
 jobs:
+  published-extension:
+    if: github.event_name == 'workflow_dispatch' && inputs.verify_published
+    runs-on: windows-2025
+    timeout-minutes: 15
+    env:
+      PYTHONUTF8: '1'
+      PYTHONDONTWRITEBYTECODE: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.14.7'
+          architecture: x64
+      - name: Check public downloads, setup and uninstall, on-demand installation and loopback SMB
+        shell: pwsh
+        run: |
+          python -m pip install mutagen==1.48.1
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          ./validation/windows/check_published_extension.ps1
   windows:
+    if: ${{ !inputs.verify_published }}
     runs-on: windows-2025
     timeout-minutes: 45
     env:

@@ -1,0 +1,422 @@
+{
+  "version": "0.4.0",
+  "upgrade_from": "0.3.8",
+  "archives": {
+    "MusicWorkbench-0.4.0-Setup-x64.exe": {
+      "bytes": 209936581,
+      "sha256": "80e79c6bc6c195d7fc41d4a2b1a0d6dcc653160fe622af3d29720c83241575fb"
+    },
+    "MusicWorkbench-0.4.0-Portable-Windows-x64.zip": {
+      "bytes": 250815825,
+      "sha256": "fc7189fe755e6beff1aa51859c36601ffa883b29ca52abc520de8bd20e63c0d7"
+    },
+    "mw-ext-navidrome-1.0.0-windows-x64.zip": {
+      "bytes": 60558,
+      "sha256": "16d5ec8b4d547833d3ce5992d8b598cd2f7f5c70cf3b409f6da34e9514c3022f"
+    }
+  },
+  "settings_preserved": true,
+  "variants": {
+    "installer": {
+      "manifest_files": 746,
+      "source_files": 37,
+      "gui_pages": [
+        "discover",
+        "library",
+        "tags",
+        "queue",
+        "convert",
+        "extensions",
+        "settings"
+      ],
+      "codec_outputs": 2,
+      "frozen_tests": {
+        "run": 171,
+        "skipped": [
+          "test_wsl_exec_argument_and_session_fidelity"
+        ]
+      },
+      "normal_launch": {
+        "previous_seen_retained": true,
+        "first_launch_visible": true,
+        "close_button_or_window": "WM_CLOSE",
+        "second_launch_suppressed": true,
+        "version": "0.4.0"
+      }
+    },
+    "portable": {
+      "manifest_files": 745,
+      "source_files": 37,
+      "gui_pages": [
+        "discover",
+        "library",
+        "tags",
+        "queue",
+        "convert",
+        "extensions",
+        "settings"
+      ],
+      "codec_outputs": 2,
+      "frozen_tests": {
+        "run": 171,
+        "skipped": [
+          "test_wsl_exec_argument_and_session_fidelity"
+        ]
+      },
+      "normal_launch": {
+        "previous_seen_retained": true,
+        "first_launch_visible": true,
+        "close_button_or_window": "WM_CLOSE",
+        "second_launch_suppressed": true,
+        "version": "0.4.0"
+      }
+    }
+  },
+  "source_tests": {
+    "run": 236,
+    "skipped": [
+      "test_wsl_exec_argument_and_session_fidelity"
+    ]
+  },
+  "tested_on": "2026-12-17",
+  "platform": "Windows 11 Pro x64 10.0.26200",
+  "scope": "isolated Windows builds with synthetic data. Local Navidrome test servers and public GitHub Downloads.",
+  "version_base": "b51ec2c",
+  "source": "b8af10e96116154caad204eae9e91313a370a6b8",
+  "upgrade_installation_mode": "Inno /PORTABLE=1 in a fresh path; no system registration",
+  "real_login_test": false,
+  "wsl_probe": "not requested; existing WSL session not used",
+  "update_handoff": {
+    "portable": {
+      "client": "0.3.8",
+      "target": "0.4.0",
+      "feed": "offline fixture",
+      "selected": "MusicWorkbench-0.4.0-Portable-Windows-x64.zip",
+      "real_helper": true,
+      "restarted": true,
+      "deleted_download": true,
+      "deleted_staging": true,
+      "settings_unchanged": true,
+      "only_retained_backup": "0.3.8"
+    },
+    "installer": {
+      "client": "0.3.8",
+      "target": "0.4.0",
+      "feed": "offline fixture",
+      "selected": "MusicWorkbench-0.4.0-Setup-x64.exe",
+      "real_helper": true,
+      "restarted": true,
+      "deleted_download": true,
+      "deleted_staging": true,
+      "settings_unchanged": true,
+      "only_retained_backup": "0.3.8"
+    }
+  },
+  "update_faults": {
+    "both_variants": true,
+    "sequence": [
+      "0.3.7",
+      "0.3.8",
+      "0.4.0"
+    ],
+    "legacy_backup": true,
+    "failed_probe_rolled_back": true,
+    "retry_succeeded": true,
+    "preserved": [
+      "synthetic DPAPI entries",
+      "service record fixture",
+      "settings",
+      "library",
+      "extension state",
+      "AMDL config"
+    ]
+  },
+  "server_probe": {
+    "release": "0.65.0",
+    "artifact_sha256": {
+      "navidrome_0.65.0_windows_amd64.zip": "ab3774892fffa92efaf7866a3b64125b8cac2e84c1cf56ed031e8953cf5af7d8",
+      "navidrome_0.65.0_windows_amd64_installer.msi": "06936edfd69ab0cf9f2d806678d1dffcdebc111fa75ba8716003f889bc8aa31a"
+    },
+    "authenticode_msi": "NotSigned",
+    "msi_tables": {
+      "ND_PORT": 4533,
+      "ND_DATAFOLDER": "C:\\ProgramData\\Navidrome",
+      "ND_MUSICFOLDER": "C:\\Music",
+      "service": "Navidrome",
+      "type": 16,
+      "start": 2,
+      "control": 163
+    },
+    "extracted_exe_sha256": "144ccf386f4f705f1737282bd373ab53bd0be7643cd83fd876d0b63b050c10d1",
+    "identical_zip_and_msi_executable": true,
+    "admin_image_only": true,
+    "windows_service_installed": false
+  },
+  "navidrome": {
+    "extension": "1.0.0",
+    "package_separate": true,
+    "zip_only_pins_checked": true,
+    "unit_fault_tests": {
+      "run": 37,
+      "failed": 0
+    },
+    "source_desktop": {
+      "empty": true,
+      "cancel_before_network": true,
+      "bad_download_rejected": true,
+      "installed_on_request": "fixture",
+      "installed": true,
+      "offline_reinstall": true,
+      "enabled": true,
+      "login": true,
+      "library": true,
+      "manual": true,
+      "queue": true,
+      "search": true,
+      "details": true,
+      "disabled_seconds": 0.505,
+      "window_exit_stopped_worker": true,
+      "wsl_probes": 0
+    },
+    "idle_interpreter_audit": [
+      {
+        "state": "not-installed",
+        "seconds": 180.49,
+        "python_audit": {
+          "socket.connect": 0,
+          "socket.getaddrinfo": 0,
+          "subprocess.Popen": 0
+        },
+        "ui_exceptions": 0,
+        "worker_created": false,
+        "loaded_extension": false
+      },
+      {
+        "state": "disabled",
+        "seconds": 180.71,
+        "python_audit": {
+          "socket.connect": 0,
+          "socket.getaddrinfo": 0,
+          "subprocess.Popen": 0
+        },
+        "ui_exceptions": 0,
+        "worker_created": false,
+        "loaded_extension": false
+      }
+    ],
+    "delivery": "on-demand extension ZIP + sidecar, same Windows release; verified before install and on final readback",
+    "local_frozen_worker": {
+      "portable": {
+        "host": "frozen",
+        "topology": "local",
+        "pinned_zip": true,
+        "separate_install": true,
+        "server_version": "0.65.0 (b2debbb3)",
+        "real_probe_admin_guest": true,
+        "api_key_read_only": true,
+        "unique_album_tracks": 10,
+        "receipts": 3,
+        "switched_target_retained": true,
+        "preserved_art_lyrics_track_disc": true,
+        "guest_and_admin_profiles": 2,
+        "search_play_and_stop": true,
+        "lyrics_returned": 1,
+        "server_reads_lrc": true,
+        "server_reads_ttml": true,
+        "language_suffix_only_groups": 0,
+        "real_freac_flac_aac_only_flac_sent": true,
+        "manual_preview_duplicate_conflict": true,
+        "offline_recovery_after_termination": true,
+        "no_plain_credentials_in_storage_or_replies": true,
+        "uninstall_reinstall_remove_keeps_music_and_servers": true,
+        "offline_cli_backup_restore": true
+      },
+      "installer": {
+        "host": "frozen",
+        "topology": "local",
+        "pinned_zip": true,
+        "separate_install": true,
+        "server_version": "0.65.0 (b2debbb3)",
+        "real_probe_admin_guest": true,
+        "api_key_read_only": true,
+        "unique_album_tracks": 10,
+        "receipts": 3,
+        "switched_target_retained": true,
+        "preserved_art_lyrics_track_disc": true,
+        "guest_and_admin_profiles": 2,
+        "search_play_and_stop": true,
+        "lyrics_returned": 1,
+        "server_reads_lrc": true,
+        "server_reads_ttml": true,
+        "language_suffix_only_groups": 0,
+        "real_freac_flac_aac_only_flac_sent": true,
+        "manual_preview_duplicate_conflict": true,
+        "offline_recovery_after_termination": true,
+        "no_plain_credentials_in_storage_or_replies": true,
+        "uninstall_reinstall_remove_keeps_music_and_servers": true,
+        "offline_cli_backup_restore": true
+      }
+    },
+    "frozen_app_lifetime": {
+      "portable": {
+        "disabled": true,
+        "enabled": true,
+        "abrupt": true
+      },
+      "installer": {
+        "disabled": true,
+        "enabled": true,
+        "abrupt": true
+      }
+    },
+    "kill_during_write": {
+      "portable": {
+        "bytes_total": 43601733,
+        "interrupted_after_bytes": 1048576,
+        "partial_invisible": true,
+        "same_file_resumed": true,
+        "sha256_identical": true,
+        "concurrent_file_unchanged": true,
+        "source_unchanged": true,
+        "retained_unpublished_partial": true
+      },
+      "installer": {
+        "bytes_total": 43601733,
+        "interrupted_after_bytes": 1048576,
+        "partial_invisible": true,
+        "same_file_resumed": true,
+        "sha256_identical": true,
+        "concurrent_file_unchanged": true,
+        "source_unchanged": true,
+        "retained_unpublished_partial": true
+      }
+    },
+    "previous_candidate_smb_evidence": "3fbfc8e, same plugin bytes, no SMB changes in the release build",
+    "smb_source": {
+      "named_share": {
+        "host": "source",
+        "topology": "loopback named SMB",
+        "pinned_zip": true,
+        "separate_install": true,
+        "server_version": "0.65.0 (b2debbb3)",
+        "real_probe_admin_guest": true,
+        "api_key_read_only": true,
+        "unique_album_tracks": 10,
+        "receipts": 3,
+        "switched_target_retained": true,
+        "preserved_art_lyrics_track_disc": true,
+        "guest_and_admin_profiles": 2,
+        "search_play_and_stop": true,
+        "lyrics_returned": 1,
+        "real_freac_flac_aac_only_flac_sent": true,
+        "manual_preview_duplicate_conflict": true,
+        "offline_recovery_after_termination": true,
+        "no_plain_credentials_in_storage_or_replies": true,
+        "uninstall_reinstall_remove_keeps_music_and_servers": true,
+        "offline_cli_backup_restore": true
+      },
+      "admin_share": {
+        "host": "source",
+        "topology": "loopback SMB",
+        "pinned_zip": true,
+        "separate_install": true,
+        "server_version": "0.65.0 (b2debbb3)",
+        "real_probe_admin_guest": true,
+        "api_key_read_only": true,
+        "unique_album_tracks": 10,
+        "receipts": 3,
+        "switched_target_retained": true,
+        "preserved_art_lyrics_track_disc": true,
+        "guest_and_admin_profiles": 2,
+        "search_play_and_stop": true,
+        "lyrics_returned": 1,
+        "server_reads_lrc": true,
+        "server_reads_ttml": true,
+        "language_suffix_only_groups": 0,
+        "real_freac_flac_aac_only_flac_sent": true,
+        "manual_preview_duplicate_conflict": true,
+        "offline_recovery_after_termination": true,
+        "no_plain_credentials_in_storage_or_replies": true,
+        "uninstall_reinstall_remove_keeps_music_and_servers": true,
+        "offline_cli_backup_restore": true
+      }
+    },
+    "same_share_comparison": {
+      "portable": {
+        "root": "isolated loopback SMB",
+        "host_marker_match": true,
+        "frozen": {
+          "accepted": false,
+          "winerror": 65,
+          "no_new_files_or_binding": true
+        },
+        "source": {
+          "accepted": true,
+          "delivered_and_confirmed": true,
+          "local_alias_no_recopy": true
+        }
+      },
+      "installer": {
+        "root": "isolated loopback SMB",
+        "host_marker_match": true,
+        "frozen": {
+          "accepted": false,
+          "winerror": 65,
+          "no_new_files_or_binding": true
+        },
+        "source": {
+          "accepted": true,
+          "delivered_and_confirmed": true,
+          "local_alias_no_recopy": true
+        }
+      }
+    },
+    "independent_smb_minimal_reproduction": {
+      "source_get_file_attributes": "ok",
+      "pyinstaller_get_file_attributes_winerror": 65,
+      "old_0.3.8_gui_smoke_unc_output": "WinError 65",
+      "root_cause": "under investigation at publication"
+    },
+    "limits": [
+      "SMB access is denied for the packaged builds on this Windows host. No fallback, write or binding on denial.",
+      "Windows to Mac mini and a clean Windows VM service install/uninstall have not been tested.",
+      "The downloader input and pre-release update HTTP feed were synthetic. The online extension installer used a real public download in the source GUI. Neither production accounts nor personal music were used.",
+      "Windows preview API was exercised without an acoustic listening test.",
+      "Language-suffixed lyrics were copied byte for byte but the 0.65.0 default fixture returned zero groups for suffix-only files. Plain LRC and TTML were verified separately."
+    ],
+    "public_download_gui": {
+      "empty": true,
+      "cancel_before_network": true,
+      "bad_download_rejected": true,
+      "installed_on_request": "github",
+      "installed": true,
+      "enabled": true,
+      "login": true,
+      "library": true,
+      "manual": true,
+      "queue": true,
+      "search": true,
+      "details": true,
+      "disabled_seconds": 0.196,
+      "window_exit_stopped_worker": true,
+      "wsl_probes": 0
+    }
+  },
+  "post_release": {
+    "live_release": "v0.4.0+windows",
+    "release_source": "b8af10e96116154caad204eae9e91313a370a6b8",
+    "windows_workflow": 50151718359,
+    "workflow_status": "success",
+    "previous_client": "0.3.8",
+    "previous_client_live": "update_available",
+    "current_client_live": "up_to_date",
+    "original_038_module_download_verified": [
+      "portable",
+      "installer"
+    ],
+    "current_extension_module_download_verified": true,
+    "all_six_public_assets_verified": true,
+    "global_latest_unchanged": "v0.3.4",
+    "early_poll_returned_previous_tag": true
+  }
+}
