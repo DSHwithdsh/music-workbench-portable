@@ -25,10 +25,8 @@ def main():
         temp = Path(temp)
         app, data, vault = svc.layout()
         port = 23831
-        test = Server(app/"Navidrome.exe",temp/"case")
-        music = test.base/"曲库 Test & Music"
+        music = temp/"曲库 Test & Music"
         music.mkdir()
-        test.url = "http://127.0.0.1:"+str(port)
         assert svc.probe(port,str(music))["mode"] == "new"
         print("PASS clean runner, local path and disk checks")
         packages = []
@@ -47,6 +45,8 @@ def main():
             assert (data/"navidrome.db").exists()
         svc.install(packages[0],port,music,rel.OLDER)
         try:
+            test = Server(app/"Navidrome.exe",temp/"case")
+            test.url = "http://127.0.0.1:"+str(port)
             assert svc.probe(port)["mode"] == "existing"
             assert svc.owned()["version"] == rel.OLDER
             assert svc.listeners(port) == [["127.0.0.1",str(port)]]
