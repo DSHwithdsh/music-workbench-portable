@@ -69,6 +69,8 @@ def extract_dependencies(baseline, payload):
 def freeze(source, payload, work, notes):
     # Both entry points ship the same local modules, including diagnostic suites.
     module_args = [f"--hidden-import={path.stem}" for path in sorted(source.glob("*.py"))]
+    module_args.extend("--hidden-import="+m for m in ("winreg", "ssl", "http.client", "stat", "getpass",
+                                                      "ctypes.wintypes", "struct", "ntpath", "shlex", "unicodedata"))
     module_args.extend(["--hidden-import=sqlite3", "--hidden-import=winsound", "--collect-submodules", "mutagen", "--copy-metadata", "mutagen"])
     subprocess.run(
         [
@@ -138,7 +140,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, required=True, help="New output directory")
     parser.add_argument("--baseline-zip", type=Path, help="Existing copy of the published ZIP")
-    parser.add_argument("--version", default="0.4.0")
+    parser.add_argument("--version", default="0.4.1")
     args = parser.parse_args()
     if len(args.version.split(".")) != 3 or not all(
         part.isascii() and part.isdecimal() for part in args.version.split(".")

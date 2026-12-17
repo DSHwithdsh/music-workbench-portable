@@ -11,6 +11,7 @@ from nd_engine import Engine, clean_error
 def run(stream, output, hello, store, ffmpeg, limit):
     inbox = queue.Queue(128)
     stop = threading.Event()
+    cancel = threading.Event()
 
     def receive():
         try:
@@ -20,6 +21,9 @@ def run(stream, output, hello, store, ffmpeg, limit):
                     return
                 message = json.loads(raw)
                 del raw
+                if message.get("op") == "cancel_action":
+                    cancel.set()
+                    continue
                 inbox.put_nowait(message)
                 del message
         finally:
@@ -34,6 +38,8 @@ def run(stream, output, hello, store, ffmpeg, limit):
         output.flush()
 
     engine = Engine(store, ffmpeg, stop)
+    engine.progress = lambda data: send("progress", result=data)
+    engine.cancel = cancel
     threading.Thread(target=receive, daemon=True).start()
     try:
         send("hello", hello["id"], engine.status())
@@ -47,10 +53,13 @@ def run(stream, output, hello, store, ffmpeg, limit):
             requested = msg is not None
             if requested:
                 op, mid = msg["op"], msg["id"]
+                cancel.clear()
                 try:
                     value = engine.handle(op, msg["args"])
                     send(op, mid, result=value)
                     changed |= op in ("add", "remove", "pause", "auto", "enqueue", "skip", "test", "retry", "relogin")
+                except (InterruptedError,TaskCanceled):
+                    send(op, mid, error="已取消操作。已核验的文件保留，未完成的项目可以重新预览。")
                 except Exception as exc:
                     send(op, mid, error=clean_error(exc))
                 finally:

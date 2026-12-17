@@ -33,6 +33,12 @@ def self_test(report_path):
 
 
 def main():
+    if sys.argv[1:2] == ["--navidrome-setup"]:
+        try:
+            from extension_host import run_service_setup
+            raise SystemExit(run_service_setup(sys.argv[2:]))
+        except Exception:
+            raise SystemExit(30) from None
     if sys.argv[1:2] == ["--extension-worker"]:
         from extension_host import run_worker
         try:

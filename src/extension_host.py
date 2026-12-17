@@ -26,11 +26,13 @@ from credentials_store import _crypt
 from music_core import ROOT, Settings, atomic_json
 
 
-NAVIDROME_SHA256 = "16d5ec8b4d547833d3ce5992d8b598cd2f7f5c70cf3b409f6da34e9514c3022f"
-NAVIDROME = dict(id="navidrome", version="1.0.0", platform="windows-x64", api=1,
-                  modules=["nd_api", "nd_files", "nd_engine", "nd_worker"],
+NAVIDROME_SHA256 = "735a2068efcc6b2648ee9b9ad4d02b87afd42aa8df5208c3da6db85a0f6a6788"
+NAVIDROME = dict(id="navidrome", version="1.1.0", platform="windows-x64", api=1,
+                  modules=["nd_api", "nd_files", "nd_release", "nd_service", "nd_deploy", "nd_manage",
+                           "nd_trees", "nd_sftp", "nd_remote", "nd_sync", "nd_engine", "nd_worker"],
                   permissions=["archive:flac", "vault:profile", "library:read",
-                               "target:create", "navidrome:connect"])
+                               "target:create", "navidrome:connect", "playlist:write", "sync:confirm",
+                               "server:local-uac", "assistant:pair"])
 MAX_PACKAGE = 512 * 1024
 MAX_FRAME = 4 * 1024 * 1024
 NAME = "mw-ext-{id}-{version}-{platform}.zip".format(**NAVIDROME)
@@ -164,9 +166,8 @@ class Store:
         check_package(data)
         with self.lock:
             self.prepare(True)
-            if self.enabled.exists() and self.package.exists():
+            if self.active() and hashlib.sha256(read_limit(self.package)).hexdigest() == NAVIDROME_SHA256:
                 raise ValueError("请先停用组件")
-            self.enabled.unlink(missing_ok=True)
             temp = self.base/(uuid.uuid4().hex+".tmp")
             try:
                 with temp.open("xb") as f:
@@ -174,9 +175,28 @@ class Store:
                     f.flush()
                     os.fsync(f.fileno())
                 check_package(read_limit(temp))
-                os.replace(temp, self.package)
-                # Verify the final path before the UI offers to enable code.
-                check_package(read_limit(self.package))
+                previous = self.base/(uuid.uuid4().hex+".old")
+                existed = self.package.is_file()
+                if existed:
+                    with previous.open("xb") as old:
+                        old.write(read_limit(self.package))
+                        old.flush()
+                        os.fsync(old.fileno())
+                try:
+                    os.replace(temp,self.package)
+                except BaseException:
+                    previous.unlink(missing_ok=True)
+                    raise
+                try:
+                    check_package(read_limit(self.package))
+                    self.enabled.unlink(missing_ok=True)
+                except BaseException:
+                    if existed:
+                        os.replace(previous,self.package)
+                    else:
+                        self.package.unlink(missing_ok=True)
+                    raise
+                previous.unlink(missing_ok=True)
             finally:
                 temp.unlink(missing_ok=True)
 
@@ -372,6 +392,21 @@ def _pipe(read):
     handle = _winapi.GetStdHandle(_winapi.STD_INPUT_HANDLE if read else _winapi.STD_OUTPUT_HANDLE)
     fd = msvcrt.open_osfhandle(handle, os.O_BINARY | (os.O_RDONLY if read else os.O_WRONLY))
     return os.fdopen(fd, "rb" if read else "wb", buffering=0)
+
+
+def run_service_setup(args):
+    # Only this build's exact pinned bytes can cross the UAC boundary.
+    if not getattr(sys, "frozen", False) or sys.platform != "win32":
+        return 30
+    store = Store(Path(sys.executable).parent)
+    if not store.active():
+        return 30
+    modules = check_package(read_limit(store.package))
+    for name in ("nd_release", "nd_service"):
+        module = types.ModuleType(name)
+        sys.modules[name] = module
+        exec(modules[name], vars(module))
+    return module.elevated(args)
 
 
 def run_worker():

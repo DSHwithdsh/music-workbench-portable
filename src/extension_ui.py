@@ -17,11 +17,10 @@ LAYOUTS = {"专辑艺人 / 专辑 / 歌名": "artist", "专辑 / 歌名": "album
            "沿用本地目录": "relative", "自定义模板": "custom"}
 NAMES = dict(waiting="等待传输", offline="离线待重试", done="已入库", pending="已传输，待确认",
              conflict="文件冲突", error="需要处理", skip="已跳过")
-PERMISSIONS = ("仅发送你选择或确认自动入库的 FLAC，可附带歌词与封面。"
-               "扩展会连接指定的 Navidrome，读取曲库、搜索和试听，向验证过的目录新增文件，并按权限请求扫描。"
-               "登录信息仅在本机加密保存。\n\n"
-               "组件使用当前 Windows 用户权限独立运行。停用或卸载会停止扩展，保留连接和队列，"
-               "不会卸载服务器或删除音乐。")
+PERMISSIONS = ("可连接指定服务器、读写歌单和评分，向验证过的目录发布 FLAC、歌词和封面。"
+               "双向同步和服务器助手需另行设置。登录凭据在本机加密保存。\n\n"
+               "部署或升级本机服务时才会申请 Windows 管理员权限。"
+               "卸载组件保留连接、队列、音乐和服务器。")
 
 
 def button(parent, text, command, *, accent=False, side="left", pad=0):
@@ -53,7 +52,7 @@ class ExtensionCenter:
         self.page, self.app, self.root, self.px = page, app, app.root, app.px
         px = self.px
         self.store = Store()
-        self.worker = self.dialog = None
+        self.worker = self.dialog = self.tools_window = None
         self.callbacks = {}
         self.installs = queue.Queue()
         self.installing = self.closed = False
@@ -79,13 +78,13 @@ class ExtensionCenter:
         self.indicator.pack(side="left", padx=px(12))
         self.actions = ttk.Frame(title, style="ExtCard.TFrame")
         self.actions.pack(side="right")
-        ttk.Label(banner, text="连接现有音乐库，自动发送下载后的 FLAC，或从「我的音乐库」手动发送。",
+        ttk.Label(banner, text="部署本机服务器或连接已有曲库，管理歌单、传送 FLAC 和同步文件。",
                   style="ExtCard.TLabel", foreground=MUTED).pack(anchor="w", pady=px(5, 0))
         self.message = ttk.Label(page, textvariable=self.notice, style="Muted.TLabel", anchor="w")
         self.message.pack(side="bottom", fill="x", pady=px(6, 0))
         self.intro = ttk.Frame(page, padding=px(12, 8))
         for headline, detail in [
-            ("01    安装并启用", "按需下载并校验扩展，也可选本地 ZIP。需已有 Navidrome 服务器。"),
+            ("01    安装并启用", "可选配套 ZIP 或在线安装。服务器另行部署，现有服务器可直接连接。"),
             ("02    选择服务器和曲库", "支持多个独立连接。只搜索和试听时可留空目标目录。"),
             ("03    验证目录后入库", "支持本机或局域网共享文件夹。自动入库默认关闭，不会搬运已有曲库。")]:
             ttk.Label(self.intro, text=headline, font=("Microsoft YaHei UI", 11, "bold")).pack(
@@ -116,12 +115,25 @@ class ExtensionCenter:
         self.intro.pack_forget()
         installed = self.store.package.is_file()
         active = self.worker is not None
+        stale = False
+        if installed and not active:
+            from extension_host import NAVIDROME_SHA256
+            import hashlib
+            try:
+                stale = hashlib.sha256(read_limit(self.store.package)).hexdigest() != NAVIDROME_SHA256
+            except (OSError,ValueError):
+                stale = True
         version = "v"+NAVIDROME["version"]
         self.state.set((version+"  ·  已启用") if active else
                        ("未安装" if not installed else ("未运行" if self.store.enabled.exists() else "已安装 · 未启用")))
         self.indicator.configure(foreground=GOOD if active else MUTED)
         if self.installing:
             ttk.Label(self.actions, text="正在核验扩展包…", style="ExtCard.TLabel").pack(side="right")
+        elif stale:
+            self.state.set("组件待更新 · 保留连接与队列")
+            button(self.actions, "选择 ZIP", self.install_local)
+            button(self.actions, "更新组件", self.install_online, accent=True, pad=self.px(6))
+            button(self.actions, "卸载", lambda: self.disable(True))
         elif not installed:
             button(self.actions, "从本地 ZIP 安装", self.install_local)
             button(self.actions, "从 GitHub 下载并安装", self.install_online, accent=True, pad=self.px(6))
@@ -203,6 +215,8 @@ class ExtensionCenter:
         self.render()
 
     def disconnect(self):
+        if self.tools_window:
+            self.tools_window.close(force=True)
         if self.dialog:
             self.dialog.close(force=True)
         if self.worker:
@@ -274,8 +288,13 @@ class ExtensionCenter:
                     self.disconnect()
                     self.render()
                     self.note(error, True)
+                elif op == "progress":
+                    if self.tools_window:
+                        self.tools_window.progress(data)
                 elif error:
-                    if self.dialog and op in ("discover", "add"):
+                    if callback and hasattr(callback, "failure"):
+                        callback.failure(error)
+                    elif self.dialog and op in ("discover", "add"):
                         self.dialog.set_busy(False, error)
                     else:
                         self.note(error, True)
@@ -296,6 +315,8 @@ class ExtensionCenter:
         top.pack(fill="x")
         ttk.Label(top, text="当前连接").pack(side="left", padx=px(0, 7))
         button(top, "添加连接", self.connect, side="right", accent=True)
+        button(top, "本机服务器", lambda: self.tools("deploy"), side="right", pad=px(6))
+        self.manage_button = button(top, "曲库管理与同步", lambda: self.tools("library"), side="right")
         self.pick = ttk.Combobox(top, state="readonly", width=22)
         self.pick.pack(side="left", fill="x", expand=True, padx=px(0, 8))
         self.pick.bind("<<ComboboxSelected>>", lambda _: self.choose(list(self.profiles)[self.pick.current()]))
@@ -308,7 +329,7 @@ class ExtensionCenter:
         self.empty = ttk.Frame(self.panel)
         ttk.Label(self.empty, text="连接你的第一台服务器", font=("Microsoft YaHei UI", 13, "bold")).pack(
             pady=px(42, 8))
-        ttk.Label(self.empty, text="先准备好 Navidrome 地址和登录信息。暂时无需设置共享文件夹。",
+        ttk.Label(self.empty, text="点击「本机服务器」一键部署，也可以直接添加已有服务器的地址和登录信息。",
                   style="Muted.TLabel").pack()
         self.recover = ttk.Button(self.empty, text="清理无法读取的本机连接…", command=self.recover_data)
         self.unavailable = {}
@@ -352,6 +373,7 @@ class ExtensionCenter:
         self.toggle_targets(False)
 
     def toggle_targets(self, show):
+        self.manage_button.configure(state="normal" if show else "disabled")
         self.tabs.pack_forget()
         self.empty.pack_forget()
         if show:
@@ -458,9 +480,16 @@ class ExtensionCenter:
             messagebox.showinfo("入库详情", f"{row['title']}\n{row['destination']}\n\n"
                                 f"{NAMES[row['result']]}   ·   {row['detail']}", parent=self.root)
 
-    def connect(self):
+    def tools(self, section):
+        if self.tools_window:
+            self.tools_window.top.lift()
+            return
+        from extension_tools_ui import Tools
+        self.tools_window = Tools(self, section)
+
+    def connect(self, local=None):
         if not self.dialog:
-            self.dialog = ConnectionDialog(self)
+            self.dialog = ConnectionDialog(self, local)
 
     def toggle_auto(self):
         key = self.current
@@ -620,7 +649,8 @@ class ExtensionCenter:
 
 
 class ConnectionDialog:
-    def __init__(self, center):
+    def __init__(self, center, local=None):
+        self.local = local or {}
         self.center = center
         self.top = top = tk.Toplevel(center.root)
         px = center.px
@@ -643,7 +673,9 @@ class ConnectionDialog:
         self.fields.columnconfigure(1, weight=1)
         self.label = self.row(0, "连接名称")
         self.url = self.row(1, "服务器地址")
-        self.url.insert(0, "http://127.0.0.1:4533")
+        self.url.insert(0, self.local.get("url","http://127.0.0.1:4533"))
+        if self.local:
+            self.label.insert(0,"本机 Navidrome")
         self.kind = self.row(2, "认证方式", ["用户名与密码", "API 密钥"])
         self.user = self.row(3, "用户名")
         self.secret = self.row(4, "密码或密钥")
@@ -708,6 +740,8 @@ class ConnectionDialog:
         self.libraries = self.row(0, "授权曲库", [f"{p['name']}  (#{p['id']})" for p in info["folders"]])
         self.location = self.row(1, "对应目录")
         self.location.grid_configure(columnspan=1)
+        if info["url"] == self.local.get("url") and len(info["folders"]) == 1:
+            self.location.insert(0,self.local.get("music",""))
         ttk.Button(self.fields, text="浏览…", command=self.browse, width=0).grid(row=1, column=2, padx=px(6, 0))
         self.layout = self.row(2, "入库路径", list(LAYOUTS))
         self.template = self.row(3, "自定义模板")

@@ -14,7 +14,7 @@ on:
         default: false
   push:
     branches: [dev/windows-0.4.1]
-    paths: ['src/**', 'extensions/navidrome/**', 'packaging/windows/**', 'packaging/v0.2-local/installer.iss', 'validation/windows/**', '.github/workflows/build-windows.yml']
+    paths: ['src/**', 'tools/navidrome_assistant/**', 'extensions/navidrome/**', 'packaging/windows/**', 'packaging/v0.2-local/installer.iss', 'validation/windows/**', '.github/workflows/build-windows.yml']
 permissions:
   contents: read
 jobs:
@@ -47,6 +47,8 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+          # Historical 1.0.0 package must be checked by its own pinned host.
+          ref: d7e803d7ca4bb5fdcd76d5d4feb28f46252e52f0
       - uses: actions/setup-python@v5
         with:
           python-version: '3.14.7'
@@ -66,6 +68,8 @@ jobs:
       PYTHONDONTWRITEBYTECODE: '1'
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-python@v5
         with:
           python-version: '3.14.7'
@@ -78,13 +82,15 @@ jobs:
         run: |
           curl.exe --retry 3 -fsSL https://github.com/jrsoftware/issrc/releases/download/is-7_1_1/innosetup-7.1.1-x64.exe -o inno.exe
           if ((Get-FileHash inno.exe).Hash -ne '8a5a6711c3766a6e5fb74f280ba0e3551e719ce94538d901fdbd1f8f9920b3f0') { throw 'Inno checksum' }
-          $p = Start-Process .\inno.exe -ArgumentList '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /DIR=C:\Inno7 /TYPE=full' -Wait -PassThru
+          $p = Start-Process -WindowStyle Hidden .\inno.exe -ArgumentList '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /DIR=C:\Inno7 /TYPE=full' -Wait -PassThru
           if ($p.ExitCode -ne 0 -or !(Test-Path C:\Inno7\Languages\ChineseSimplified.isl)) { throw 'Inno installation' }
       - name: Build and verify the separate optional Navidrome ZIP
         run: |
           python packaging/windows/build_extension.py --output build/extensions
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           python validation/windows/test_navidrome.py
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python validation/windows/test_navidrome_041.py
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
       - name: Build portable ZIP
         run: |
@@ -96,10 +102,22 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           $recipe = Get-Content build/installer/installer.iss
           if ($recipe -notcontains 'AppId={{536C28F7-AC48-4543-A0DE-918B0E87D7CB}') { throw 'Unexpected AppId' }
+      - name: Get the previous Windows setup for upgrade tests
+        run: |
+          curl.exe --retry 3 --proto '=https' --proto-redir '=https' -fsSL https://github.com/DSHwithdsh/music-workbench-portable/releases/download/v0.4.0%2Bwindows/MusicWorkbench-0.4.0-Setup-x64.exe -o previous.exe
+          if ($LASTEXITCODE -or (Get-FileHash previous.exe).Hash -ne '80e79c6bc6c195d7fc41d4a2b1a0d6dcc653160fe622af3d29720c83241575fb') { throw 'Previous installer checksum' }
       - name: Check upgrade, normal startup, codecs, frozen and source suites
         run: |
-          curl.exe --retry 3 -fsSL https://github.com/DSHwithdsh/music-workbench-portable/releases/download/v0.3.8%2Bwindows/MusicWorkbench-0.3.8-Setup-x64.exe -o previous.exe
-          python validation/windows/verify_release.py --previous-setup previous.exe --previous-version 0.3.8 --previous-sha256 b0604744ee615ef8fd9b60b9d583f150a0c890b7aeadfd7e3fb1baa60a8cb9fa --zip build/portable/MusicWorkbench-0.4.0-Portable-Windows-x64.zip --setup build/installer/release/MusicWorkbench-0.4.0-Setup-x64.exe --output build/check
+          python validation/windows/verify_release.py --previous-setup previous.exe --previous-version 0.4.0 --previous-sha256 80e79c6bc6c195d7fc41d4a2b1a0d6dcc653160fe622af3d29720c83241575fb --zip build/portable/MusicWorkbench-0.4.1-Portable-Windows-x64.zip --setup build/installer/release/MusicWorkbench-0.4.1-Setup-x64.exe --output build/check
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Get-Content -Raw build/check/validation-windows.json
+      - name: Exercise isolated installed and portable candidates, management, sync and desktop
+        if: github.event_name == 'workflow_dispatch' && !cancelled() && hashFiles('previous.exe') != ''
+        shell: pwsh
+        run: |
+          python -m pip install asyncssh==2.24.2 cryptography==51.0.1
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          ./validation/windows/check_windows_candidate.ps1
       - name: Collect source failures independently of frozen checks
         if: failure()
         run: |
@@ -116,18 +134,5 @@ jobs:
           name: Windows-checks
           path: |
             build/check/validation-windows.json
-            build/check/source-tests.log
-            build/check/*/reports/*.json
-            build/check/*/reports/*.log
-            build/check/upgrade.log
-            build/check/**/diagnostics/startup-error.log
-            build/check/**/logs/*.json
-      - uses: actions/upload-artifact@v4
-        with:
-          name: MusicWorkbench-0.4.0-Windows-x64
-          if-no-files-found: error
-          path: |
-            build/portable/*.zip*
-            build/portable/MusicWorkbench/BUILD-INFO.json
-            build/installer/release/*.exe*
-            build/extensions/*.zip*
+          if-no-files-found: warn
+          retention-days: 5
