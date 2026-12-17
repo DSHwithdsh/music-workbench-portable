@@ -24,6 +24,9 @@ def run():
                                    for module in (test_app_updater, test_windows_update, test_ui_ctrl034, test_music_catalog, test_music_tags, test_pipeline, test_service_manager,
                                                   test_windows_session, test_windows_login_ui, test_release_notice))
         for name in ("test_offline_gui_convert_cue_tags_library_release_check",
+                     "test_explorer_drop",
+                     "test_batch_embed_local_sidecars",
+                     "test_separate_lyrics_directory",
                      "test_automatic_completion_preserves_raw_tags_and_all_covers",
                      "test_automatic_completion_respects_wav_info_with_no_id3",
                      "test_edit_during_tag_read_is_preserved"):
