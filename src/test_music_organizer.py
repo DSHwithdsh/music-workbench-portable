@@ -15,6 +15,15 @@ from test_music_tags import fixture_settings
 
 
 class OrganizerTests(unittest.TestCase):
+    def test_transcode_name_preserves_numeric_titles(self):
+        from music_organizer import transcode_name
+        for stem in ("01. 前奏曲", "1 - 前奏曲", "01 前奏曲", "03_前奏曲"):
+            source = Path(stem + ".wav")
+            self.assertEqual(transcode_name("", source, ".flac"), "前奏曲.flac")
+            self.assertEqual(transcode_name("99 Luftballons", source, ".m4a"), "99 Luftballons.m4a")
+        self.assertEqual(transcode_name("", Path("1989.wav"), ".flac"), "1989.flac")
+        self.assertEqual(transcode_name("A/B", Path("1.wav"), ".flac"), "A_B.flac")
+
     def test_coarse_timestamp_same_size_change_blocks_rename(self):
         import os
         from music_organizer import _plan_move

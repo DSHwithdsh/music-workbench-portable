@@ -521,7 +521,7 @@ class LocalWorkflowTests(unittest.TestCase):
             report = self.pipe.finish()
         self.assertEqual(report["downloads"][0]["status"], "完成", report)
         output = Path(report["results"][0]["output"])
-        self.assertEqual(output.relative_to(self.settings.output).as_posix(), "Ensemble/Record/01 - One.flac")
+        self.assertEqual(output.relative_to(self.settings.output).as_posix(), "Ensemble/Record/One.flac")
         track = music_tags.read_track(output)
         self.assertEqual((track["genre"], track["cover"], track["lyrics"]), ("Classical", True, "[00:00.25]line"))
         self.assertTrue(output.with_name(output.name+".amdl.json").is_file())

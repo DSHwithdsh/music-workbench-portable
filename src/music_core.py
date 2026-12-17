@@ -475,6 +475,7 @@ class Pipeline:
         self.stream_rows = {}
         self.stream_key = None
         self.lock = threading.Lock()
+        self.output_owners = {}
         self.id = datetime.now().strftime("%Y%m%d-%H%M%S") + "-" + uuid.uuid4().hex[:6]
         self.log_dir = ROOT / "logs"
         self.log_dir.mkdir(exist_ok=True)
@@ -625,11 +626,32 @@ class Pipeline:
         self.validate_audio(source)
         return info, identity
 
+    def title_target(self, target, source, segment):
+        # Concurrent tracks and repeated CUE titles must never share an output.
+        owner = (Path(source).resolve(), segment.start_sec if segment else None)
+        with self.lock:
+            candidate = target
+            number = 1
+            while True:
+                other = self.output_owners.get(candidate)
+                receipt = candidate.with_name(candidate.name + ".amdl.json")
+                if other is None and candidate.is_file() and receipt.is_file() and not receipt.is_symlink():
+                    with suppress(OSError, ValueError, KeyError, TypeError, IndexError):
+                        record = json.loads(receipt.read_text(encoding="utf-8"))
+                        spec = record["spec"]
+                        other = (Path(record["source"]["path"]), spec["interval"][0] if "interval" in spec else None)
+                if other is None or owner == other:
+                    self.output_owners[candidate] = owner
+                    return candidate
+                number += 1
+                candidate = target.with_name(f"{target.stem} ({number}){target.suffix}")
+
     def encode(self, source, target, profile, dsp, prepared, *, segment=None, metadata=None, cue_spec=None,
                result_id=None, source_pcm=None):
         """Verify an existing receipt or publish a fully decoded, tagged staging file."""
         info, identity = prepared
         preset = result_id or profile.id
+        target = self.title_target(target, source, segment)
         receipt = target.with_name(target.name + ".amdl.json")
         spec = {"version": 2, "encoder": profile.format, "bitrate": profile.bitrate,
                 "compression": profile.compression, "vbr_quality": profile.vbr_quality, "dsp": dataclasses.asdict(dsp)}
@@ -735,7 +757,14 @@ class Pipeline:
                              and options.loudness != "ebu_r128")
                 if unchanged and pcm is None:
                     pcm = self.pcm_hash(source)
-                target = (download_stage or self.settings.effective_transcode_output) / profile.folder / relative.with_suffix(profile.extension)
+                if download_stage is None:
+                    from music_organizer import transcode_name
+                    title = next(iter(metadata[0].get("title") or []), "")
+                    name = transcode_name(title, source, profile.extension)
+                    target = self.settings.effective_transcode_output / profile.folder / relative.parent / name
+                else:
+                    # Retain unique source names until post-download tagging finishes.
+                    target = download_stage / profile.folder / relative.with_suffix(profile.extension)
                 result = self.encode(source, target, profile, options, prepared, metadata=metadata,
                                      result_id=label, source_pcm=pcm if unchanged else None)
             except Exception as exc:
@@ -999,7 +1028,7 @@ class Pipeline:
                 directory.rmdir()
 
     def after_download(self, results, folder, presets):
-        from music_organizer import layout_relative, layout_tags, publish_download
+        from music_organizer import layout_relative, layout_tags, publish_download, transcode_name
         from music_tags import TagWriter, proposed_changes, read_track
         from music_matching import Matcher
         from music_catalog import artwork_png
@@ -1030,10 +1059,12 @@ class Pipeline:
                     if fields or cover or lyrics:
                         writer.write(track, fields, lyrics, kind, cover)
                     self.log(f"自动标签：{path.name} · 修改 {len(fields)} 个字段 · 封面 {bool(cover)} · 歌词 {bool(lyrics)}")
-                track = layout_tags(path)
+                track = layout_tags(path, fallback=not presets)
                 relative = layout_relative(path, track, settings.folder_layout,
                     legacy_relative=Path(folder.parent.name) / Path(result.source).relative_to(folder).with_suffix(path.suffix),
                     template=settings.organize_template if settings.auto_organize_after_download else None)
+                if presets:
+                    relative = relative.with_name(transcode_name(track["title"], path, path.suffix))
                 if settings.folder_layout == "legacy_task":
                     relative = Path(self.id) / relative
                 if len(presets) > 1 or settings.folder_layout == "legacy_task":

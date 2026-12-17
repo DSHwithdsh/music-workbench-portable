@@ -56,7 +56,7 @@ class IntegrationTests(unittest.TestCase):
     def test_orphan_receipt_and_exclusive_publication(self):
         import music_core
         pipe = self.pipeline("receipt race")
-        dest = Path(pipe.settings.output) / "FLAC" / self.track.with_suffix(".flac").name
+        dest = Path(pipe.settings.output) / "FLAC" / "测试标题.flac"
         dest.parent.mkdir(parents=True)
         receipt = dest.with_name(dest.name + ".amdl.json")
         receipt.write_bytes(b"external")
@@ -125,6 +125,7 @@ class IntegrationTests(unittest.TestCase):
         self.assertEqual([r.status for r in pipe.results], ["完成", "完成"], [r.detail for r in pipe.results])
         for result in pipe.results:
             output = Path(result.output)
+            self.assertEqual(output.stem, "测试标题")
             self.assertTrue(output.with_suffix(".lrc").is_file())
             _, info = pipe.run_process([pipe.settings.ffmpeg, "-hide_banner", "-i", output])
             for text in ("测试标题", "测试艺人", "测试专辑", "测试歌词", "attached pic"):
@@ -192,6 +193,18 @@ class IntegrationTests(unittest.TestCase):
         pipe.convert([broken], self.source, ("flac",))
         self.assertEqual(pipe.results[-1].status, "失败")
 
+    def test_shared_title_keeps_both_tracks(self):
+        first = self.base / "01. 前奏.m4a"
+        second = self.base / "02. 前奏.m4a"
+        for path in (first, second):
+            shutil.copyfile(self.track, path)
+        pipe = self.pipeline("shared-title")
+        pipe.convert([first, second], self.base, ("flac",))
+        self.assertEqual({Path(r.output).name for r in pipe.results}, {"测试标题.flac", "测试标题 (2).flac"})
+        again = Pipeline(pipe.settings)
+        again.convert([second, first], self.base, ("flac",))
+        self.assertEqual([r.status for r in again.results], ["已验证并跳过"] * 2)
+
     def test_collision_detected_before_encoding(self):
         other = self.track.with_suffix(".flac")
         shutil.copyfile(self.track, other)
@@ -254,7 +267,7 @@ class IntegrationTests(unittest.TestCase):
                         base = root / profile if layout == "legacy_task" or len(presets) > 1 else root
                         album = {"artist_album": Path("测试艺人/测试专辑"), "flat_album": Path("测试艺人 - 测试专辑"),
                                  "flat": Path(), "legacy_task": Path(pipe.id, "001", "Disc 1")}[layout]
-                        name = self.track.with_suffix(".flac" if result.preset == "flac" else ".m4a").name
+                        name = "测试标题" + Path(result.output).suffix if presets else self.track.name
                         target = base / album / name
                         self.assertEqual(Path(result.output), target)
                         self.assertTrue(target.is_file())
