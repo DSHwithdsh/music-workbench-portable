@@ -1,10 +1,12 @@
 """Windows update transaction. Only shipped program files participate."""
+from contextlib import ExitStack
 import hashlib
 import json
 import os
 from pathlib import Path
 import re
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -211,16 +213,121 @@ def registration(root, value):
             winreg.SetValueEx(writable, "DisplayVersion", 0, winreg.REG_SZ, value)
 
 
+def _backup_files(folder, snapshot, successor):
+    """Backups contain the old manifest and *only* files changed by that upgrade."""
+    expected = {name: sha for key, (name, sha) in snapshot.items()
+                if key not in successor or successor[key][1] != sha}
+    dirs = {p.as_posix() for name in expected for p in Path(name).parents if p != Path(".")}
+    files = []
+    for path in folder.rglob("*"):
+        name = path.relative_to(folder).as_posix()
+        info = path.lstat()
+        if (stat.S_ISLNK(info.st_mode) or
+                getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT):
+            raise ValueError("备份包含链接")
+        if stat.S_ISDIR(info.st_mode) and name in dirs:
+            continue
+        if not stat.S_ISREG(info.st_mode) or name not in expected or digest(path) != expected[name]:
+            raise ValueError("备份含额外内容或文件已修改")
+        files.append(name)
+    if len(files) != len(expected):
+        raise ValueError("备份不完整")
+    return files, sorted(dirs, key=lambda d: d.count("/"), reverse=True)
+
+
+def _backup_note(root, folder, exc):
+    try:
+        with safe_path(root, ".mw-update.log").open("a", encoding="utf-8") as stream:
+            print(time.strftime("%Y-%m-%d %H:%M:%S"), "保留备份", folder.name, str(exc), file=stream)
+    except (OSError, ValueError):
+        pass
+
+
+def _remove_backup(root, folder, files, dirs):
+    # Reserve delete access for the whole set before unlinking the first file.
+    # A busy DLL must leave an intact, verifiable backup for a later retry.
+    with ExitStack() as handles:
+        if os.name == "nt":
+            import _winapi
+            delete, share_read_delete = 0x10000, 0x5
+            for name in files:
+                path = safe_path(root, f"{folder.name}/{name}")
+                if path.lstat().st_file_attributes & stat.FILE_ATTRIBUTE_READONLY:
+                    raise PermissionError("备份文件只读")
+                handle = _winapi.CreateFile(str(path), delete, share_read_delete, 0,
+                                            _winapi.OPEN_EXISTING, 0, 0)
+                handles.callback(_winapi.CloseHandle, handle)
+        # Only the exact files we validated. Never recursively remove unknown data.
+        for name in sorted(files, key=lambda n: n in (INFO, MANIFEST)):
+            safe_path(root, f"{folder.name}/{name}").unlink()
+    for name in dirs:
+        safe_path(root, f"{folder.name}/{name}").rmdir()
+    folder.rmdir()
+
+
+def _prune_backups(root, keep, previous, old, new):
+    # A partial rollback or a foreign directory must never be treated as disposable.
+    _backup_files(keep, old, new)
+    boundary = feed.parse_version(previous)
+    history = {boundary: old}
+    candidates = []
+    for path in root.iterdir():
+        if path == keep or not re.fullmatch(r"\.mw-(?:previous-[0-9]{19}|update-backup)", path.name):
+            continue
+        try:
+            safe_path(root, path.name)
+            if not path.is_dir():
+                continue
+            snapshot = inventory(path)
+            if digest(safe_path(path, INFO)) != snapshot[INFO.lower()][1]:
+                raise ValueError("备份版本信息已修改")
+            key = feed.parse_version(version(path))
+            if key >= boundary or (MARK in snapshot) != (MARK in old):
+                continue
+            if key in history and history[key] != snapshot:
+                raise ValueError("同版本存在不同清单")
+            history[key] = snapshot
+            candidates.append((key, path))
+        except (OSError, ValueError, KeyError, TypeError) as exc:
+            _backup_note(root, path, exc)
+    for key, path in candidates:
+        try:
+            successor = history[min(v for v in history if v > key)]
+            safe_path(root, path.name)
+            files, dirs = _backup_files(path, history[key], successor)
+            _remove_backup(root, path, files, dirs)
+        except (OSError, ValueError) as exc:
+            _backup_note(root, path, exc)
+
+
 def apply(root, stage, probe):
+    # Preserve mutual exclusion without reusing a backup name. Windows removes
+    # this exclusive lock on handle close, even if the helper crashes.
+    lock = safe_path(root, ".mw-update.lock")
+    try:
+        fd = os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY | getattr(os, "O_TEMPORARY", 0))
+    except FileExistsError as exc:
+        raise RuntimeError("已有更新正在进行，请等待完成。") from exc
+    try:
+        _apply_locked(root, stage, probe)
+    finally:
+        os.close(fd)
+        if os.name != "nt":
+            lock.unlink(missing_ok=True)
+
+
+def _apply_locked(root, stage, probe):
     previous, target = version(root), version(stage)
     if installed(root) != installed(stage) or not feed.is_newer_version(target, previous):
         raise ValueError("安装类型或版本已变化")
     old = inventory(root)
     new = inventory(stage, True)
-    backup = root / ".mw-update-backup"
+    backup = root / (".mw-previous-" + str(time.time_ns()))
     backup.mkdir()
     changed = []
     try:
+        pending = backup / ".pending"
+        pending.touch(exist_ok=False)
         for key in sorted(old.keys() | new.keys()):
             name = (new.get(key) or old[key])[0]
             dest = safe_path(root, name)
@@ -252,13 +359,21 @@ def apply(root, stage, probe):
                 dest.unlink(missing_ok=True)
             if saved.exists():
                 saved.rename(dest)
-        shutil.rmtree(backup)
+        # The restores above moved every owned file back. Only discard the
+        # transaction marker and empty directories, never unexpected contents.
+        try:
+            pending.unlink(missing_ok=True)
+            for directory, _, _ in backup.walk(top_down=False):
+                directory.rmdir()
+        except OSError as exc:
+            _backup_note(root, backup, exc)
         raise
     try:
-        backup.rename(root / (".mw-previous-" + str(time.time_ns())))
-    except OSError:
-        # The active version already passed its probe. Keep the original backup in place.
-        pass
+        pending.unlink()
+        _prune_backups(root, backup, previous, old, new)
+    except Exception as exc:
+        # The new version passed its startup probe. Cleanup is best effort only.
+        _backup_note(root, backup, exc)
 
 
 def launch(stage, root):
@@ -291,7 +406,7 @@ def helper(parent, root):
         apply(root, stage, probe)
     except Exception as exc:
         from tkinter import messagebox
-        messagebox.showerror("更新失败", str(exc) + "\n若存在 .mw-update-backup，请保留该目录。")
+        messagebox.showerror("更新失败", str(exc) + "\n请保留工作台目录中的 .mw- 开头的备份。")
     subprocess.Popen([root / EXE], cwd=root, env=dict(child_env(), MW_CLEAN_STAGE=stage.parent.name))
 
 
