@@ -562,7 +562,7 @@ class TagPanel(ttk.Frame):
             listing.pack(fill="both", expand=True)
             values = match.get(key, [])
             for item in values:
-                listing.insert("end", f"{item['score']:.0%} | {item['title']} | {item['artist']} | {item.get('album', '')} | {item.get('duration', 0):.1f}s")
+                listing.insert("end", f"{item['score']:.0%} | {item.get('provider', '')} | {item['title']} | {item['artist']} | {item.get('album', '')} | {item.get('duration', 0):.1f}s")
             def accept(items=values, box=listing, chosen=selected_key):
                 if box.curselection():
                     candidate = dict(items[box.curselection()[0]])
@@ -739,7 +739,7 @@ class TagPanel(ttk.Frame):
         if tracks:
             track, key = tracks[0], self.editor_key
             country = self.app.catalog_country.get()
-            self.status.set("正在搜索 LRCLIB 歌词…")
+            self.status.set("优先查询 Apple Music，缺少完整歌词时尝试 QQ 音乐和 LRCLIB…")
             self.background(lambda: search_lyrics(track, matcher=Matcher(country, self.stop)),
                             lambda items: self.pick_online(items, key, covers=False))
 
@@ -748,11 +748,11 @@ class TagPanel(ttk.Frame):
             self.status.set("曲目选择已改变，请重新搜索。")
             return
         if not items:
-            self.status.set("没有找到候选。")
+            self.status.set("没有找到候选。" if covers else "未找到完整歌词，请核对曲名、艺人和地区。")
             return
         px = self.app.px
         window = tk.Toplevel(self)
-        window.title("Apple Music 封面" if covers else "LRCLIB 歌词")
+        window.title("Apple Music 封面" if covers else "在线歌词 · 选择版本")
         self.app.size_window(window, 720, 440)
         window.transient(self.app.root)
         window.grab_set()
@@ -767,7 +767,8 @@ class TagPanel(ttk.Frame):
         for item in items:
             title = (item.get("collectionName") or item.get("trackName")) if covers else item["title"]
             artist = item.get("artistName") if covers else item["artist"]
-            listing.insert("end", f"{title}  /  {artist}")
+            prefix = "" if covers else f"{item['provider']} · {item['duration']:.0f} 秒 · "
+            listing.insert("end", f"{prefix}{title}  /  {item.get('source_artist', artist)}")
         preview = tk.Label(body, bg="#f5f5f7") if covers else scrolledtext.ScrolledText(body, width=24, wrap="word")
         preview.pack(side="right", fill="both", expand=True, padx=px(6, 0))
         chosen = {}

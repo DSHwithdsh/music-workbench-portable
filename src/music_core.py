@@ -1048,7 +1048,11 @@ class Pipeline:
                         candidates = matcher.metadata(track)
                         match["metadata"] = next(iter(candidates), None)
                     if settings.auto_embed_lyrics_after_download and not (track["lyrics"] or track["sidecar_lyrics"]):
-                        match["lyric"] = next(iter(matcher.lyrics(track)), None)
+                        try:
+                            rows = matcher.lyrics(track, candidates if settings.auto_tag_after_download else None)
+                            match["lyric"] = next(iter(rows), None)
+                        except RuntimeError as exc:
+                            self.log(f"已跳过歌词：{exc}")
                     fields, lyrics, kind = proposed_changes(track, match, overwrite=False)
                     if not settings.auto_embed_lyrics_after_download:
                         lyrics = ""

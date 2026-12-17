@@ -16,6 +16,53 @@ from music_tags import (TagWriter, apply_batch_edits, embed_lrc_file, export_cov
                         search_lyrics, set_tags, shift_lrc_timestamps)
 
 
+class LyricsSourcesTests(unittest.TestCase):
+    def setUp(self):
+        from music_matching import Matcher
+        self.matcher = Matcher("cn")
+        self.local = dict(title="测试歌曲", artist="甲 & Band", duration=230)
+        self.apple = dict(self.local, country="cn", id="123", ready=True, score=1)
+
+    def test_apple_full_first(self):
+        xml = '<tt xmlns="urn:tt"><body><p begin="1:02.34"><span>测试</span>行</p></body></tt>'
+        with patch("music_matching.apple_tokens", return_value=("test-dev", "test-user")), \
+                patch("music_matching.urlopen") as request, patch.object(self.matcher, "_qq") as qq:
+            request.return_value.__enter__.return_value.read.return_value = json.dumps(
+                {"data": [{"attributes": {"ttml": xml}}]})
+            row, = self.matcher.lyrics(self.local, [self.apple])
+            req = request.call_args.args[0]
+            self.assertEqual(req.full_url, "https://amp-api.music.apple.com/v1/catalog/cn/songs/123/lyrics")
+            self.assertFalse(req.headers)
+            self.assertEqual(row["provider"], "Apple Music")
+            self.assertEqual(lyric_text(row)[0], "[01:02.34]测试行")
+            qq.assert_not_called()
+
+    def test_preview_only_checks_version(self):
+        import base64
+        preview = "一二三四五六七八九十甲乙"
+        text = "[00:01.00]" + preview + "\n[00:03.00]完整内容"
+        song = dict(songname="测试歌曲", songmid="abcd", interval=230, singer=[dict(name="Band")])
+        search = {"data": {"song": {"list": [dict(song, interval=19), song, dict(song, songname="测试歌曲 (伴奏)")]}}}
+        with patch("music_matching.apple_full", side_effect=OSError), \
+                patch("music_matching.apple_excerpt", return_value=preview), \
+                patch.object(self.matcher.client, "get", side_effect=[search, {"lyric": base64.b64encode(text.encode())}]):
+            row, = self.matcher.lyrics(self.local, [self.apple])
+            self.assertTrue(row["ready"])
+            self.assertEqual(lyric_text(row)[0], text)
+            self.assertEqual(row["provider"], "QQ 音乐")
+
+    def test_no_preview_write_and_cancel(self):
+        from music_matching import MatchCancelled
+        with patch("music_matching.apple_full", return_value={}), \
+                patch("music_matching.apple_excerpt", return_value="一二三四五六七八九十甲乙"), \
+                patch.object(self.matcher, "_qq", return_value=[]), \
+                patch.object(self.matcher, "_lrclib", return_value=[]):
+            self.assertEqual(self.matcher.lyrics(self.local, [self.apple]), [])
+            self.matcher.stop.set()
+            with self.assertRaises(MatchCancelled):
+                self.matcher.lyrics(self.local, [self.apple])
+
+
 def fixture_settings(output):
     settings = dataclasses.replace(Settings(), output=str(output))
     if not settings.ffmpeg.is_file():
