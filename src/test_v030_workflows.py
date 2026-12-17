@@ -414,6 +414,69 @@ class LocalWorkflowTests(unittest.TestCase):
         app.show_page("settings")
         self.assertIsNone(app.file_drop.page)
 
+    def test_separate_lyrics_directory(self):
+        app = self.app()
+        app.show_page("tags")
+        panel = app.tag_panel
+        panel.notebook.select(panel.tabs["歌词编辑"])
+        music, lyrics = self.base / "歌曲 & 测试", self.base / "独立歌词 [1]"
+        files, before, data = {}, {}, {}
+        for stem in ("甲/同名", "乙/同名", "丙/唯一", "缺失", "重复", "已有", "变化"):
+            audio = music / (stem + ".m4a")
+            audio.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(self.src, audio)
+            if stem == "已有":
+                music_tags.set_tags(audio, {"lyrics": "原来的歌词"})
+            before[stem] = core.file_hash(audio)
+            files[stem] = audio
+        local = files["缺失"].with_suffix(".lrc")
+        local.write_text("本地歌词", encoding="utf-8")
+        for stem in ("甲/同名", "乙/同名", "另一个目录/唯一", "甲/重复", "乙/重复", "已有", "变化"):
+            path = lyrics / (stem + ".LRC")
+            path.parent.mkdir(parents=True, exist_ok=True)
+            data[stem] = "[00:00.12]" + stem
+            path.write_text(data[stem], encoding="utf-8-sig")
+        def click(label):
+            next(b for b in panel.buttons if b.cget("text") == label).invoke()
+            self.wait(app, lambda: not panel.busy)
+        with patch("music_tags_ui.filedialog.askdirectory", return_value=str(music)):
+            click("选择文件夹")
+        with patch("music_tags_ui.filedialog.askdirectory", return_value=str(lyrics)):
+            click("选择歌词文件夹…")
+        self.assertEqual(len(panel.selected()), 7)
+        self.assertEqual(panel.folder_matches[str(files["重复"])].error, "同名冲突")
+        self.assertEqual(panel.folder_matches[str(files["缺失"])].error, "缺少同名 LRC")
+        row = next(r for r in panel.rows if panel.rows[r]["track"]["path"] == str(files["甲/同名"]))
+        panel.tree.selection_set(row)
+        app.root.update()
+        self.assertEqual(panel.sidecar_box.get("1.0", "end-1c"), data["甲/同名"])
+        click("加载匹配 LRC")
+        self.assertEqual(panel.lyrics_box.get("1.0", "end-1c"), data["甲/同名"])
+        panel.tree.selection_set(panel.tree.get_children())
+        app.root.update()
+        changed = lyrics / "变化.LRC"
+        changed.write_text("已修改", encoding="utf-8")
+        hashes = {p: core.file_hash(p) for p in lyrics.rglob("*.LRC")}
+        with patch("music_tags_ui.messagebox.askyesno", return_value=True):
+            click("批量内嵌同名 LRC")
+        self.assertIn("完成 3 首，跳过 3 首，失败 1 首", panel.status.get())
+        for stem in ("甲/同名", "乙/同名", "丙/唯一"):
+            expected = data["另一个目录/唯一" if stem == "丙/唯一" else stem]
+            self.assertEqual(music_tags.read_track(files[stem])["lyrics"], expected)
+        for stem in ("重复", "缺失", "已有", "变化"):
+            self.assertEqual(core.file_hash(files[stem]), before[stem])
+        click("重新匹配")
+        with patch("music_tags_ui.messagebox.askyesno", return_value=True):
+            click("批量内嵌同名 LRC")
+        self.assertEqual(music_tags.read_track(files["变化"])["lyrics"], "已修改")
+        self.assertEqual(hashes, {p: core.file_hash(p) for p in lyrics.rglob("*.LRC")})
+        self.assertEqual(list(music.rglob("*.lrc")), [local])
+        click("恢复同目录")
+        self.assertIsNone(panel.lyrics_root)
+        with patch("music_tags_ui.messagebox.askyesno", return_value=True):
+            click("批量内嵌同名 LRC")
+        self.assertEqual(music_tags.read_track(files["缺失"])["lyrics"], "本地歌词")
+
     def test_batch_embed_local_sidecars(self):
         app = self.app()
         app.show_page("tags")

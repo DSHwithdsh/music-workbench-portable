@@ -11,7 +11,8 @@ from music_app import bind_context_menu, focused_selection
 from music_catalog import artwork_png, fetch_artwork, lookup
 from music_matching import Matcher, MatchCancelled, lyric_text
 from music_tags import (SUPPORTED, TagWriter, apply_batch_edits, export_cover, export_embedded_lyrics,
-                        embed_lrc_file, extract_cover_bytes, lrc_skip_reason, proposed_changes, read_track,
+                        FolderLyric, embed_lrc_file, extract_cover_bytes, lrc_skip_reason, match_lrc_folder,
+                        proposed_changes, read_track,
                         resize_image, search_lyrics, shift_lrc_timestamps)
 from music_organizer import DEFAULT_TEMPLATE, apply_extracted_tags, execute_rename, plan_rename, preview_extract_tags
 
@@ -33,6 +34,10 @@ class TagPanel(ttk.Frame):
         self.rows = {}
         self.close_after = False
         self.folder = tk.StringVar(value=app.vars["output"].get())
+        self.music_root = None
+        self.lyrics_root = None
+        self.folder_matches = {}
+        self.lyrics_source = tk.StringVar(value="跟随歌曲所在目录")
         self.overwrite = tk.BooleanVar(value=False)
         self.replace_lyrics = tk.BooleanVar(value=False)
         self.cover = tk.BooleanVar(value=True)
@@ -170,9 +175,16 @@ class TagPanel(ttk.Frame):
 
     def build_lyrics(self, tab):
         px = self.app.px
+        source = ttk.Frame(tab)
+        source.pack(fill="x", pady=px(0, 4))
+        ttk.Label(source, text="歌词来源").pack(side="left")
+        ttk.Entry(source, textvariable=self.lyrics_source, state="readonly", width=1).pack(side="left", fill="x", expand=True, padx=px(6))
+        self.button(source, "选择歌词文件夹…", self.pick_lyrics_folder).pack(side="left")
+        self.button(source, "重新匹配", self.match_folder).pack(side="left", padx=px(6))
+        self.button(source, "恢复同目录", self.reset_lyrics_folder).pack(side="left")
         panes = ttk.Frame(tab)
         panes.pack(fill="both", expand=True)
-        for col, label in enumerate(("内嵌歌词 · 编辑稿", "同目录 LRC")):
+        for col, label in enumerate(("内嵌歌词 · 编辑稿", "匹配的 LRC")):
             panes.columnconfigure(col, weight=1, uniform="lyrics")
             gap = px(0, 3) if col == 0 else px(3, 0)
             ttk.Label(panes, text=label, style="Muted.TLabel").grid(row=0, column=col, sticky="w", padx=gap)
@@ -187,7 +199,7 @@ class TagPanel(ttk.Frame):
         panes.rowconfigure(1, weight=1)
         bar = ttk.Frame(tab)
         bar.pack(fill="x", pady=px(4, 0))
-        for label, cmd in (("加载同目录 LRC", self.load_lrc), ("在线搜索歌词", self.find_lyrics),
+        for label, cmd in (("加载匹配 LRC", self.load_lrc), ("在线搜索歌词", self.find_lyrics),
                            ("保存到内嵌标签", self.save_lyrics), ("导出内嵌为 .lrc", self.export_lrc)):
             self.button(bar, label, cmd, accent=cmd == self.save_lyrics).pack(side="left", padx=px(0, 6))
         shift = ttk.Frame(tab)
@@ -317,7 +329,7 @@ class TagPanel(ttk.Frame):
                         loaded.append(read_track(path))
                     except Exception as exc:
                         errors.append(f"{Path(path).name}: {exc}")
-                self.events.put(("loaded", (loaded, errors, auto_match)))
+                self.events.put(("loaded", (loaded, errors, auto_match, folder)))
             except Exception as exc:
                 self.events.put(("fatal", str(exc)))
         threading.Thread(target=worker, daemon=False).start()
@@ -401,6 +413,8 @@ class TagPanel(ttk.Frame):
             from music_matching import is_synced
             if track.get("lyrics") or track.get("has_lyrics"):
                 lyrics_text = "已嵌同步歌词" if is_synced(track.get("lyrics")) else "已内嵌"
+            elif self.lyrics_root:
+                lyrics_text = self.folder_match(track).error or "已匹配 LRC"
             elif track.get("sidecar_lyrics"):
                 lyrics_text = "仅外部 LRC"
             else:
@@ -426,7 +440,7 @@ class TagPanel(ttk.Frame):
             self.clear_vars[field].set(False)
         self.put_text(self.lyrics_box, primary.get("lyrics", "") if single else "")
         self._original_editor = self.editor_snapshot()
-        self.put_text(self.sidecar_box, primary.get("sidecar_lyrics", "") if single else "", readonly=True)
+        self.preview_lrc()
         self.cover_key = None
         self.cover_query.set(" ".join(filter(None, (primary.get("album") or primary.get("title"), primary.get("artist")))))
         self.queue_plan()
@@ -635,7 +649,8 @@ class TagPanel(ttk.Frame):
                         self.set_busy(False)
                     callback(data)
                 elif kind == "loaded":
-                    tracks, errors, auto_match = value
+                    tracks, errors, auto_match, self.music_root = value
+                    self.folder_matches = {}
                     self.tree.delete(*self.tree.get_children())
                     self.rows.clear()
                     for track in tracks:
@@ -648,6 +663,8 @@ class TagPanel(ttk.Frame):
                     self.status.set(f"已读取 {len(tracks)} 个文件" + (f"，失败 {len(errors)}：{errors[0]}" if errors else "。已选中全部，可开始自动匹配。"))
                     if auto_match and tracks and not self.stop.is_set():
                         self.match_selected()
+                    elif self.lyrics_root and tracks and not self.stop.is_set():
+                        self.match_folder()
                 elif kind == "matched":
                     row, match, index, total = value
                     self.rows[row]["match"] = match
@@ -846,36 +863,112 @@ class TagPanel(ttk.Frame):
         listing.selection_set(0)
         change()
 
+    def folder_match(self, track):
+        return self.folder_matches.get(track["path"], FolderLyric(error="请重新匹配"))
+
+    def preview_lrc(self):
+        rows = self.selected()
+        text = ""
+        if len(rows) == 1:
+            track = self.rows[rows[0]]["track"]
+            if self.lyrics_root:
+                match = self.folder_match(track)
+                text = match.error or match.text
+                if match.path:
+                    self.status.set("匹配歌词：" + str(match.path))
+            else:
+                text = track.get("sidecar_lyrics", "")
+        self.put_text(self.sidecar_box, text, readonly=True)
+
+    def pick_lyrics_folder(self):
+        folder = filedialog.askdirectory(parent=self, title="选择歌词文件夹（包含子目录）")
+        if folder:
+            self.lyrics_root = Path(folder)
+            self.lyrics_source.set(folder)
+            self.match_folder()
+
+    def reset_lyrics_folder(self):
+        self.lyrics_root = None
+        self.lyrics_source.set("跟随歌曲所在目录")
+        self.folder_matches = {}
+        for row in self.rows:
+            self.refresh_row(row)
+        self.preview_lrc()
+        self.status.set("已恢复从每首歌曲所在目录读取同名 LRC。")
+
+    def match_folder(self):
+        if not self.lyrics_root:
+            self.pick_lyrics_folder()
+            return
+        self.folder_matches = {}
+        tracks = [entry["track"] for entry in self.rows.values()]
+        if not tracks:
+            self.status.set("已选择歌词目录，请再选择歌曲文件或文件夹。")
+            return
+        self.status.set("正在按文件名和相对目录匹配 LRC…")
+        for row in self.rows:
+            self.refresh_row(row)
+        self.preview_lrc()
+        def done(matches):
+            self.folder_matches = matches
+            for row in self.rows:
+                self.refresh_row(row)
+            self.preview_lrc()
+            matched = sum(not m.error for m in matches.values())
+            conflicts = sum(m.error == "同名冲突" for m in matches.values())
+            self.status.set(f"匹配 {matched}/{len(tracks)} 首，同名冲突 {conflicts} 首。选中曲目后可批量内嵌。")
+        self.background(lambda: match_lrc_folder(tracks, self.music_root, self.lyrics_root, self.stop), done)
+
     def embed_selected_lrc(self):
         if not self.available() or not self.selected_tracks():
             return
         if self.editor_snapshot() != self._original_editor or any(v.get() for v in self.clear_vars.values()):
             self.status.set("请先保存当前编辑稿，或重新读取文件后再批量内嵌。")
             return
-        ready, skipped = [], {}
+        ready, skipped, external = [], {}, {}
         for row in self.selected():
-            reason = lrc_skip_reason(self.rows[row]["track"])
+            track = self.rows[row]["track"]
+            match = self.folder_match(track) if self.lyrics_root else None
+            reason = lrc_skip_reason(track, match)
             if reason:
                 skipped[row] = reason
             else:
                 ready.append(row)
+                if match:
+                    external[track["path"]] = match
         for row, reason in skipped.items():
             self.refresh_row(row, "跳过：" + reason)
         if not ready:
-            self.status.set(f"已跳过 {len(skipped)} 首，详见结果列。若刚添加或修改 LRC，请重新读取文件。")
+            self.status.set(f"已跳过 {len(skipped)} 首，详见结果列。若刚修改 LRC，请重新匹配或重新读取文件。")
             return
-        prompt = (f"将为 {len(ready)} 首曲目分别内嵌同目录、同文件名的 LRC，跳过 {len(skipped)} 首。\n\n"
+        source = self.lyrics_root or "每首歌曲所在目录"
+        prompt = (f"歌词来源：{source}\n将为 {len(ready)} 首曲目分别内嵌同名 LRC，跳过 {len(skipped)} 首。\n\n"
                   "保留已有歌词及原 LRC 文件。每首写入前会备份，写入后校验音频。是否继续？")
         if messagebox.askyesno("批量内嵌同名 LRC", prompt, parent=self):
             # Keep the original audio and sidecar signatures for TagWriter's stale checks.
-            self.edit_rows(lambda track, writer: embed_lrc_file(track, writer=writer),
-                           rows=ready, skipped=len(skipped))
+            def embed(track, writer):
+                match = external.get(track["path"])
+                if match:
+                    track = dict(track, external_lrc=match, sidecar_lyrics=match.text)
+                return embed_lrc_file(track, writer=writer)
+            self.edit_rows(embed, rows=ready, skipped=len(skipped))
 
     def load_lrc(self):
         tracks = self.selected_tracks(single=True)
         if not tracks:
             return
         row, key = self.selected()[0], self.editor_key
+        if self.lyrics_root:
+            match = self.folder_match(tracks[0])
+            if match.error:
+                self.status.set(match.error)
+                return
+            def loaded(_):
+                if self.editor_key == key:
+                    self.put_text(self.lyrics_box, match.text)
+                    self.status.set("已载入编辑稿：" + str(match.path))
+            self.background(match.verify, loaded)
+            return
         path = Path(tracks[0]["path"])
         def load():
             if not path.with_suffix(".lrc").is_file():

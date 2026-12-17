@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import base64
+from collections import defaultdict
+from dataclasses import dataclass
 from contextlib import contextmanager
 from datetime import datetime
 import hashlib
@@ -177,13 +179,89 @@ def extract_cover_bytes(path) -> tuple[bytes, str] | None:
 
 
 def read_lrc(path):
-    data = Path(path).read_bytes()
+    return decode_lrc(Path(path).read_bytes())
+
+
+def decode_lrc(data):
     if data.startswith((b"\xff\xfe", b"\xfe\xff")):
         return data.decode("utf-16", errors="replace")
     try:
         return data.decode("utf-8-sig")
     except UnicodeDecodeError:
         return data.decode("gb18030", errors="replace")
+
+
+@dataclass(frozen=True)
+class FolderLyric:
+    path: Path | None = None
+    text: str = ""
+    digest: str = ""
+    error: str = ""
+
+    def verify(self):
+        if self.error:
+            raise ValueError(self.error)
+        if self.path.is_symlink() or self.path.resolve() != self.path or file_hash(self.path) != self.digest:
+            raise ValueError("歌词文件已变化，请重新匹配")
+
+
+def match_lrc_folder(tracks, music_root, lyrics_root, stop):
+    """Prefer mirrored folders, then an unambiguous filename in the whole tree."""
+    root = Path(lyrics_root).resolve(strict=True)
+    if not root.is_dir():
+        raise ValueError("歌词文件夹不可用")
+    base = Path(music_root).resolve() if music_root else None
+    names = defaultdict(list)
+    audio_dirs = defaultdict(set)
+    for track in tracks:
+        audio = Path(track["path"])
+        audio_dirs[audio.stem.lower()].add(audio.parent)
+
+    def abort(error):
+        raise error  # Partial indexes cannot establish uniqueness.
+
+    for current, dirs, files in os.walk(root, onerror=abort):
+        if stop.is_set():
+            raise ValueError("已停止匹配歌词")
+        parent = Path(current)
+        dirs[:] = [d for d in dirs if not (parent / d).is_symlink() and not (parent / d).is_junction()]
+        for name in files:
+            path = parent / name
+            if path.suffix.lower() == ".lrc" and path.stem.lower() in audio_dirs and not path.is_symlink():
+                names[path.stem.lower()].append(path)
+
+    matches, cache = {}, {}
+    for track in tracks:
+        if stop.is_set():
+            raise ValueError("已停止匹配歌词")
+        audio = Path(track["path"])
+        key = audio.stem.lower()
+        candidates = names[key]
+        if base and audio.is_relative_to(base):
+            nearby = root / audio.parent.relative_to(base)
+            candidates = [p for p in candidates if p.parent == nearby] or candidates
+            mirrored = len(candidates) == 1 and candidates[0].parent == nearby
+        else:
+            mirrored = False
+        if not candidates:
+            match = FolderLyric(error="缺少同名 LRC")
+        elif len(candidates) != 1 or (not mirrored and len(audio_dirs[key]) > 1):
+            match = FolderLyric(error="同名冲突")
+        else:
+            path = candidates[0]
+            if path not in cache:
+                try:
+                    with path.open("rb") as stream:
+                        data = stream.read(2 * 1024 * 1024 + 1)
+                    if len(data) > 2 * 1024 * 1024:
+                        raise ValueError("歌词文件过大")
+                    text = decode_lrc(data)
+                    cache[path] = FolderLyric(path, text, hashlib.sha256(data).hexdigest(), lrc_text_error(text))
+                except (OSError, ValueError) as exc:
+                    cache[path] = FolderLyric(error=str(exc))
+            match = cache[path]
+        matches[track["path"]] = match
+    return matches
 
 
 def read_track(path, fingerprint=True):
@@ -461,6 +539,8 @@ class TagWriter:
         path = Path(track["path"]).resolve()
         before = track["identity"]
         with track_lock(path):
+            if track.get("external_lrc"):
+                track["external_lrc"].verify()
             if not before or source_identity(path) != before or sidecar_signature(path) != track["sidecars"]:
                 raise ValueError("文件或歌词在预览后发生变化，请重新扫描和匹配")
             return self._write(track, fields, lyrics, kind, cover, replace_lyrics, providers)
@@ -507,6 +587,8 @@ class TagWriter:
                     temp.write_bytes(data)
                     temporary.append(temp)
                     changes.append((target, temp))
+            if track.get("external_lrc"):
+                track["external_lrc"].verify()
             if source_identity(path) != before or sidecar_signature(path) != track["sidecars"]:
                 raise ValueError("校验期间源文件或歌词变化，结果未提交")
             result = {"fields": list(fields), "lyrics": kind if lyrics else "", "cover": bool(cover),
@@ -723,13 +805,18 @@ def shift_lrc_timestamps(text: str, delta_ms: int) -> str:
     return _TIMESTAMP.sub(shift, text)
 
 
-def lrc_skip_reason(track):
+def lrc_skip_reason(track, external=None):
     """Classify a scanned pair without touching files or using online matches."""
     if track.get("has_lyrics") or track.get("lyrics"):
         return "已有内嵌歌词"
+    if external is not None:
+        return external.error
     if not track["sidecars"][".lrc"]:
         return "缺少同名 LRC"
-    text = track["sidecar_lyrics"]
+    return lrc_text_error(track["sidecar_lyrics"])
+
+
+def lrc_text_error(text):
     if not text.strip():
         return "LRC 为空"
     if "\ufffd" in text or re.search(r"[\x00-\x08\x0b\x0c\x0e-\x1f]", text):
