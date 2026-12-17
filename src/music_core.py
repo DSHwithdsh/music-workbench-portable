@@ -476,6 +476,7 @@ class Pipeline:
         self.results = []
         self.downloads = []
         self.active_download = None
+        self.on_archived = None
         self.stream_rows = {}
         self.stream_key = None
         self.lock = threading.Lock()
@@ -980,6 +981,7 @@ class Pipeline:
                     record['status'] = '已取消'
                 record["alerts"].append(redact(str(exc)))
                 self.log(f"下载任务{record['status']}：{url} · {record['alerts'][-1]}")
+            self.notify_archived(record)
             row = dict(self.stream_rows.get(url, item), status=record["status"], detail="；".join(record["alerts"]))
             if record["status"] in ("完成", "已跳过"):
                 row["progress"] = 100
@@ -1030,6 +1032,20 @@ class Pipeline:
         for directory in (task_root, task_root.parent):
             with suppress(OSError):
                 directory.rmdir()
+
+    def notify_archived(self, record):
+        """Only completed downloads can publish. An extension failure never fails local work."""
+        if not self.on_archived or record.get("status") != "完成" or not record.get("verified"):
+            return
+        try:
+            detail = self.on_archived([dict(row) for row in record["verified"]])
+        except Exception:
+            detail = "本地成品已保留。扩展未能记录归档，请在音乐库手动发送。"
+        if detail:
+            try:
+                self.log(detail)
+            except OSError:
+                pass
 
     def after_download(self, results, folder, presets):
         from music_organizer import layout_relative, layout_tags, publish_download, transcode_name

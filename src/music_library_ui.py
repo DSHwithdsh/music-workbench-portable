@@ -97,13 +97,16 @@ class LibraryBrowser(ttk.Frame):
             ("复制完整文件路径", lambda: app.copy_lines(self.selected_paths())),
             ("复制所在文件夹路径", lambda: app.copy_folders(self.selected_paths())),
             ("复制歌名与艺人", lambda: app.copy_lines(f"{t['title']} - {t['artist']}" for t in self.selected_tracks())),
-            None, ("删除本地文件…", self.delete_selected)])
+            None, ("删除本地文件…", self.delete_selected),
+            None, ("发送到 Navidrome…", lambda: app.extensions.send_tracks(self.selected_paths()))])
         self.album_menu = bind_context_menu(self.canvas, [
             ("打开专辑所在文件夹", self.reveal_selected),
             ("复制专辑文件夹路径", lambda: app.copy_folders(self.selected_paths())),
             ("复制完整文件路径", lambda: app.copy_lines(self.selected_paths())),
             ("在「标签与歌词」中批量编辑整专", lambda: app.edit_local_files(self.selected_paths())),
-            ("发送到「本地转码」", lambda: app.convert_local_files(self.selected_paths()))], select=self.select_card)
+            ("发送到「本地转码」", lambda: app.convert_local_files(self.selected_paths())),
+            None, ("发送到 Navidrome…", lambda: app.extensions.send_tracks(self.selected_paths()))],
+            select=self.select_card)
         for var in (self.query, self.artist, self.fmt):
             var.trace_add("write", lambda *_: self.render())
         self.render()

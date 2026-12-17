@@ -17,13 +17,13 @@ class _Blob(ctypes.Structure):
     _fields_ = [("cbData", wintypes.DWORD), ("pbData", ctypes.c_void_p)]
 
 
-def _crypt(data, *, encrypt):
+def _crypt(data, *, encrypt, entropy_bytes=ENTROPY):
     if os.name != "nt":
         raise OSError("此系统无法使用 Windows DPAPI")
     source = ctypes.create_string_buffer(data)
-    entropy = ctypes.create_string_buffer(ENTROPY)
+    entropy = ctypes.create_string_buffer(entropy_bytes)
     incoming = _Blob(len(data), ctypes.addressof(source))
-    salt = _Blob(len(ENTROPY), ctypes.addressof(entropy))
+    salt = _Blob(len(entropy_bytes), ctypes.addressof(entropy))
     out = _Blob()
     dll = ctypes.windll.crypt32
     function = dll.CryptProtectData if encrypt else dll.CryptUnprotectData

@@ -768,6 +768,11 @@ class MusicApp:
             return False
         self.settings = settings
         self.pipeline = pipeline or Pipeline(settings, lambda kind, value: self.events.put((kind, value)))
+        if downloading and getattr(self, "extensions", None) is not None:
+            try:
+                self.pipeline.on_archived = self.extensions.store.on_archive(settings.output)
+            except Exception:
+                self.append_log("扩展未就绪，仍会完成本地归档。")
         self.busy = True
         self.completed = self.total = 0
         self.tree.delete(*self.tree.get_children())

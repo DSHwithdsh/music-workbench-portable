@@ -255,7 +255,8 @@ class AppleMusicApp(MusicApp):
         groups = (
             ("探索", (("discover", "⌕", "搜索发现"),)),
             ("资料库", (("library", "♫", "我的音乐库"), ("tags", "✎", "标签与歌词"))),
-            ("工作台", (("queue", "↓", "下载与任务"), ("convert", "⇄", "本地转码"), ("settings", "⚙", "设置"))),
+            ("工作台", (("queue", "↓", "下载与任务"), ("convert", "⇄", "本地转码"),
+                      ("extensions", "⊞", "扩展中心"), ("settings", "⚙", "设置"))),
         )
         for group, items in groups:
             tk.Label(sidebar, text=group, bg=SIDE, fg=SECONDARY, font=(FONT, 9)).pack(anchor="w", padx=px(22), pady=px(9, 3))
@@ -379,6 +380,8 @@ class AppleMusicApp(MusicApp):
         self.build_queue(self.pages["queue"])
         self.build_convert(self.pages["convert"])
         self.build_settings(self.pages["settings"])
+        from extension_ui import ExtensionCenter
+        self.extensions = ExtensionCenter(self.pages["extensions"], self)
         self.build_library(self.pages["library"])
         from music_tags_ui import TagPanel
         self.tag_panel = TagPanel(self.pages["tags"], self)
@@ -1162,7 +1165,7 @@ class AppleMusicApp(MusicApp):
         self.current_page = key
         if hasattr(self, "file_drop"):
             self.file_drop.enable(key)
-        if key in ("tags", "library", "settings"):
+        if key in ("tags", "library", "settings", "extensions"):
             self.workflow_footer.pack_forget()
             self.footer_separator.pack_forget()
         elif not self.workflow_footer.winfo_manager():

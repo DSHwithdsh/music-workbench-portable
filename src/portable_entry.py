@@ -33,6 +33,15 @@ def self_test(report_path):
 
 
 def main():
+    if sys.argv[1:2] == ["--extension-worker"]:
+        from extension_host import run_worker
+        try:
+            run_worker()
+        except Exception:
+            # The host reports a generic offline state. Never open a console,
+            # display a bootloader exception or dump login data.
+            raise SystemExit(6) from None
+        return
     if sys.argv[1:2] == ["--apply-update"]:
         import windows_update
         windows_update.helper(int(sys.argv[2]), Path(sys.argv[3]).resolve())
@@ -78,7 +87,7 @@ def main():
             root.update()
             open_service.assert_not_called()
         visited = []
-        for name in ("discover", "library", "tags", "queue", "convert", "settings"):
+        for name in ("discover", "library", "tags", "queue", "convert", "extensions", "settings"):
             app.show_page(name)
             root.update()
             if not app.pages[name].winfo_ismapped():
