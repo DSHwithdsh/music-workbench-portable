@@ -1,5 +1,11 @@
 # Music 工作台维护交接
 
+## Windows 0.4.0 与后续 Navidrome 扩展
+
+[Windows 0.4.0](https://github.com/DSHwithdsh/music-workbench-portable/releases/tag/v0.4.0%2Bwindows) 已发布，源码为 `b8af10e`。[发行清单](validation/releases/v0.4.0+windows.json)与[正式版验收](validation/windows/v0.4.0-release.json)分别记录公开附件和实测范围。扩展 1.0.0 按需下载，只连接已有服务器。
+
+后续 Windows 版本应在同一个可选扩展中加入「一键部署 Navidrome」。保留现有连接入口，主程序不捆绑服务端。详见[后续版本的一键部署计划](docs/windows-navidrome.md#后续版本的一键部署计划)。版本号尚未指定。
+
 ## 双端 0.3.4
 
 Windows 真机修复合入 `fc5e30b`，基于 `a6d79b3` 和 [Windows 11 复验](validation/windows/v0.3.4-desktop.md)。WSL 查询被拒绝时只提示检查权限。Windows 10 不在本轮验收范围内。正式安装器使用仓库中的原始 AppId，不分发独立 ID 的测试安装器。

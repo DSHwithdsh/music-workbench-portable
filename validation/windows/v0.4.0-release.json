@@ -375,7 +375,15 @@
       "source_get_file_attributes": "ok",
       "pyinstaller_get_file_attributes_winerror": 65,
       "old_0.3.8_gui_smoke_unc_output": "WinError 65",
-      "root_cause": "under investigation at publication"
+      "root_cause": "under investigation at publication",
+      "post_release_local_check": {
+        "fixture": "one 5-byte synthetic file on the same host, read-only comparison",
+        "local_file_attributes": "ok",
+        "python_unc_attributes": "ok",
+        "independent_csharp_unc_attributes_winerror": 65,
+        "csharp_unc_open_status": "0xC0000201 STATUS_NETWORK_OPEN_RESTRICTION",
+        "attribution": "Reproduced without the app, extension or Python packaging. Specific policy or product undetermined."
+      }
     },
     "limits": [
       "SMB access is denied for the packaged builds on this Windows host. No fallback, write or binding on denial.",
@@ -417,6 +425,24 @@
     "current_extension_module_download_verified": true,
     "all_six_public_assets_verified": true,
     "global_latest_unchanged": "v0.3.4",
-    "early_poll_returned_previous_tag": true
+    "early_poll_returned_previous_tag": true,
+    "published_extension_recheck": {
+      "run": 50156084539,
+      "job": 154666264138,
+      "qa_commit": "b840481a9f117ea51f801023610e5933b2432077",
+      "result": "success",
+      "environment": "GitHub-hosted windows-2025 x64, fresh runner",
+      "inputs": "Public v0.4.0+windows release and pinned Navidrome 0.65.0 Windows x64 ZIP",
+      "all_six_asset_hashes_and_three_sidecars": true,
+      "standard_per_user_registration_unicode_path": true,
+      "standard_uninstall_registration_removed": true,
+      "frozen_extension_page_without_installing": ["portable", "installer"],
+      "source_ui_live_download_install_enable": true,
+      "source_ui_no_wsl_probes": true,
+      "localhost_smb_delivery_confirmed_and_alias_not_duplicated": [
+        "portable frozen", "installer frozen", "source against both targets"
+      ],
+      "scope": "Synthetic music, temporary localhost Navidrome and existing loopback share. No service installation or Mac mini."
+    }
   }
 }
