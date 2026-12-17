@@ -17,6 +17,9 @@ import app_updater
 import update_dialog
 import credentials_store
 import service_manager
+from windows_drop import ExplorerDrop, selection
+from music_core import AUDIO_EXTENSIONS
+from music_tags import SUPPORTED
 from music_library_ui import LibraryBrowser
 from freac_engine import DspOptions, delete_custom_preset, parse_cue, profiles, save_custom_preset
 from music_app import MusicApp, bind_context_menu, enable_windows_dpi_awareness, focused_selection
@@ -185,6 +188,8 @@ class AppleMusicApp(MusicApp):
         self.art_image = None
         self.release_notice = ReleaseNotice(root, ROOT)
         super().__init__(root, interactive=interactive)
+        self.file_drop = ExplorerDrop(root)
+        self.file_drop.enable(self.current_page)
         if interactive:
             self.root.after_idle(lambda: self.release_notice.show(automatic=True))
         if CONFIG.exists() and getattr(self.settings, "storefront", ""):
@@ -716,7 +721,7 @@ class AppleMusicApp(MusicApp):
 
         self.cue_sheet = None
         self.cue_panel = ttk.Frame(page)
-        self.cue_label = ttk.Label(self.cue_panel, text="选择包含 INDEX 01 的单文件 CUE。", style="Muted.TLabel")
+        self.cue_label = ttk.Label(self.cue_panel, text="选择或拖入包含 INDEX 01 的单文件 CUE。", style="Muted.TLabel")
         self.cue_label.pack(fill="x", pady=px(0, 4))
         frame = ttk.Frame(self.cue_panel)
         frame.pack(fill="both", expand=True)
@@ -754,9 +759,10 @@ class AppleMusicApp(MusicApp):
     def update_source_view(self):
         if self.source_mode.get() == "files":
             self.source_entry.pack_forget()
-            self.selection_label.configure(text=f"已选 {len(self.file_selection)} 个文件")
+            label = self.file_selection[0].name if len(self.file_selection) == 1 else f"{len(self.file_selection)} 个文件"
+            self.selection_label.configure(text=f"已选 {label} · 可拖入新文件替换")
         else:
-            self.selection_label.configure(text="输入文件夹（包含子目录）")
+            self.selection_label.configure(text="可直接拖入音频文件或一个文件夹（包含子目录）")
             self.source_entry.pack(fill="x", pady=self.px(4))
 
     def switch_studio_mode(self):
@@ -769,6 +775,9 @@ class AppleMusicApp(MusicApp):
 
     def choose_cue(self):
         value = filedialog.askopenfilename(parent=self.root, title="选择整轨 CUE", filetypes=[("CUE", "*.cue")])
+        self.load_cue(value)
+
+    def load_cue(self, value):
         if not value:
             return
         try:
@@ -783,6 +792,8 @@ class AppleMusicApp(MusicApp):
                 sheet = parse_cue(value, probe, audio)
             self.cue_tree.delete(*self.cue_tree.get_children())
             self.cue_sheet = sheet
+            self.studio_mode.set("cue")
+            self.switch_studio_mode()
             self.cue_label.configure(text=f"{sheet.title} · {len(sheet.tracks)} 轨 · {sheet.audio.name}")
             def stamp(seconds):
                 minutes, rest = divmod(round(seconds * 1000), 60000)
@@ -1149,6 +1160,8 @@ class AppleMusicApp(MusicApp):
 
     def show_page(self, key):
         self.current_page = key
+        if hasattr(self, "file_drop"):
+            self.file_drop.enable(key)
         if key in ("tags", "library", "settings"):
             self.workflow_footer.pack_forget()
             self.footer_separator.pack_forget()
@@ -1553,9 +1566,36 @@ class AppleMusicApp(MusicApp):
             self.preparation_pipe.stop.set()
         super().close()
 
+    def handle_drop(self, page, names):
+        if self.current_page != page or self.root.grab_current() is not None:
+            return
+        status = self.tag_panel.status if page == "tags" else self.phase
+        if self.activity_busy():
+            status.set("任务进行中，请完成后再拖入文件。")
+            return
+        if page == "convert" and len(names) == 1 and Path(names[0]).suffix.lower() == ".cue" and Path(names[0]).is_file():
+            self.load_cue(names[0])
+            return
+        try:
+            mode, paths = selection(names, SUPPORTED if page == "tags" else AUDIO_EXTENSIONS)
+        except (OSError, ValueError) as exc:
+            status.set(str(exc))
+            return
+        if page == "tags":
+            self.tag_panel.load_drop(paths, mode == "folder")
+        elif mode == "folder":
+            self.studio_mode.set("batch")
+            self.source_folder.set(str(paths[0]))
+            self.source_mode.set("folder")
+            self.switch_studio_mode()
+        else:
+            self.convert_local_files(paths)
+
     def poll(self):
         self.drain_events(self.catalog_events, self.handle_catalog_event)
         super().poll()
+        if not self.closing and not self.file_drop.pending.empty():
+            self.handle_drop(*self.file_drop.pending.get_nowait())
 
     def handle_catalog_event(self, kind, generation, value):
         if self.closing:

@@ -39,9 +39,10 @@ class TagPanel(ttk.Frame):
         self.auto_apply = tk.BooleanVar(value=False)
         self.only_confident = tk.BooleanVar(value=True)
         self.query = tk.StringVar()
-        self.status = tk.StringVar(value="选择文件或文件夹，自动检索标签和歌词，预览后写入。")
+        self.status = tk.StringVar(value="可直接拖入音频文件或一个文件夹，读取后再编辑标签和歌词。")
         self.latest_backup = ROOT / "tag-backups"
         self._build()
+        self._original_editor = self.editor_snapshot()
         self.after(100, self.poll)
 
     def _build(self):
@@ -260,6 +261,20 @@ class TagPanel(ttk.Frame):
         if paths:
             self.load_paths(paths)
 
+    def load_drop(self, paths, folder):
+        if not self.available():
+            return
+        if (self.editor_snapshot() != self._original_editor
+                or any(var.get() for var in self.clear_vars.values())):
+            if not messagebox.askyesno("切换文件", "当前标签或歌词有未保存的改动。放弃改动并读取拖入的文件？", parent=self):
+                return
+        if folder:
+            self.folder.set(str(paths[0]))
+            self.org_base.set(str(paths[0]))
+            self.scan_folder()
+        else:
+            self.load_paths(paths)
+
     def scan_folder(self):
         folder = Path(self.folder.get().strip())
         if not folder.is_dir():
@@ -387,6 +402,9 @@ class TagPanel(ttk.Frame):
         stripe = ("odd", "even")[self.tree.index(row) % 2]
         self.tree.item(row, values=(Path(track["path"]).name, track["title"], track["artist"], metadata_text, lyrics_text, state or entry.get("state", "待匹配")), tags=(stripe, "error" if state.startswith("失败") else tag))
 
+    def editor_snapshot(self):
+        return tuple(var.get() for var in self.field_vars.values()), self.lyrics_box.get("1.0", "end-1c")
+
     def preview(self, _event=None):
         selected = self.selected()
         tracks = [self.rows[row]["track"] for row in selected]
@@ -401,6 +419,7 @@ class TagPanel(ttk.Frame):
             var.set(primary.get("tag_title" if field == "title" else field, "") if single else KEEP if tracks else "")
             self.clear_vars[field].set(False)
         self.put_text(self.lyrics_box, primary.get("lyrics", "") if single else "")
+        self._original_editor = self.editor_snapshot()
         self.put_text(self.sidecar_box, primary.get("sidecar_lyrics", "") if single else "", readonly=True)
         self.cover_key = None
         self.cover_query.set(" ".join(filter(None, (primary.get("album") or primary.get("title"), primary.get("artist")))))

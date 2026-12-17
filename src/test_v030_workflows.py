@@ -344,6 +344,76 @@ class LocalWorkflowTests(unittest.TestCase):
             time.sleep(.015)
         self.assertTrue(predicate(), app.phase.get())
 
+    @unittest.skipUnless(sys.platform == "win32", "Windows shell")
+    def test_explorer_drop(self):
+        import struct
+        import windows_drop as drop
+        from ctypes import windll, memmove, c_void_p, c_size_t, c_uint
+
+        app = self.app()
+        app.root.update()
+        app.root.iconify()
+        app.root.update()
+        app.root.deiconify()
+        app.root.update()
+        frame = app.file_drop.hwnd
+        self.assertTrue(frame)
+        self.assertEqual(frame, drop.ancestor(app.root.winfo_id(), 2))
+
+        def send(*names):
+            # DROPFILES + double-NUL-terminated UTF-16 paths. The receiver owns HDROP.
+            payload = struct.pack("<5I", 20, 0, 0, 0, 1) + ("\0".join(map(str, names)) + "\0\0").encode("utf-16le")
+            handle = drop.api(windll.kernel32, "GlobalAlloc", c_void_p, c_uint, c_size_t)(0x42, len(payload))
+            pointer = drop.api(windll.kernel32, "GlobalLock", c_void_p, c_void_p)(handle)
+            self.assertTrue(pointer)
+            memmove(pointer, payload, len(payload))
+            drop.api(windll.kernel32, "GlobalUnlock", c_uint, c_void_p)(handle)
+            drop.api(windll.user32, "SendMessageW", c_size_t, *drop.signature)(frame, drop.WM_DROPFILES, handle, 0)
+
+        song = self.base / "临时 歌曲 [1] & 2.m4a"
+        shutil.copyfile(self.src, song)
+        app.show_page("tags")
+        send(song)
+        panel = app.tag_panel
+        self.wait(app, lambda: bool(panel.rows) and not panel.busy)
+        self.assertEqual(panel.selected_paths(), [str(song)])
+        panel.field_vars["title"].set("未保存")
+        with patch("music_tags_ui.messagebox.askyesno", return_value=False) as ask:
+            send(self.src)
+            self.wait(app, lambda: ask.called)
+        self.assertEqual(panel.field_vars["title"].get(), "未保存")
+        with patch("music_tags_ui.messagebox.askyesno", return_value=True):
+            send(self.base)
+            self.wait(app, lambda: len(panel.rows) == 2 and not panel.busy)
+        self.assertEqual(panel.folder.get(), str(self.base))
+        app.show_page("convert")
+        cue = self.base / "整轨.cue"
+        cue.write_text('TITLE "Disc"\nFILE "Original.m4a" WAVE\nTRACK 01 AUDIO\nTITLE "Part"\nINDEX 01 00:00:00', encoding="utf-8")
+        send(cue)
+        self.wait(app, lambda: app.studio_mode.get() == "cue")
+        self.assertEqual(app.cue_sheet.path, cue)
+        send(song, self.src, song)
+        self.wait(app, lambda: app.source_mode.get() == "files")
+        self.assertEqual(app.file_selection, [song, self.src])
+        self.assertEqual(app.studio_mode.get(), "batch")
+        with patch.object(app, "activity_busy", return_value=True):
+            send(self.base)
+            self.wait(app, lambda: "任务进行中" in app.phase.get())
+            self.assertEqual(app.source_mode.get(), "files")
+        send(self.base)
+        self.wait(app, lambda: app.source_mode.get() == "folder")
+        self.assertEqual(app.source_folder.get(), str(self.base))
+        send(song)
+        self.wait(app, lambda: app.file_selection == [song])
+        self.assertIn(song.name, app.selection_label.cget("text"))
+        send(self.cover)
+        self.wait(app, lambda: "支持的音频" in app.phase.get())
+        self.assertEqual(app.source_mode.get(), "files")
+        self.assertEqual(app.file_selection, [song])
+        self.assertFalse(app.busy)
+        app.show_page("settings")
+        self.assertIsNone(app.file_drop.page)
+
     def test_offline_gui_convert_cue_tags_library_release_check(self):
         with patch("music_core.service_status", return_value={10020: False, 20020: False}) as ports, \
              patch("music_app.inspect_environment", return_value={"status": "wsl_missing"}) as environment, \
