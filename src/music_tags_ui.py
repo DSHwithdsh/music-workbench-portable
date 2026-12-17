@@ -11,7 +11,7 @@ from music_app import bind_context_menu, focused_selection
 from music_catalog import artwork_png, fetch_artwork, lookup
 from music_matching import Matcher, MatchCancelled, lyric_text
 from music_tags import (SUPPORTED, TagWriter, apply_batch_edits, export_cover, export_embedded_lyrics,
-                        extract_cover_bytes, proposed_changes, read_track,
+                        embed_lrc_file, extract_cover_bytes, lrc_skip_reason, proposed_changes, read_track,
                         resize_image, search_lyrics, shift_lrc_timestamps)
 from music_organizer import DEFAULT_TEMPLATE, apply_extracted_tags, execute_rename, plan_rename, preview_extract_tags
 
@@ -86,6 +86,7 @@ class TagPanel(ttk.Frame):
             ("打开所在文件夹（定位文件）", self.reveal_selected),
             ("试听此曲目", self.play_selected),
             ("自动匹配所选标签与歌词", self.match_selected),
+            ("批量内嵌同名 LRC", self.embed_selected_lrc),
             ("发送到「本地转码」", lambda: self.app.convert_local_files(self.selected_paths())), None,
             ("复制完整文件路径", lambda: self.app.copy_lines(self.selected_paths())),
             ("复制所在文件夹路径", lambda: self.app.copy_folders(self.selected_paths())),
@@ -198,6 +199,7 @@ class TagPanel(ttk.Frame):
         ttk.Entry(shift, width=7, textvariable=self.delta).pack(side="left")
         ttk.Label(shift, text="ms").pack(side="left", padx=px(6))
         self.button(shift, "应用到预览", self.shift_lyrics).pack(side="left")
+        self.button(shift, "批量内嵌同名 LRC", self.embed_selected_lrc).pack(side="right")
 
     def build_organizer(self, tab):
         px = self.app.px
@@ -397,8 +399,12 @@ class TagPanel(ttk.Frame):
         lyrics_text = kind + (" " + score(lyric) if lyric else "")
         if saved or not entry.get("match"):
             from music_matching import is_synced
-            existing = track.get("lyrics") or track.get("sidecar_lyrics")
-            lyrics_text = ("同步歌词" if is_synced(existing) else "纯文本歌词") if existing else ("暂无歌词" if saved else "待检索")
+            if track.get("lyrics") or track.get("has_lyrics"):
+                lyrics_text = "已嵌同步歌词" if is_synced(track.get("lyrics")) else "已内嵌"
+            elif track.get("sidecar_lyrics"):
+                lyrics_text = "仅外部 LRC"
+            else:
+                lyrics_text = "暂无歌词" if saved else "待检索"
         stripe = ("odd", "even")[self.tree.index(row) % 2]
         self.tree.item(row, values=(Path(track["path"]).name, track["title"], track["artist"], metadata_text, lyrics_text, state or entry.get("state", "待匹配")), tags=(stripe, "error" if state.startswith("失败") else tag))
 
@@ -464,7 +470,7 @@ class TagPanel(ttk.Frame):
                 self.events.put(("callback", (passive, done, value)))
         threading.Thread(target=worker, daemon=passive).start()
 
-    def edit_rows(self, operation, rows=None):
+    def edit_rows(self, operation, rows=None, *, skipped=0):
         if not self.available():
             return
         rows = [(r, self.rows[r]["track"]) for r in (self.selected() if rows is None else rows)]
@@ -486,7 +492,9 @@ class TagPanel(ttk.Frame):
                 except Exception as exc:
                     self.events.put(("write_error", (row, str(exc))))
                     errors += 1
-            return f"完成 {count}/{len(rows)} 首，失败 {errors} 首。"
+            summary = f"完成 {count} 首，跳过 {skipped} 首，失败 {errors} 首。"
+            remaining = len(rows) - count - errors
+            return summary + (f"已停止，剩余 {remaining} 首未处理。" if remaining else "")
         self.background(work, self.status.set)
 
     def save_fields(self):
@@ -837,6 +845,31 @@ class TagPanel(ttk.Frame):
         listing.bind("<<ListboxSelect>>", change)
         listing.selection_set(0)
         change()
+
+    def embed_selected_lrc(self):
+        if not self.available() or not self.selected_tracks():
+            return
+        if self.editor_snapshot() != self._original_editor or any(v.get() for v in self.clear_vars.values()):
+            self.status.set("请先保存当前编辑稿，或重新读取文件后再批量内嵌。")
+            return
+        ready, skipped = [], {}
+        for row in self.selected():
+            reason = lrc_skip_reason(self.rows[row]["track"])
+            if reason:
+                skipped[row] = reason
+            else:
+                ready.append(row)
+        for row, reason in skipped.items():
+            self.refresh_row(row, "跳过：" + reason)
+        if not ready:
+            self.status.set(f"已跳过 {len(skipped)} 首，详见结果列。若刚添加或修改 LRC，请重新读取文件。")
+            return
+        prompt = (f"将为 {len(ready)} 首曲目分别内嵌同目录、同文件名的 LRC，跳过 {len(skipped)} 首。\n\n"
+                  "保留已有歌词及原 LRC 文件。每首写入前会备份，写入后校验音频。是否继续？")
+        if messagebox.askyesno("批量内嵌同名 LRC", prompt, parent=self):
+            # Keep the original audio and sidecar signatures for TagWriter's stale checks.
+            self.edit_rows(lambda track, writer: embed_lrc_file(track, writer=writer),
+                           rows=ready, skipped=len(skipped))
 
     def load_lrc(self):
         tracks = self.selected_tracks(single=True)

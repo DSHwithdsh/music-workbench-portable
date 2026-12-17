@@ -178,6 +178,8 @@ def extract_cover_bytes(path) -> tuple[bytes, str] | None:
 
 def read_lrc(path):
     data = Path(path).read_bytes()
+    if data.startswith((b"\xff\xfe", b"\xfe\xff")):
+        return data.decode("utf-16", errors="replace")
     try:
         return data.decode("utf-8-sig")
     except UnicodeDecodeError:
@@ -195,6 +197,9 @@ def read_track(path, fingerprint=True):
     sidecars = sidecar_signature(path)
     audio = _open_audio(path)
     fields = read_audio_fields(audio)
+    has_lyrics = bool(fields["lyrics"])
+    if isinstance(audio, (MP3, WAVE)) and audio.tags:
+        has_lyrics |= any(frame.text for kind in ("USLT", "SYLT") for frame in audio.tags.getall(kind))
     if isinstance(audio, WAVE):
         # WAVs commonly store these fields in RIFF INFO even when ID3 is absent.
         # Preserve their exact underlying chunks: reading a display value prevents
@@ -219,7 +224,7 @@ def read_track(path, fingerprint=True):
     lrc = path.with_suffix(".lrc")
     result = dict(fields, path=str(path), duration=float(audio.info.length), cover=bool(data), has_cover=bool(data),
                   cover_mime=mime, cover_width=width, cover_height=height, cover_size_bytes=len(data or b""),
-                  identity=identity, sidecars=sidecars,
+                  identity=identity, sidecars=sidecars, has_lyrics=has_lyrics,
                   sidecar_lyrics=read_lrc(lrc) if lrc.is_file() else "", tag_title=fields["title"])
     result["title"] = fields["title"] or re.sub(r"^\s*\d+[.\-_ ]+", "", path.stem)
     for alias, field in ALIASES.items():
@@ -718,8 +723,24 @@ def shift_lrc_timestamps(text: str, delta_ms: int) -> str:
     return _TIMESTAMP.sub(shift, text)
 
 
+def lrc_skip_reason(track):
+    """Classify a scanned pair without touching files or using online matches."""
+    if track.get("has_lyrics") or track.get("lyrics"):
+        return "已有内嵌歌词"
+    if not track["sidecars"][".lrc"]:
+        return "缺少同名 LRC"
+    text = track["sidecar_lyrics"]
+    if not text.strip():
+        return "LRC 为空"
+    if "\ufffd" in text or re.search(r"[\x00-\x08\x0b\x0c\x0e-\x1f]", text):
+        return "LRC 编码异常"
+    if not re.sub(r"\[[^\]\r\n]*\]", "", text).strip():
+        return "LRC 无歌词正文"
+    return ""
+
+
 def embed_lrc_file(track_path, lrc_path=None, writer=None):
-    track = read_track(track_path)
+    track = track_path if isinstance(track_path, dict) else read_track(track_path)
     text = read_lrc(lrc_path) if lrc_path else track["sidecar_lyrics"]
     if not text.strip():
         raise ValueError("LRC 文件缺失或为空")

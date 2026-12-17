@@ -293,6 +293,32 @@ class TagTests(unittest.TestCase):
         self.assertFalse(path.with_suffix(".lrc").exists())
         self.assertTrue((Path(undo["backup"]) / "manifest.json").is_file())
 
+    def test_embed_lrc_formats_and_restore(self):
+        from music_tags import lrc_skip_reason
+        writer = self.writer()
+        for ext in ("flac", "m4a", "mp4", "mp3", "opus", "wv"):
+            with self.subTest(ext=ext):
+                path = self.source(ext)
+                set_tags(path, {"album": "测试专辑"}, cover=self.cover)
+                before = file_hash(path)
+                pcm = writer.pipeline.pcm_hash(path)
+                lrc = path.with_suffix(".lrc")
+                text = f"[00:00.01]{ext} 同步歌词\r\n[00:00.52]下一行\r\n"
+                data = text.encode("utf-8-sig")
+                lrc.write_bytes(data)
+                snapshot = read_track(path)
+                self.assertFalse(lrc_skip_reason(snapshot))
+                result = embed_lrc_file(snapshot, writer=writer)
+                updated = read_track(path)
+                self.assertEqual(updated["lyrics"], text)
+                self.assertEqual(lrc_skip_reason(updated), "已有内嵌歌词")
+                self.assertEqual(updated["album"], "测试专辑")
+                self.assertEqual(extract_cover_bytes(path)[0], self.cover)
+                self.assertEqual(writer.pipeline.pcm_hash(path), pcm)
+                writer.restore(path, Path(result["backup"]) / "manifest.json")
+                self.assertEqual(file_hash(path), before)
+                self.assertEqual(lrc.read_bytes(), data)
+
     def test_lrc_sync_and_online_lyrics_even_with_existing_tags(self):
         path = self.source("opus")
         text = "[ar:艺人]\r\n[00:01.00]行\r\n"

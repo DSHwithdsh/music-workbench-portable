@@ -414,6 +414,66 @@ class LocalWorkflowTests(unittest.TestCase):
         app.show_page("settings")
         self.assertIsNone(app.file_drop.page)
 
+    def test_batch_embed_local_sidecars(self):
+        app = self.app()
+        app.show_page("tags")
+        panel = app.tag_panel
+        panel.notebook.select(panel.tabs["歌词编辑"])
+        folder = self.base / "批量 歌词"
+        expected, originals, sidecars, files = {}, {}, {}, {}
+        for name, text, codec in [
+                ("A/同名", "[00:00.12]第一首\r\n[00:00.50]第二行", "utf-8-sig"),
+                ("B/同名", "[00:00.22]另一个版本", "gb18030"),
+                ("中文 & 日文", "[00:00.33]歌詞テスト", "utf-16"),
+                ("已有", "不应覆盖", "utf-8"), ("无文件", None, "utf-8"),
+                ("空白", "  \r\n", "utf-8"), ("无正文", "[ar:测试]\n[00:00.00]", "utf-8"),
+                ("损坏", "\0\0二进制", "utf-8"), ("扫描后更改", "原稿", "utf-8"),
+                ("未选中", "不应写入", "utf-8")]:
+            path = folder / (name + ".m4a")
+            path.parent.mkdir(parents=True, exist_ok=True)
+            files[name] = path
+            shutil.copyfile(self.src, path)
+            if name == "已有":
+                music_tags.set_tags(path, {"lyrics": "保留原文"})
+            if text is not None:
+                lrc = path.with_suffix(".LRC" if name == "B/同名" else ".lrc")
+                sidecars[lrc] = text.encode(codec)
+                lrc.write_bytes(sidecars[lrc])
+            if codec != "utf-8":
+                expected[path] = text
+            originals[path] = core.file_hash(path)
+        panel.folder.set(str(folder))
+        panel.scan_folder()
+        self.wait(app, lambda: not panel.busy)
+        self.assertEqual(len(panel.selected()), len(files))
+        panel.tree.selection_remove(next(r for r in panel.rows if panel.rows[r]["track"]["path"] == str(files["未选中"])))
+        app.root.update()
+        stale = files["扫描后更改"].with_suffix(".lrc")
+        sidecars[stale] = b"changed"
+        stale.write_bytes(sidecars[stale])
+        button = next(b for b in panel.buttons if b.cget("text") == "批量内嵌同名 LRC")
+        with patch("music_tags_ui.messagebox.askyesno", return_value=False) as ask:
+            button.invoke()
+            ask.assert_called_once()
+            self.assertFalse(panel.busy)
+        with patch("music_tags_ui.messagebox.askyesno", return_value=True), \
+                patch("music_tags_ui.Matcher.match", side_effect=AssertionError("offline")) as online:
+            button.invoke()
+            self.wait(app, lambda: not panel.busy)
+            online.assert_not_called()
+        self.assertIn("完成 3 首，跳过 5 首，失败 1 首", panel.status.get())
+        for path, digest in originals.items():
+            if path in expected:
+                self.assertEqual(music_tags.read_track(path)["lyrics"], expected[path])
+                self.assertEqual(self.pipe.pcm_hash(path), self.pipe.pcm_hash(self.src))
+            else:
+                self.assertEqual(core.file_hash(path), digest)
+        for lrc, data in sidecars.items():
+            self.assertEqual(lrc.read_bytes(), data)
+        self.assertFalse(list(folder.rglob("*.txt")))
+        self.assertFalse(list(folder.rglob(".tag-stage-*")))
+        self.assertEqual(len([r for r in panel.rows.values() if r.get("backup")]), 3)
+
     def test_offline_gui_convert_cue_tags_library_release_check(self):
         with patch("music_core.service_status", return_value={10020: False, 20020: False}) as ports, \
              patch("music_app.inspect_environment", return_value={"status": "wsl_missing"}) as environment, \
