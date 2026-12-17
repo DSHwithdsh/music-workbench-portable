@@ -1,0 +1,124 @@
+"""Destructive only on a disposable GitHub Windows runner, never part of discovery."""
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import time
+from unittest.mock import patch
+
+
+def main():
+    if not all(os.environ.get(k) == v for k,v in {
+            "RUNNER_ENVIRONMENT":"github-hosted", "RUNNER_OS":"Windows",
+            "GITHUB_EVENT_NAME":"workflow_dispatch", "GITHUB_ACTIONS":"true",
+            "GITHUB_REPOSITORY":"DSHwithdsh/music-workbench-portable",
+            "GITHUB_REF":"refs/heads/dev/windows-0.4.1",
+            "MW_DISPOSABLE_SERVICE":"yes"}.items()):
+        raise SystemExit("Only the opt-in hosted Windows job may install a service.")
+    root = Path(__file__).resolve().parents[2]
+    sys.path[:0] = [str(root/p) for p in ("src","extensions/navidrome")]
+    import nd_service as svc
+    import nd_release as rel
+    from navidrome_server import Server
+    with tempfile.TemporaryDirectory(dir=os.environ["RUNNER_TEMP"]) as temp:
+        temp = Path(temp)
+        app, data, vault = svc.layout()
+        port = 23831
+        test = Server(app/"Navidrome.exe",temp/"case")
+        music = test.base/"曲库 Test & Music"
+        music.mkdir()
+        test.url = "http://127.0.0.1:"+str(port)
+        assert svc.probe(port,str(music))["mode"] == "new"
+        print("PASS clean runner, local path and disk checks")
+        packages = []
+        for version in (rel.OLDER,rel.BASE):
+            msi = rel.fetch(rel.release(version), temp, lambda:False, lambda p:None)
+            rel.inspect_msi(msi,version)
+            packages.append(msi)
+        print("PASS two official MSI downloads, hashes and table checks")
+        def guard():
+            assert svc.registry(svc.SERVICE)
+            assert svc.probe(port)["owned"]
+            assert test.api("ping")["status"] == "ok"
+            assert svc.digest(song) == original
+            assert len(svc.user_ids(app)) == 1
+            assert (app/"navidrome.ini").read_bytes() == ini
+            assert (data/"navidrome.db").exists()
+        svc.install(packages[0],port,music,rel.OLDER)
+        try:
+            assert svc.probe(port)["mode"] == "existing"
+            assert svc.owned()["version"] == rel.OLDER
+            assert svc.listeners(port) == [["127.0.0.1",str(port)]]
+            print("PASS fresh local-only service and ownership")
+            try:
+                svc.apply("lan",port)
+            except ValueError:
+                pass
+            else:
+                raise AssertionError("Missing initial admin guard")
+            test.web("/auth/createAdmin",{"username":test.user,"password":test.password,
+                                           "name":"QA","email":"qa@example.invalid"})
+            song = music/"测试 & Album.flac"
+            subprocess.run([app/"ffmpeg.exe","-loglevel","error","-f","lavfi","-i",
+                            "sine=duration=3","-metadata","title=Sample",song],check=True)
+            original = svc.digest(song)
+            ini = (app/"navidrome.ini").read_bytes()
+            assert test.api("startScan")["status"] == "ok"
+            for i in range(60):
+                if test.api("search3",query="Sample").get("searchResult3",{}).get("song"):
+                    break
+                time.sleep(1)
+            else:
+                raise AssertionError("Service cannot read the fixture")
+            guard()
+            svc.apply("backup",port)
+            assert list(vault.glob("snapshot-*/*.db"))
+            guard()
+            print("PASS admin, scan, synthetic FLAC, independent database backup")
+            with patch.object(svc, "verify_new", side_effect=ValueError("QA post-install failure")) as fail:
+                try:
+                    svc.apply("upgrade",port,"",packages[1],rel.BASE)
+                except svc.Restored:
+                    fail.assert_called_once()
+                else:
+                    raise AssertionError("Missing rollback")
+            guard()
+            assert svc.owned()["version"] == rel.OLDER
+            print("PASS real rollback after injected verification failure")
+            svc.apply("upgrade",port,"",packages[1],rel.BASE)
+            guard()
+            assert svc.owned()["version"] == rel.BASE
+            print("PASS in-place official server upgrade and account/config/music retention")
+            try:
+                svc.apply("upgrade",port,"",packages[0],rel.OLDER)
+            except ValueError:
+                pass
+            else:
+                raise AssertionError("Unexpected server downgrade")
+            svc.apply("restart",port)
+            guard()
+            print("PASS restart and downgrade rejection")
+            svc.apply("lan",port)
+            rule = svc.owned()["rule"]
+            assert svc.owned()["lan"]
+            svc.run(r"WindowsPowerShell\v1.0\powershell.exe","-NoProfile","-NonInteractive","-Command",
+                    "$r=Get-NetFirewallRule -DisplayName '"+rule+"';"
+                    "if (!$r -or $r.Profile -ne 'Private' -or ($r|Get-NetFirewallAddressFilter).RemoteAddress -ne 'LocalSubnet'){exit 1}")
+            svc.apply("local",port)
+            assert not svc.owned()["lan"]
+            svc.run(r"WindowsPowerShell\v1.0\powershell.exe","-NoProfile","-NonInteractive","-Command",
+                    "if(Get-NetFirewallRule -DisplayName '"+rule+"' -ErrorAction SilentlyContinue){exit 1}; exit 0")
+            print("PASS scoped firewall and return to local-only")
+        finally:
+            if svc.probe(port)["owned"]:
+                svc.apply("remove",port)
+                assert not svc.registry(svc.SERVICE)
+                assert svc.digest(song) == original and (data/"navidrome.db").exists()
+                assert list(vault.glob("snapshot-*/*.db"))
+                assert svc.probe(port)["mode"] == "blocked"
+                print("PASS uninstall preserved database, backup and music")
+
+
+if __name__ == "__main__":
+    main()

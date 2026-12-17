@@ -1,18 +1,41 @@
-name: Build MusicWorkbench 0.4.0 for Windows x64
+name: Build MusicWorkbench 0.4.1 for Windows x64
 on:
   workflow_dispatch:
     inputs:
+      verify_deployment:
+        description: 'Isolated Windows service deployment, rollback and upgrade test'
+        type: boolean
+        required: false
+        default: false
       verify_published:
         description: 'Only test the published Windows 0.4.0 packages and optional extension on a disposable runner'
         type: boolean
         required: false
         default: false
   push:
-    branches: [dev/windows-0.4.0]
+    branches: [dev/windows-0.4.1]
     paths: ['src/**', 'extensions/navidrome/**', 'packaging/windows/**', 'packaging/v0.2-local/installer.iss', 'validation/windows/**', '.github/workflows/build-windows.yml']
 permissions:
   contents: read
 jobs:
+  managed-server:
+    if: github.event_name == 'workflow_dispatch' && inputs.verify_deployment && github.ref == 'refs/heads/dev/windows-0.4.1'
+    runs-on: windows-2025
+    timeout-minutes: 22
+    env:
+      PYTHONUTF8: '1'
+      PYTHONDONTWRITEBYTECODE: '1'
+      MW_DISPOSABLE_SERVICE: 'yes'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.14.7'
+          architecture: x64
+      - name: Verify real isolated MSI deployment, recovery and uninstall
+        run: python -u validation/windows/test_managed_server.py
   published-extension:
     if: github.event_name == 'workflow_dispatch' && inputs.verify_published
     runs-on: windows-2025
@@ -35,7 +58,7 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           ./validation/windows/check_published_extension.ps1
   windows:
-    if: ${{ !inputs.verify_published }}
+    if: ${{ !inputs.verify_published && !inputs.verify_deployment }}
     runs-on: windows-2025
     timeout-minutes: 45
     env:
