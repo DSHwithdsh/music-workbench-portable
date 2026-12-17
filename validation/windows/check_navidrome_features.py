@@ -96,11 +96,11 @@ def check_sync(e, key, tmp, server, song, ffmpeg, remote=None):
     # FLAC STREAMINFO may omit MD5. PCM and sample parameters still must
     # match exactly. A missing digest must never make a different recording OK.
     with source.open("r+b") as handle:
-        assert handle.read(4)==b"fLaC" and (handle.read(1)[0] & 127)==0
+        assert handle.read(4) == b"fLaC" and (handle.read(1)[0] & 127) == 0
         handle.seek(26)
         handle.write(bytes(16))
     old = pcm(dest, ffmpeg)
-    assert pcm(source,ffmpeg)[4]==0
+    assert pcm(source, ffmpeg)[4] == 0
     src = FLAC(source)
     src["genre"] = ["Example", "Test"]
     src["lyrics-zh"] = ["多语言示例"]
