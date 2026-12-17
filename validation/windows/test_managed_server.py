@@ -25,24 +25,24 @@ def main():
     with tempfile.TemporaryDirectory(dir=os.environ["RUNNER_TEMP"]) as temp:
         temp = Path(temp)
         app, data, vault = svc.layout()
-        # No raw MSI logs or authentication material leave this disposable VM.
-        native_run = svc.run
-        def instrument(name,*args,**kwargs):
-            if name != "msiexec.exe":
-                return native_run(name,*args,**kwargs)
+        # Log only the names of MSI actions, never full MSI logs or account data.
+        native_install = svc.checked_install
+        def instrument(*args):
+            import ctypes
+            api=ctypes.WinDLL("msi")
             log=temp/("qa-"+str(time.time_ns())+".txt")
-            print("MSI begin",args[0])
-            kwargs["timeout"]=115
+            print("MSI begin",args[0].name)
+            api.MsiEnableLogW(0x410,str(log),2)
             try:
-                return native_run(name,*args,"/L*v!",log,**kwargs)
+                native_install(*args)
             finally:
+                api.MsiEnableLogW(0,None,0)
                 if log.is_file():
                     raw=log.read_bytes().replace(b"\x00",b"").decode("utf8",errors="ignore")
                     steps=re.findall(r"Action start [0-9:]+: ([a-zA-Z0-9_]+)\.",raw)
                     print("MSI last actions",steps[-10:])
-                    print("MSI status",re.findall(r"MainEngineThread is returning (\d+)",raw)[-3:],
-                          "registered",bool(svc.registry(svc.SERVICE)))
-        svc.run = instrument
+                    print("MSI status registered",bool(svc.registry(svc.SERVICE)))
+        svc.checked_install = instrument
         port = 23831
         music = temp/"曲库 Test & Music"
         music.mkdir()
@@ -115,6 +115,8 @@ def main():
                 pass
             else:
                 raise AssertionError("Unexpected server downgrade")
+            svc.apply("stop",port)
+            svc.apply("start",port)
             svc.apply("restart",port)
             guard()
             print("PASS restart and downgrade rejection")

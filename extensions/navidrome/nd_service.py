@@ -442,13 +442,18 @@ def apply(action, port, music="", msi="", version=VERSION):
         raise Access("Windows 未授权本次系统服务操作")
     if action == "install":
         return install(msi, port, music, version)
-    if action not in ("local", "lan", "remove", "backup", "restart", "upgrade"):
+    if action not in ("local", "lan", "remove", "backup", "restart", "upgrade", "start", "stop"):
         raise Access("不支持的服务器操作")
     record = owned()
     if record["port"] != valid_port(port):
         raise Access("服务端口已经变化")
     app = layout()[0]
     owned_exe(app,record)
+    if action in ("stop","start"):
+        service(action)
+        if action=="start":
+            health(port=record["port"],lan=record["lan"])
+        return
     if action == "upgrade":
         return upgrade(record, msi, version)
     if action in ("lan", "local"):
@@ -472,7 +477,7 @@ def apply(action, port, music="", msi="", version=VERSION):
 
 def elevated(args):
     """No files or commands are accepted except the fixed action and fresh-install fields."""
-    if len(args) != 5 or args[0] not in ("install", "local", "lan", "remove", "restart", "backup", "upgrade"):
+    if len(args) != 5 or args[0] not in ("install", "local", "lan", "remove", "restart", "backup", "upgrade", "start", "stop"):
         return 30
     try:
         if args[0] == "install" and args[4] != VERSION:
@@ -496,9 +501,23 @@ def binaries(app):
 
 
 def checked_install(path, port, music, data, app):
-    run("msiexec.exe", "/i", path, "/qn", "/norestart", "REBOOT=ReallySuppress",
-        "MSI_INSTALLATIONDIRECTORY="+str(app), "ND_MUSICFOLDER="+str(music),
-        "ND_DATAFOLDER="+str(data), "ND_PORT="+str(valid_port(port)), timeout=600)
+    # MSI expects NAME="value with spaces". A generic argv quoting routine
+    # instead produces "NAME=value with spaces", which can trigger interactive
+    # Windows Installer usage UI even for /qn. Use the native Unicode API.
+    props = dict(MSI_INSTALLATIONDIRECTORY=str(app), ND_MUSICFOLDER=str(music),
+                 ND_DATAFOLDER=str(data), ND_PORT=str(valid_port(port)), REBOOT="ReallySuppress")
+    if any(re.search(r'["\r\n\x00]',value) for value in props.values()):
+        raise Access("不支持的 MSI 目录")
+    api = ctypes.WinDLL(str(system("msi.dll")))
+    api.MsiSetInternalUI.argtypes = (wt.UINT,ctypes.c_void_p)
+    api.MsiInstallProductW.argtypes = (wt.LPCWSTR,wt.LPCWSTR)
+    previous=api.MsiSetInternalUI(2,None)
+    try:
+        result=api.MsiInstallProductW(str(path)," ".join(f'{k}="{v}"' for k,v in props.items()))
+    finally:
+        api.MsiSetInternalUI(previous,None)
+    if result:
+        raise Access(f"Windows Installer 未完成安装（{result}）")
 
 
 def product_status(product):
