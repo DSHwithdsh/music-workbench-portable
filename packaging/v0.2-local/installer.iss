@@ -1,4 +1,4 @@
-#define AppVersion "0.3.6"
+#define AppVersion "0.3.7"
 [Code]
 function PortableMode: Boolean;
 begin
