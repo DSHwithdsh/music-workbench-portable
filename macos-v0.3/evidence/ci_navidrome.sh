@@ -24,6 +24,11 @@ if [[ $1 == features ]]; then
   python evidence/check_assistant.py
   python evidence/check_navidrome_features.py "$work/navidrome" "$MUSIC_WORKBENCH_FFMPEG"
   python evidence/check_navidrome_features.py "$work/navidrome" "$MUSIC_WORKBENCH_FFMPEG" --ssh
+elif [[ $1 == ui ]]; then
+  python -c 'from build_macos import build_glass_bridge; build_glass_bridge()'
+  mkdir -p build/reports
+  python -u evidence/verify_extension_ui.py --server "$work/navidrome" --package build/extension/mw-ext-*.zip \
+    --output build/reports/extension-ui.json
 elif [[ $1 == share ]]; then
   export MUSIC_WORKBENCH_FFMPEG="$(python -c 'import imageio_ffmpeg; print(imageio_ffmpeg.get_ffmpeg_exe())')"
   smbd="$(brew --prefix samba)/sbin/samba-dot-org-smbd"

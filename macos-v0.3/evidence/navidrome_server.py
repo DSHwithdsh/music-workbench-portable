@@ -89,9 +89,9 @@ class Server:
         return subprocess.run([self.exe, "-n", *args], cwd=self.base, env=self.env, capture_output=True,
                               timeout=45, check=True)
 
-    def api(self, name, **kw):
+    def api(self, method, **kw):
         salt = secrets.token_hex(12)
         token = hashlib.md5((self.password + salt).encode()).hexdigest()
         form = dict(u=self.user, t=token, s=salt, c="WorkbenchQA", v="1.16.1", f="json", **kw)
-        with LOCAL.open(self.url + "/rest/" + name, data=urlencode(form).encode(), timeout=10) as r:
+        with LOCAL.open(self.url + "/rest/" + method, data=urlencode(form).encode(), timeout=10) as r:
             return json.load(r)["subsonic-response"]

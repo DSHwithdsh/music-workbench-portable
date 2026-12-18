@@ -130,6 +130,58 @@ def exercise(work, server, package, output):
                                    ready=False)
                     assert shot["page"] == "extensions" and shot["appearance"] == mode
                 assert app.native_glass.set_appearance("system")
+            click(c.panel, "本机服务器")
+            wait("explicit probe", lambda: c.tools_window and not c.tools_window.busy)
+            tools = c.tools_window
+            assert tools.server["mode"] == "existing" and not tools.server["owned"]
+            assert not any(w.cget("text") in ("一键部署","卸载…","检查服务器更新")
+                           for w in widgets(tools.top) if isinstance(w, ttk.Button))
+            tools.close()
+            click(c.panel, "曲库管理与同步")
+            tools = c.tools_window
+            wait("tools", lambda: tools.tabs.winfo_ismapped())
+            tools.query.set("发送预览")
+            click(tools.top, "搜索")
+            wait("manage result", lambda: not tools.busy)
+            assert len(tools.tracks.get_children()) == 1
+            tools.tracks.selection_set("0")
+            click(tools.top, "收藏")
+            wait("favorite", lambda: not tools.busy and tools.view["songs"][0]["starred"])
+            with patch("extension_tools_ui.simpledialog.askstring", return_value="合成歌单"):
+                click(tools.top, "新建")
+            wait("create list", lambda: not tools.busy and len(tools.playlists)==1)
+            assert tools.playlists[0]["name"] == "合成歌单"
+            for index in range(5):
+                tools.tabs.select(index)
+                root.update()
+                view = tools.top.nametowidget(tools.tabs.select())
+                wait("tab visible", view.winfo_ismapped)
+                for w in widgets(view):
+                    if isinstance(w, ttk.Button):
+                        assert w.winfo_viewable() and w.winfo_width() >= w.winfo_reqwidth()-2, (
+                            index, w.cget("text"), w.winfo_width(), w.winfo_reqwidth())
+                if index == 1:
+                    source = work/"同步预览"
+                    source.mkdir()
+                    tools.local.set(str(source))
+                    click(view, "绑定目录")
+                    wait("binding", lambda: not tools.busy and tools.binding and tools.binding["bound"])
+                    click(view, "比较差异")
+                    wait("comparison", lambda: not tools.busy and tools.plan.get("token"))
+                    assert tools.plan["safe"] >= 1 and not list(source.rglob("*.flac"))
+                    click(view, "解除绑定")
+                    wait("unbind", lambda: not tools.busy and not tools.binding["bound"])
+                if index == 2:
+                    tools.load_trash()
+                    wait("trash", lambda: not tools.busy)
+                if index == 3:
+                    assert tools.ssh["port"].get() == "22"
+                if index == 4:
+                    click(view, "配对状态")
+                    wait("unpaired", lambda: not tools.busy)
+                    assert "尚未配对" in tools.output.get("1.0","end")
+            tools.close()
+            assert c.tools_window is None
             c.pause_button.invoke()
             wait("pause", lambda: c.profiles[key]["paused"])
             c.auto_button.invoke()
@@ -152,7 +204,8 @@ def exercise(work, server, package, output):
             root.destroy()
     return dict(install_enable=True, verified_login=True, track_cancel=True, album_send=True,
                 confirmed_search=True, automatic_off_by_default=True, paused_queue_restored=True,
-                native_album=native_album, worker_exit=True, picker_and_confirmation_prompts="mocked")
+                external_instance_not_managed=True, library_and_playlists=True, preview_without_copy=True,
+                recycle_sftp_assistant_tabs=True, native_album=native_album, worker_exit=True, picker_and_confirmation_prompts="mocked")
 
 
 def main():

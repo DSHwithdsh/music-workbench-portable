@@ -166,10 +166,16 @@ def exercise(work, binary, package, smbd, executable):
     track = encode(Settings().ffmpeg, local/"咖啡.flac", "Café 乐队", 1)
     track.with_suffix(".lrc").write_text("[00:01.00]测试",encoding="utf-8")
     other = encode(Settings().ffmpeg, local/"同名.flac", "Café 乐队", 2, freq=905)
-    with Server(binary, work/"server") as server, shared(work,server.music,smbd) as mount:
+    server = Server(binary, work/"server")
+    share = work/"private-share"
+    share.mkdir()
+    server.music = share/"曲库 Music"
+    server.music.mkdir()
+    server.env["ND_MUSICFOLDER"] = str(server.music)
+    with server, shared(work, share, smbd) as mount:
         client = Client(store, executable)
         try:
-            key = client.connect(server, "QA SMB", mount)
+            key = client.connect(server, "QA SMB", mount/server.music.name)
             assert not list(server.music.glob("MWCheck*"))
             _, result = client.send(key, [track], local)
             assert result["added"]==1
@@ -183,11 +189,37 @@ def exercise(work, binary, package, smbd, executable):
             client.wait(key,"conflict")
             assert digest(track)==digest(target) and digest(target)!=digest(other)
             assert not list(server.music.rglob("*.part"))
+            # Exercise the same SMB mount through the actual queue worker, not a local mirror.
+            source = work/"本机同步"
+            source.mkdir()
+            second = encode(Settings().ffmpeg, source/"另一首.flac", "另一首", 3)
+            lyric = source/"另一首.lrc"
+            lyric.write_text("[00:01.00]歌词", encoding="utf-8")
+            def sync(action, **kw):
+                return client.call("sync", profile=key, action=action, **kw)
+            assert sync("bind", local=str(source))["bound"]
+            plan = sync("preview", full=True)
+            assert plan["safe"] == 4 and not plan["blocked"]
+            assert not (server.music/second.name).exists() and not list(source.glob("合成乐团"))
+            assert sync("apply", token=plan["token"], mode="safe")["completed"] == 4
+            assert digest(source/target.relative_to(server.music)) == digest(target)
+            assert digest(second) == digest(server.music/second.name)
+            assert digest(lyric) == digest(server.music/lyric.name)
+            assert sync("preview", full=True)["total"] == 0
+            lyric.write_text("one", encoding="utf-8")
+            (server.music/lyric.name).write_text("two", encoding="utf-8")
+            plan = sync("preview", full=True)
+            assert plan["rows"][0]["kind"] == "conflict" and plan["safe"] == 0
+            assert sync("apply", token=plan["token"], mode="safe")["completed"] == 0
+            assert (server.music/lyric.name).read_text() == "two" and lyric.read_text() == "one"
+            assert not sync("unbind")["bound"]
             client.call("remove",profile=key)
+            print("PASS bidirectional SMB sync, verified conflict protection and unbind")
         finally:
             client.close()
     return dict(filesystem="smbfs", topology="loopback", packaged=bool(executable),
-                location_probe=True, flac_lrc=True, mixed_title=True, verified_by_server=True, conflict_preserved=True)
+                location_probe=True, flac_lrc=True, mixed_title=True, verified_by_server=True, conflict_preserved=True,
+                bidirectional_sync=True, conflict_skipped=True, unbind=True)
 
 
 def main():

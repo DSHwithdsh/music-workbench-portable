@@ -90,6 +90,9 @@ jobs:
       - name: Exercise playlists, local sync, SFTP and file recovery
         if: success() || failure()
         run: bash evidence/ci_navidrome.sh features
+      - name: Exercise the Mac extension dialogs and five management tabs
+        if: success() || failure()
+        run: bash evidence/ci_navidrome.sh ui
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -97,6 +100,7 @@ jobs:
           path: |
             macos-v0.3/build/reports/*.json
             macos-v0.3/build/extension/*.sha256
+            macos-v0.3/build/reports/extension-*.png
           if-no-files-found: warn
   share-probe:
     if: ${{ inputs.share_probe }}
@@ -119,7 +123,7 @@ jobs:
           run-id: ${{ inputs.launcher_runtime_run }}
           name: MusicWorkbench-0.4.1-macOS-arm64
           path: macos-v0.3/build/qa-artifact
-      - name: Validate one-way FLAC and LRC over a real loopback SMB mount
+      - name: Validate delivery and two-way sync on an authenticated loopback SMB mount
         working-directory: macos-v0.3
         run: |
           set -euo pipefail
