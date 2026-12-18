@@ -5,7 +5,7 @@ from tkinter import ttk
 
 
 HEADINGS = {"搜索发现": "magnifyingglass", "我的音乐库": "music.note.list", "MusicTag Studio": "tag",
-            "下载与任务": "arrow.down.circle", "本地转码": "waveform", "设置": "gearshape"}
+            "下载与任务": "arrow.down.circle", "本地转码": "waveform", "扩展中心": "puzzlepiece.extension", "设置": "gearshape"}
 TAB_SYMBOLS = {"标签编辑": "tag", "封面管理": "photo", "歌词编辑": "text.quote",
                "重命名与提取": "pencil", "下载队列": "list.bullet", "转码与成品": "music.note.list"}
 ACTIONS = {
@@ -21,7 +21,7 @@ ACTIONS = {
     "waveform": ("开始批量转码", "开始转码", "文件 / 文件夹批量转码"),
     "scissors": ("开始分轨并转码", "整轨 CUE 自动分轨"),
     "trash": ("删除自定义预设", "清空字段"), "slider.horizontal.3": ("匹配选项",),
-    "checkmark": ("保存标签", "写入匹配", "保存到内嵌标签", "保存为自定义预设", "保存并检查路径", "保存",
+    "checkmark": ("保存标签", "写入匹配", "保存到内嵌标签", "保存为自定义预设", "保存设置", "保存",
                   "确认执行", "应用到所选曲目", "采用所选候选（尚不写文件）", "应用到预览"),
     "tag": ("自动匹配", "本次成品自动匹配"),
     "eye": ("候选与预览", "预览改动"), "arrow.uturn.backward": ("恢复备份", "恢复默认"),

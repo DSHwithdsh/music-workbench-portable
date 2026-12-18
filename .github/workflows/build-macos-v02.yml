@@ -1,4 +1,4 @@
-name: Build MusicWorkbench 0.3.6 for Apple Silicon
+name: Build MusicWorkbench 0.4.0 for Apple Silicon
 on:
   workflow_dispatch:
     inputs:
@@ -58,7 +58,7 @@ jobs:
         with:
           github-token: ${{ github.token }}
           run-id: ${{ inputs.launcher_runtime_run }}
-          name: MusicWorkbench-0.3.6-macOS-arm64
+          name: MusicWorkbench-0.4.0-macOS-arm64
           path: ${{ runner.temp }}/launcher-baseline
       - name: Install fixture packager
         if: ${{ inputs.launcher_runtime_run == '' }}
@@ -113,6 +113,8 @@ jobs:
           export MUSIC_WORKBENCH_FFMPEG="$(python -c 'import imageio_ffmpeg; print(imageio_ffmpeg.get_ffmpeg_exe())')"
           python -c 'from build_macos import build_glass_bridge; build_glass_bridge()'
           export PYTHONPATH=src
+          python build_extension.py --output build/extension --refresh-pin
+          python src/mac_entry.py --offline-self-test build/reports/preview-offline.json
           python -m unittest -v test_release_notice
           python -c 'from mac_ui_acceptance import run_gui_smoke; run_gui_smoke("build/reports/preview.json")' || {
             full_status=$?
@@ -147,7 +149,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: MusicWorkbench-0.3.6-service-arm64
+          name: MusicWorkbench-0.4.0-service-arm64
           path: ${{ runner.temp }}/service-startup.json
   filesystem-probe:
     permissions:
@@ -192,16 +194,16 @@ jobs:
         with:
           github-token: ${{ github.token }}
           run-id: ${{ inputs.launcher_runtime_run }}
-          name: MusicWorkbench-0.3.6-macOS-arm64
+          name: MusicWorkbench-0.4.0-macOS-arm64
           path: macos-v0.3/build/upgrade-replay
-      - name: Rehearse in-place GUI update on exFAT with the pinned 306.1 DMG
+      - name: Rehearse in-place GUI update on exFAT with the candidate DMG
         if: inputs.storage_probe && inputs.launcher_runtime_run != ''
         working-directory: macos-v0.3
         run: |
           set -euo pipefail
           mv build/upgrade-replay/dist dist
-          disk=dist/MusicWorkbench-0.3.6-arm64.dmg
-          echo "e5ffc21fee5e692f346dbfdb06c4587cb4c072ee0bb9d957de73ebd87f39129e  $disk" | shasum -a 256 -c -
+          disk=dist/MusicWorkbench-0.4.0-arm64.dmg
+          (cd dist && shasum -a 256 -c MusicWorkbench-0.4.0-arm64.dmg.sha256)
           mkdir "$RUNNER_TEMP/installed"
           hdiutil attach -readonly -nobrowse -mountpoint "$RUNNER_TEMP/installed" "$disk"
           ditto "$RUNNER_TEMP/installed/MusicWorkbench.app" dist/MusicWorkbench.app
@@ -242,9 +244,10 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: MusicWorkbench-0.3.6-macOS-arm64
+          name: MusicWorkbench-0.4.0-macOS-arm64
           path: |
             macos-v0.3/dist/*.dmg
+            macos-v0.3/dist/mw-ext-*.zip
             macos-v0.3/dist/*.sha256
             macos-v0.3/build/reports/*.json
             macos-v0.3/build/reports/*.png
@@ -262,7 +265,7 @@ jobs:
           path: source
       - uses: actions/download-artifact@v4
         with:
-          name: MusicWorkbench-0.3.6-macOS-arm64
+          name: MusicWorkbench-0.4.0-macOS-arm64
       - name: Install the DMG on the system disk and exFAT, then test all four library locations
         shell: bash
         run: |
@@ -272,7 +275,7 @@ jobs:
           xcrun clang source/macos-v0.3/evidence/runner_display.c -framework CoreGraphics -framework CoreFoundation -o "$RUNNER_TEMP/workbench-display"
           "$RUNNER_TEMP/workbench-display"
           cd dist
-          shasum -a 256 -c MusicWorkbench-0.3.6-arm64.dmg.sha256
+          shasum -a 256 -c MusicWorkbench-0.4.0-arm64.dmg.sha256
           mount="$RUNNER_TEMP/MusicWorkbench-volume"
           mkdir -p "$mount" "$GITHUB_WORKSPACE/mac27"
           volume="/Volumes/MWEXFAT"
@@ -297,7 +300,7 @@ jobs:
           mkdir "$folder"
           app="$folder/MusicWorkbench.app"
           echo "WORKBENCH_TEST_APP=$app" >> "$GITHUB_ENV"
-          hdiutil attach -nobrowse -readonly -mountpoint "$mount" MusicWorkbench-0.3.6-arm64.dmg
+          hdiutil attach -nobrowse -readonly -mountpoint "$mount" MusicWorkbench-0.4.0-arm64.dmg
           test -z "$(find "$mount/MusicWorkbench.app" -type l -print)"
           ditto "$mount/MusicWorkbench.app" "$app"
           system_app="$HOME/Applications/MusicWorkbench.app"
@@ -306,8 +309,8 @@ jobs:
           ditto "$mount/MusicWorkbench.app" "$system_app"
           for installed in "$app" "$system_app"; do
             plist="$installed/Contents/Info.plist"
-            test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$plist")" = '0.3.6'
-            test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$plist")" = '306.1'
+            test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$plist")" = '0.4.0'
+            test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$plist")" = '400.1'
           done
           echo "WORKBENCH_SYSTEM_APP=$system_app" >> "$GITHUB_ENV"
           hdiutil detach "$mount"
@@ -332,7 +335,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: MusicWorkbench-0.3.6-macOS27-checks
+          name: MusicWorkbench-0.4.0-macOS27-checks
           path: |
             mac27/*.json
             mac27/*.png
@@ -355,7 +358,7 @@ jobs:
           python-version: '3.14'
       - uses: actions/download-artifact@v4
         with:
-          name: MusicWorkbench-0.3.6-macOS-arm64
+          name: MusicWorkbench-0.4.0-macOS-arm64
           path: .
       - name: Install and verify the inner runtime on a disposable Mac
         working-directory: macos-v0.3
@@ -367,10 +370,10 @@ jobs:
           python -m pip install mutagen==1.48.1
           export MUSIC_WORKBENCH_ROOT="$RUNNER_TEMP/playback-state"
           PYTHONPATH=src python evidence/verify_playback.py \
-            "/Applications/MusicWorkbench 0.3.6 Candidate.app/Contents/Frameworks/tools/bin/ffmpeg" \
+            "/Applications/MusicWorkbench 0.4.0 Candidate.app/Contents/Frameworks/tools/bin/ffmpeg" \
             > build/install/playback.json
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: MusicWorkbench-0.3.6-install-${{ matrix.scenario }}
+          name: MusicWorkbench-0.4.0-install-${{ matrix.scenario }}
           path: macos-v0.3/build/install/

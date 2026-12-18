@@ -52,12 +52,12 @@ class InstallerEvidenceTests(unittest.TestCase):
         ):
             with self.subTest(tag=tag, location=location, children=children):
                 (expanded / 'PackageInfo').write_text(
-                    f'<{tag} identifier="local.musicworkbench.candidate" version="0.3.6" '
+                    f'<{tag} identifier="local.musicworkbench.candidate" version="0.4.0" '
                     f'install-location="{location}" relocatable="false" postinstall-action="none">'
                     f'{children}</{tag}>', encoding='utf-8')
                 with patch.object(installer, 'run', side_effect=['Bom\nPackageInfo\nPayload\n', '']) as run:
                     with self.assertRaisesRegex(ValueError, 'fixed, scriptless install'):
-                        installer.verify_payload(self.root / 'fixture.pkg', expanded, self.bundle.name, '0.3.6', {})
+                        installer.verify_payload(self.root / 'fixture.pkg', expanded, self.bundle.name, '0.4.0', {})
                     self.assertEqual(run.call_count, 2)
 
     def test_verify_checks_both_digests_before_extracting(self):

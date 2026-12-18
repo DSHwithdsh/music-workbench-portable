@@ -1,0 +1,8 @@
+{
+  "id": "navidrome",
+  "version": "1.0.0",
+  "api": 1,
+  "platform": "macos-arm64",
+  "permissions": ["archive:flac", "vault:profile", "library:read", "target:create", "navidrome:connect"],
+  "modules": ["nd_api", "nd_files", "nd_engine", "nd_worker"]
+}

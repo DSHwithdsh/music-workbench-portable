@@ -68,10 +68,10 @@ OFFLINE_TESTS = (
     "test_pipeline.ProcessLifetimeTests", "test_v030_workflows.QueueTests",
     "test_pipeline.UnicodeFilesystemTests", "test_pipeline.PublicationTests",
     "test_freac_engine.ProfileTests", "test_mac_exit.ExitSessionTests",
-    "test_music_tags.ReceiptScanTests",
+    "test_music_tags.ReceiptScanTests", "test_music_tags.LyricsSourcesTests",
     "test_mac_port.MacPortTests.test_frozen_tools_cannot_fall_back_to_build_host_installations",
     "test_mac_port.MacPortTests.test_settings_defaults_legacy_and_boolean_roundtrip",
-    "test_mac_port.MacPortTests.test_relocate_bundled_encoder_and_preserve_custom_paths",
+    "test_mac_port.MacPortTests.test_ignore_legacy_tools_and_preserve_library_and_transcode_paths",
 )
 
 
@@ -99,6 +99,7 @@ def main():
     modes.add_argument("--self-test", type=Path)
     modes.add_argument("--offline-self-test", type=Path, help="运行不打开窗口、不调用音频工具的回归测试")
     modes.add_argument("--gui-smoke", type=Path)
+    modes.add_argument("--extension-worker", action="store_true", help=argparse.SUPPRESS)
     modes.add_argument("--service", action="store_true")
     modes.add_argument("--prepare-download-env", action="store_true", help="准备本机 Docker 并启动下载服务")
     parser.add_argument("--docker-dmg", type=Path, help="使用已有的 Docker Desktop 安装包")
@@ -111,6 +112,14 @@ def main():
         return
     if remaining:
         parser.error("unknown arguments: " + " ".join(remaining))
+    if options.extension_worker:
+        # Keep runtime errors and all request data out of the GUI startup log.
+        try:
+            from extension_host import run_worker
+            run_worker()
+        except Exception:
+            raise SystemExit(1) from None
+        return
     if options.prepare_download_env:
         from mac_docker_setup import prepare_docker
         from mac_service import ports, start

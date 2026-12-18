@@ -20,8 +20,8 @@ from unittest.mock import patch
 from apple_music_ui import AppleMusicApp
 
 
-PAGES = ("discover", "library", "tags", "queue", "convert", "settings")
-PAGE_SYMBOLS = dict(zip(PAGES, ("magnifyingglass", "music.note.list", "tag", "arrow.down.circle", "waveform", "gearshape")))
+PAGES = ("discover", "library", "tags", "queue", "convert", "extensions", "settings")
+PAGE_SYMBOLS = dict(zip(PAGES, ("magnifyingglass", "music.note.list", "tag", "arrow.down.circle", "waveform", "puzzlepiece.extension", "gearshape")))
 QUEUE_SYMBOLS = {"queueStart": "arrow.down.circle.fill", "queueRetry": "arrow.clockwise", "queueMatch": "tag",
                  "queueReveal": "folder", "queueReports": "doc.text", "queueLog": "chevron.right", "queueCode": "key",
                  "queueScroll": "pause", "queueCopy": "doc.on.doc"}
@@ -792,7 +792,7 @@ def check_native(app, report):
         buttons = snapshot()["buttons"]
         assert [k for k in PAGES if buttons[k]["selected"]] == [page]
         assert all(not w.winfo_ismapped() for key, w in app.pages.items() if key != page)
-        if page == "queue":
+        if page in ("queue", "extensions"):
             page_symbols[page] = page_symbol_evidence(app, page)
         else:
             page_symbols[page] = {"sidebar_symbol": PAGE_SYMBOLS[page], "native_content": True}
@@ -1062,7 +1062,7 @@ def check_compact_task_strip(app):
         app.preparing_download = True
         app.stop_button.configure(text="取消准备", state="normal")
         app.phase.set("正在解析合成任务：" + "很长的曲目名称" * 32)
-        for name in ("tags", "library", "settings"):
+        for name in ("tags", "library", "extensions", "settings"):
             app.show_page(name)
             root.update_idletasks()
             strip = app.task_strip

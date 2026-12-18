@@ -409,6 +409,7 @@ static NSView *MWGlass(NSView *content, CGFloat radius, NSVisualEffectMaterial m
         @[@"tags", @"标签与歌词", @"tag"],
         @[@"queue", @"下载与任务", @"arrow.down.circle"],
         @[@"convert", @"本地转码", @"waveform"],
+        @[@"extensions", @"扩展中心", @"puzzlepiece.extension"],
         @[@"settings", @"设置", @"gearshape"],
         // The Tk bridge replaces this caption once it reports the service state.
         @[@"prepare", @"准备下载环境", @"shippingbox"],
@@ -524,7 +525,7 @@ static NSView *MWGlass(NSView *content, CGFloat radius, NSVisualEffectMaterial m
 // queue toolbar is parked on another page.
 - (void)linkKeyViews {
     NSArray<NSString *> *order = @[@"discover", @"library", @"tags", @"queue", @"convert",
-                                   @"settings", @"prepare", @"refresh", @"update"];
+                                   @"extensions", @"settings", @"prepare", @"refresh", @"update"];
     NSView *previous = nil;
     for (NSString *key in order) {
         NSView *button = self.buttons[key];
@@ -678,14 +679,14 @@ static NSView *MWGlass(NSView *content, CGFloat radius, NSVisualEffectMaterial m
 - (void)layoutSidebar {
     CGFloat width = NSWidth(self.sidebar.bounds), height = NSHeight(self.sidebar.bounds);
     if (width < 1 || height < 1) return;
-    CGFloat rowHeight = MIN(34, MAX(22, floor((height - 170) / 10)));
+    CGFloat rowHeight = MIN(34, MAX(22, floor((height - (height >= 530 ? 205 : 174)) / 10)));
     CGFloat left = 8, rowWidth = MAX(0, width - 2 * left);
     CGFloat gap = height >= 530 ? 10 : 4;
     CGFloat y = height >= 530 ? 14 : 7;
     self.brandMark.frame = NSMakeRect(15, y + 2, 24, 27);
     self.brand.frame = NSMakeRect(44, y, MAX(0, width - 54), 31);
     y += 35 + gap;
-    NSArray *groups = @[@[@"discover"], @[@"library", @"tags"], @[@"queue", @"convert", @"settings"]];
+    NSArray *groups = @[@[@"discover"], @[@"library", @"tags"], @[@"queue", @"convert", @"extensions", @"settings"]];
     for (NSUInteger i = 0; i < groups.count; ++i) {
         self.headings[i].frame = NSMakeRect(17, y, rowWidth - 10, 16);
         y += 18;

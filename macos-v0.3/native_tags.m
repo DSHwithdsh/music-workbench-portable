@@ -9,9 +9,55 @@
 - (void)selectIDs:(NSArray *)ids;
 @end
 
+// Finder advertises one file URL per pasteboard item. Register the two
+// page scroll views, so hidden pages, text drags and sheets never import.
+@interface MWImportScroll : NSScrollView <NSDraggingDestination>
+@property (weak) MWChrome *chrome;
+@property (copy) NSString *importPage;
+- (void)allowFileURLs:(NSString *)page;
+- (BOOL)importFiles:(NSPasteboard *)board;
+@end
+
+@implementation MWImportScroll
+- (void)allowFileURLs:(NSString *)page {
+    self.importPage = page;
+    [self registerForDraggedTypes:@[NSPasteboardTypeFileURL]];
+}
+- (BOOL)acceptsFiles {
+    return self.window && !self.window.attachedSheet && !self.hiddenOrHasHiddenAncestor &&
+           [self.importPage isEqual:self.chrome.selected];
+}
+- (NSDragOperation)draggingEntered:(id<NSDraggingInfo>)sender {
+    if (![self acceptsFiles] || !(sender.draggingSourceOperationMask & NSDragOperationCopy))
+        return NSDragOperationNone;
+    return [sender.draggingPasteboard availableTypeFromArray:@[NSPasteboardTypeFileURL]]
+        ? NSDragOperationCopy : NSDragOperationNone;
+}
+- (NSDragOperation)draggingUpdated:(id<NSDraggingInfo>)sender { return [self draggingEntered:sender]; }
+- (BOOL)prepareForDragOperation:(id<NSDraggingInfo>)sender { return [self draggingEntered:sender] != NSDragOperationNone; }
+- (BOOL)performDragOperation:(id<NSDraggingInfo>)sender { return [self importFiles:sender.draggingPasteboard]; }
+- (BOOL)importFiles:(NSPasteboard *)board {
+    if (![self acceptsFiles]) return NO;
+    NSArray *urls = [board readObjectsForClasses:@[NSURL.class]
+                                         options:@{NSPasteboardURLReadingFileURLsOnlyKey:@YES}];
+    if (!urls.count || urls.count != board.pasteboardItems.count) return NO;
+    NSMutableArray *paths = [NSMutableArray new];
+    for (NSURL *url in urls) {
+        if (!url.isFileURL || !url.path.isAbsolutePath) return NO;
+        [paths addObject:url.path];
+    }
+    NSData *data = [NSJSONSerialization dataWithJSONObject:@{@"page":self.importPage, @"paths":paths}
+                                                   options:0 error:NULL];
+    if (!data) return NO;
+    [self.chrome emit:[@"dropEvent:" stringByAppendingString:
+        [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding]]];
+    return YES;
+}
+@end
+
 @interface MWTagSurface : NSObject <NSTextFieldDelegate, NSTextViewDelegate, NSComboBoxDelegate>
 @property (weak) MWChrome *chrome;
-@property (strong) NSScrollView *outer;
+@property (strong) MWImportScroll *outer;
 @property (strong) MWFlipped *document;
 @property (strong) NSMutableDictionary<NSString *, NSView *> *controls;
 @property (copy) NSArray<NSDictionary *> *rows;
@@ -107,7 +153,8 @@
     _rows = [rows copy];
     _controls = [NSMutableDictionary new];
     _values = [NSMutableDictionary new];
-    _outer = [NSScrollView new];
+    _outer = [MWImportScroll new];
+    _outer.chrome = chrome;
     _outer.hasVerticalScroller = YES;
     _outer.hasHorizontalScroller = YES;
     _outer.autohidesScrollers = YES;
@@ -407,6 +454,15 @@
 - (BOOL)press:(NSDictionary *)event {
     NSString *key = event[@"key"], *kind = event[@"type"];
     id v = self.controls[key], value = event[@"value"];
+    if ([kind isEqual:@"fileURLs"] && [value isKindOfClass:NSArray.class]) {
+        // Smoke tests use a private pasteboard, never the user's clipboard.
+        NSPasteboard *board = [NSPasteboard pasteboardWithUniqueName];
+        NSMutableArray *urls = [NSMutableArray new];
+        for (NSString *path in value) [urls addObject:[NSURL fileURLWithPath:path]];
+        BOOL ok = [board writeObjects:urls] && [self.outer importFiles:board];
+        [board releaseGlobally];
+        return ok;
+    }
     if (!v || self.outer.hidden) return NO;
     if ([kind isEqual:@"action"] && [v isKindOfClass:NSButton.class] && [v isEnabled]) { [v performClick:nil]; return YES; }
     if ([kind isEqual:@"selection"] && [v isKindOfClass:MWTagTable.class]) { [(MWTagTable *)v selectIDs:value]; return YES; }
@@ -444,6 +500,7 @@ void *mw_tags_attach(void *handle, const char *spec) {
     if (!chrome.window || ![rows isKindOfClass:NSArray.class]) return NULL;
     MWTagHost *host = [MWTagHost new];
     host.main = [[MWTagSurface alloc] initWithChrome:chrome rows:rows serial:0];
+    [host.main.outer allowFileURLs:@"tags"];
     host.main.outer.hidden = YES;
     [chrome.window.contentView addSubview:host.main.outer positioned:NSWindowAbove relativeTo:nil];
     return (__bridge_retained void *)host;

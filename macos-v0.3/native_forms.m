@@ -133,6 +133,7 @@ void *mw_forms_attach(void *handle, const char *spec) {
     if (!chrome.window || ![options[@"rows"] isKindOfClass:NSArray.class]) return NULL;
     MWFormSurface *form = [[MWFormSurface alloc] initWithChrome:chrome rows:options[@"rows"] serial:0];
     form.pageName = options[@"page"];
+    if ([form.pageName isEqual:@"convert"]) [form.outer allowFileURLs:@"convert"];
     form.outer.drawsBackground = YES; form.outer.backgroundColor = NSColor.windowBackgroundColor;
     form.outer.hidden = YES;
     [chrome.window.contentView addSubview:form.outer positioned:NSWindowAbove relativeTo:nil];

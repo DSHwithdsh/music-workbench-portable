@@ -535,6 +535,7 @@ def parse_cue(path, probe=None, audio_path=None):
 def split_cue(cue, output_dir, preset="flac", dsp=None, *, pipeline=None, audio_path=None):
     """Split into output_dir, returning a pipeline Result for every track, including skips."""
     from music_core import Pipeline, Result, Settings, redact
+    from music_organizer import transcode_name
     pipe = pipeline or Pipeline(Settings.load())
     if isinstance(cue, CueSheet):
         sheet = parse_cue(cue.path, pipe.probe, cue.selected_audio)
@@ -557,8 +558,7 @@ def split_cue(cue, output_dir, preset="flac", dsp=None, *, pipeline=None, audio_
     pipe.emit("total", len(sheet.tracks))
     results = []
     for track in sheet.tracks:
-        safe_title = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_", track.title)[:150].rstrip(". ")
-        name = f"{track.number:02} - {safe_title or 'Track'}{profile.extension}"
+        name = transcode_name(track.title or "Track", source, profile.extension)
         target = Path(output_dir).resolve() / name
         tags = {"title": track.title, "artist": track.performer, "album": sheet.title, "albumartist": sheet.performer,
                 "date": sheet.date, "genre": sheet.genre, "tracknumber": str(track.number), "tracktotal": str(len(sheet.tracks))}

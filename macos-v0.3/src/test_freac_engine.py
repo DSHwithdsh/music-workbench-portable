@@ -185,7 +185,7 @@ class NativeCodecTests(unittest.TestCase):
         pcm = []
         for result, track in zip(tracks, sheet.tracks):
             path = Path(result.output)
-            self.assertEqual(path.name, f"{track.number:02} - {track.title}.flac")
+            self.assertEqual(path.name, f"{track.title}.flac")
             audio = mutagen.File(path)
             self.assertEqual(audio.info.total_samples, round((track.end_sec - track.start_sec) * 48000))
             for key, value in (("tracknumber", str(track.number)), ("tracktotal", "3"), ("title", track.title),

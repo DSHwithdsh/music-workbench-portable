@@ -139,6 +139,7 @@ class NativeLibrary:
             "refresh": b.refresh, "reveal": b.reveal_selected, "preview": b.preview_selected,
             "pause": b.toggle, "stop": b.stop, "delete": b.delete_selected,
             "tags": lambda: app.edit_local_files(b.selected_paths()),
+            "navidrome": lambda: app.extensions.send_tracks(b.selected_paths()),
             "convert": lambda: app.convert_local_files(b.selected_paths()),
             "copyPath": lambda: app.copy_lines(b.selected_paths()),
             "copyFolder": lambda: app.copy_folders(b.selected_paths()),
@@ -242,6 +243,7 @@ def verify_native_library(app, report):
             wait_for(root, lambda: not native.snapshot()["grid"] and native.snapshot()["tracks"] == ["潮声"], "Album action did not open its track list")
             table = native.snapshot()
             assert "删除本地文件…" in table["menu"]
+            assert "发送到 Navidrome…" in table["menu"] and "发送到 Navidrome…" in grid["menu"]
             capture("tracks")
             with patch.object(b, "play_track") as player, patch.object(app, "edit_local_files") as editor:
                 assert native.press("preview", "0")

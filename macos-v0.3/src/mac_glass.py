@@ -279,7 +279,10 @@ class MacGlass:
         if self.root.grab_current():
             return
         key, sep, payload = action.partition("Event:")
-        if sep and key in self.pages:
+        if sep and key == "drop":
+            event = json.loads(payload)
+            self.app.handle_drop(event["page"], event["paths"])
+        elif sep and key in self.pages:
             self.pages[key].receive(json.loads(payload))
         elif action.startswith("tableEvent:"):
             if self.tables:

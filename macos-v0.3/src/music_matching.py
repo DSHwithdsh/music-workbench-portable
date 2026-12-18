@@ -1,7 +1,10 @@
 """Read-only catalogue/lyrics matching. Never uploads audio or writes music."""
 from __future__ import annotations
 
-import dataclasses
+import base64
+import html
+import os
+import xml.etree.ElementTree as ET
 from difflib import SequenceMatcher
 import email.utils
 import json
@@ -56,6 +59,73 @@ class MatchCancelled(Exception):
     pass
 
 
+def apple_ttml(xml):
+    if not xml or "<!" in xml.upper():
+        return {}
+    lines, timed = [], []
+    for node in ET.fromstring(xml).iterfind(".//{*}p"):
+        line = "".join(node.itertext()).strip()
+        if not line:
+            continue
+        lines.append(line)
+        stamp = node.get("begin", "").removesuffix("s")
+        if re.fullmatch(r"(?:\d{1,3}:){0,2}\d{1,5}(?:\.\d+)?", stamp):
+            seconds = 0
+            for part in stamp.split(":"):
+                seconds = seconds * 60 + float(part)
+            minutes, rest = divmod(round(seconds * 100), 6000)
+            timed.append(f"[{minutes:02d}:{rest // 100:02d}.{rest % 100:02d}]{line}")
+    return {"plainLyrics": "\n".join(lines),
+            "syncedLyrics": "\n".join(timed) if len(timed) == len(lines) else ""}
+
+
+def apple_tokens():
+    developer = os.getenv("MUSIC_WORKBENCH_APPLE_DEVELOPER_TOKEN")
+    user = os.getenv("MUSIC_WORKBENCH_APPLE_USER_TOKEN")
+    if developer or user:
+        return developer, user
+    # Only the two explicit AMDL settings. Do not inspect browser or WSL sessions.
+    from music_core import Settings
+    path = Settings.load().downloader.with_name("config.yaml")
+    if not path.is_file():
+        return None, None
+    values = dict(re.findall(
+        r"""^(authorization-token|media-user-token):[ \t]*["']?([a-zA-Z0-9._~+/%=-]{40,})["']?[ \t]*(?:#.*)?$""",
+        path.read_text(encoding="utf-8-sig"), re.M))
+    return values.get("authorization-token"), values.get("media-user-token")
+
+
+def apple_full(country, song_id):
+    developer, user = apple_tokens()
+    if not developer or not user:
+        return {}
+    request = Request(f"https://amp-api.music.apple.com/v1/catalog/{country}/songs/{song_id}/lyrics")
+    request.add_unredirected_header("Authorization", "Bearer " + developer)
+    request.add_unredirected_header("Music-User-Token", user)
+    request.add_unredirected_header("Cookie", "media-user-token=" + user)
+    request.add_unredirected_header("Origin", "https://music.apple.com")
+    with urlopen(request, timeout=8) as response:
+        data = json.loads(response.read(2_000_000))
+    for item in data.get("data", []):
+        content = apple_ttml(item.get("attributes", {}).get("ttml"))
+        if content.get("plainLyrics"):
+            return content
+    return {}
+
+
+def apple_excerpt(country, song_id):
+    from music_catalog import request_ssr
+    _, records = request_ssr(f"https://music.apple.com/{country}/song/{song_id}", timeout=8)
+    for record in records:
+        lyrics = record.get("lyrics") if isinstance(record, dict) else None
+        if isinstance(lyrics, dict) and isinstance(lyrics.get("text"), str):
+            return normalized(lyrics["text"])[:12]
+    return ""
+
+
+QQ = "https://c.y.qq.com"
+
+
 class PublicClient:
     def __init__(self, stop=None):
         self.stop = stop or threading.Event()
@@ -84,9 +154,12 @@ class PublicClient:
                 request = Request(url, headers={
                     "User-Agent": "MusicWorkbench/0.2 (https://github.com/DSHwithdsh/music-workbench-portable)",
                     "Accept": "application/json"})
-                with urlopen(request, timeout=18) as response:
+                if host == QQ:
+                    request.add_header("Referer", "https://y.qq.com/")
+                    request.add_header("User-Agent", "Mozilla/5.0")
+                with urlopen(request, timeout=8 if host == QQ else 18) as response:
                     content_type = response.headers.get("Content-Type", "").lower()
-                    if "json" not in content_type and not (host == "https://itunes.apple.com" and "javascript" in content_type):
+                    if "json" not in content_type and host != QQ and not (host == "https://itunes.apple.com" and "javascript" in content_type):
                         raise RuntimeError("来源没有返回 JSON")
                     data = json.loads(response.read(12 * 1024 * 1024).decode("utf-8"))
                 self.cache[url] = data
@@ -125,6 +198,7 @@ class Matcher:
             raise MatchCancelled("已停止匹配")
         term = query or (local["title"] + " " + local["artist"]).strip()
         songs = []
+        region = self.country
         if self._custom_client or self.country != "cn":
             data = self.client.get("https://itunes.apple.com", "/search", {
                 "term": term, "country": self.country, "media": "music", "entity": "song", "limit": 20})
@@ -134,6 +208,7 @@ class Matcher:
                 raise MatchCancelled("已停止匹配")
             from music_catalog import lookup
             catalog = lookup(term, country=self.country, entity="song", allow_fallback=True)
+            region = catalog.get("country", region)
             songs = [row for row in catalog["items"] if row.get("kind") == "song"]
         candidates = []
         for item in songs:
@@ -144,15 +219,19 @@ class Matcher:
                 "tracknumber": str(item.get("trackNumber", "")), "discnumber": str(item.get("discNumber", "")),
                 "duration": (item.get("trackTimeMillis") or 0) / 1000,
                 "artworkUrl100": item.get("artworkUrl100", ""), "url": item.get("trackViewUrl", "")})
+            if region != self.country:
+                candidates[-1]["country"] = region
         return ranked(local, candidates)
 
-    def lyrics(self, local):
+    def _lrclib(self, local):
         data = self.client.get("https://lrclib.net", "/api/search", {
             "q": (local["title"] + " " + local["artist"]).strip()}) or []
         if not isinstance(data, list):
             raise RuntimeError("歌词来源返回格式异常")
         candidates = []
         for item in data:
+            if not item.get("syncedLyrics") and not item.get("plainLyrics") and not item.get("instrumental"):
+                continue
             candidates.append({"provider": "LRCLIB", "id": str(item["id"]),
                 "title": item.get("trackName", ""), "artist": item.get("artistName", ""),
                 "album": item.get("albumName", ""), "duration": float(item.get("duration") or 0),
@@ -160,6 +239,104 @@ class Matcher:
                 "syncedLyrics": item.get("syncedLyrics") or "", "plainLyrics": item.get("plainLyrics") or "",
                 "url": "https://lrclib.net/api/get/" + str(item["id"])})
         return ranked(local, candidates)
+
+    def _qq(self, local):
+        response = self.client.get(QQ, "/soso/fcgi-bin/client_search_cp",
+                                   {"format": "json", "w": local["title"]})
+        rows = response["data"]["song"]["list"]
+        songs = []
+        for row in rows:
+            title = html.unescape(row.get("songname") or "")
+            if normalized(title) != normalized(local["title"]):
+                continue
+            mid = row.get("songmid") or ""
+            if not re.fullmatch("[A-Za-z0-9]+", mid):
+                continue
+            artists = [html.unescape(s["name"]) for s in row.get("singer", []) if s.get("name")]
+            songs.append(dict(provider="QQ 音乐", title=title, artist=" / ".join(artists),
+                              album=html.unescape(row.get("albumname") or ""), id=mid,
+                              duration=float(row.get("interval") or 0), artists=artists,
+                              url=f"https://y.qq.com/n/ryqq/songDetail/{mid}"))
+        results = []
+        for song in ranked(local, songs)[:3]:
+            if local.get("duration") and abs(song["duration"] - local["duration"]) > 5:
+                continue
+            payload = self.client.get(QQ, "/lyric/fcgi-bin/fcg_query_lyric_new.fcg",
+                                      {"format": "json", "songmid": song["id"]})
+            if not payload or payload.get("code") or payload.get("retcode") or not payload.get("lyric"):
+                continue
+            text = html.unescape(base64.b64decode(payload["lyric"]).decode("utf-8-sig")).strip()
+            plain = re.sub(r"\[[^\]\n]*\]", "", text).strip()
+            if normalized(plain) and "此歌曲为没有填词的纯音乐" not in plain:
+                results.append(dict(song, syncedLyrics=text if is_synced(text) else "", plainLyrics=plain))
+        return results
+
+    def lyrics(self, local, metadata=None):
+        errors = []
+
+        def attempt(label, action, default):
+            if self.stop.is_set():
+                raise MatchCancelled("已停止匹配")
+            try:
+                return action()
+            except MatchCancelled:
+                raise
+            except Exception:
+                errors.append(label)
+                return default
+
+        title = local["title"].strip()
+        if not title:
+            return []
+        def same_version(item):
+            return (normalized(item["title"]) == normalized(title)
+                    and (not local.get("duration") or abs(local["duration"] - item["duration"]) <= 3))
+
+        apple = next((m for m in metadata or [] if same_version(m)), None)
+        if not apple:
+            matches = attempt("Apple 目录", lambda: self.metadata(local, title), [])
+            apple = next((m for m in matches if same_version(m)), None)
+        excerpt = ""
+        region = (apple or {}).get("country", self.country)
+        if apple and re.fullmatch("[a-z]{2}", region) and apple["id"].isdigit():
+            key = region, apple["id"]
+            full = attempt("Apple Music", lambda: apple_full(*key), {})
+            if full:
+                return [dict(apple, provider="Apple Music", **full)]
+            # The public page exposes only a preview. Use it solely as a fingerprint.
+            excerpt = attempt("Apple Music 预览", lambda: apple_excerpt(*key), "")
+
+        chinese = re.search(r"[\u4e00-\u9fff]", title)
+        sources = [("QQ 音乐", self._qq), ("LRCLIB", self._lrclib)]
+        candidates = []
+        for source, fetch in sources if chinese else reversed(sources):
+            rows = attempt(source, lambda: fetch(local), [])
+            for row in rows:
+                if not same_version(row) or row.get("instrumental"):
+                    continue
+                text = row.get("syncedLyrics") or row.get("plainLyrics") or ""
+                if len(excerpt) >= 10 and excerpt not in normalized(re.sub(r"\[[^\]\n]*\]", "", text)):
+                    row["review_reason"] = "未匹配 Apple Music 歌词片段，请确认版本"
+                    row["ready"] = False
+                elif len(excerpt) >= 10:
+                    row["apple_verified"] = True
+                    # Artist credits may use different languages on the two services.
+                    if (apple.get("ready") and abs(apple["duration"] - row["duration"]) <= 2
+                            and any(len(normalized(a)) >= 4 and normalized(a) in normalized(apple["artist"])
+                                    for a in row.get("artists", []))):
+                        row["source_artist"] = row["artist"]
+                        row["artist"] = apple["artist"]
+            candidates.extend(rows)
+            if any(r.get("apple_verified") or (r.get("ready") and same_version(r) and not r.get("instrumental")) for r in rows):
+                break
+        if not candidates and errors:
+            raise RuntimeError("未找到完整歌词，以下来源请求失败：" + "、".join(errors))
+        result = ranked(local, candidates)
+        for row in result:
+            if not same_version(row) or row.get("review_reason"):
+                row["ready"] = False
+        result.sort(key=lambda r: (r.get("ready", False), r.get("apple_verified", False), same_version(r)), reverse=True)
+        return result
 
     def match(self, local, query=""):
         result = {"metadata_candidates": [], "lyrics_candidates": [], "metadata": None, "lyric": None, "errors": []}
@@ -180,7 +357,7 @@ class Matcher:
                                "syncedLyrics": text if is_synced(text) else "", "plainLyrics": text}
         else:
             try:
-                result["lyrics_candidates"] = self.lyrics(local)
+                result["lyrics_candidates"] = self.lyrics(local, result["metadata_candidates"])
                 if result["lyrics_candidates"]:
                     result["lyric"] = result["lyrics_candidates"][0]
             except MatchCancelled:
