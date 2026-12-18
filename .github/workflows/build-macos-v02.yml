@@ -153,8 +153,10 @@ jobs:
           mkdir -p "$out"
           cp "$disk.sha256" "$out/"
           export MUSIC_WORKBENCH_ROOT="$RUNNER_TEMP/packaged-ui"
-          "$entry" --gui-smoke "$out/candidate-gui.json"
-          "$entry" --self-test "$out/candidate-tests.json"
+          status=0
+          "$entry" --gui-smoke "$out/candidate-gui.json" || status=1
+          "$entry" --self-test "$out/candidate-tests.json" || status=1
+          exit "$status"
       - name: Use the packaged Tk build for the macOS 26 preview
         if: ${{ inputs.preview_runner == 'macos-26' }}
         run: |
@@ -218,6 +220,7 @@ jobs:
           set -euo pipefail
           python -m pip install 'mutagen==1.48.1' 'cryptography==46.0.5'
           python build_extension.py --output build/extension
+          python -m unittest -v evidence.test_button_alignment
           python evidence/test_navidrome.py
       - name: Exercise two disposable servers, Keychain, search, playback and delivery
         working-directory: macos-v0.3

@@ -292,7 +292,7 @@ def link_editor_evidence(root, picture, badge, method, editor):
     return {"class": editor["class"], "scroll_class": editor["scroll_class"], "frame": editor["frame"], "lines": sampled}
 
 
-def raster_evidence(root, path, badge, method, table=None, button=None, audit=(), editor=None):
+def raster_evidence(root, path, badge, method, table=None, button=None, audit=(), editor=None, *, ready=True):
     picture = tk.PhotoImage(master=root, file=str(path))
     w, h = picture.width(), picture.height()
     assert w >= root.winfo_width() - 4 and h >= root.winfo_height() - 4, (w, h, root.geometry())
@@ -308,8 +308,9 @@ def raster_evidence(root, path, badge, method, table=None, button=None, audit=()
         assert count >= 8, f"Blank {name} in {path.name}: {count} colors"
     brightness = median(.2126 * red + .7152 * green + .0722 * blue for red, green, blue in content)
     result = {"file": path.name, "pixels": [w, h], "colors_sampled": colors, "content_luma": round(brightness, 1),
-              "sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
-              "service_badge": service_badge_evidence(picture, badge, method)}
+              "sha256": hashlib.sha256(path.read_bytes()).hexdigest()}
+    if ready:
+        result["service_badge"] = service_badge_evidence(picture, badge, method)
     result["capture_geometry"] = {"tk_units": [root.winfo_width(), root.winfo_height()],
                                   "appkit_units": badge["content_size"], "window_frame_screen": badge["window_frame_screen"],
                                   "content_frame_screen": badge["content_frame_screen"]}
@@ -324,7 +325,7 @@ def raster_evidence(root, path, badge, method, table=None, button=None, audit=()
     return result
 
 
-def capture(root, bridge, path, table=None, button=None, audit=()):
+def capture(root, bridge, path, table=None, button=None, audit=(), *, ready=True):
     errors = []
     state = bridge.snapshot()
     # The app's own view cache can capture its window without Screen Recording access.
@@ -343,7 +344,7 @@ def capture(root, bridge, path, table=None, button=None, audit=()):
             state = bridge.snapshot()
             native_rows = (state["table"], table) if table else None
             editor = state["link_editor"] if native_rows else None
-            return dict(raster_evidence(root, path, state["service_badge"], method, native_rows, button, audit, editor), method=method,
+            return dict(raster_evidence(root, path, state["service_badge"], method, native_rows, button, audit, editor, ready=ready), method=method,
                         appearance="dark" if state["dark"] else "light",
                         page=state["selected"], window_points=[root.winfo_width(), root.winfo_height()])
         except (AssertionError, OSError, tk.TclError, subprocess.SubprocessError) as exc:
@@ -808,8 +809,11 @@ def check_native(app, report):
                     for item in ext.actions.winfo_children():
                         assert item.winfo_viewable() and item.winfo_width() >= item.winfo_reqwidth() - 2
                     path = report.with_name(report.stem+"-extensions-"+mode+".png")
-                    assert bridge.capture_png(path)
-                    shots[mode] = {"file":path.name,"sha256":hashlib.sha256(path.read_bytes()).hexdigest()}
+                    # Before any service checks the badge is neutral. Still verify
+                    # the native sidebar and Tk panel, using WindowServer if the
+                    # macOS 26 view cache omitted the glass content.
+                    shots[mode] = capture(root, bridge, path, ready=False)
+                    assert shots[mode]["page"] == page and shots[mode]["appearance"] == mode
                 assert bridge.set_appearance("system")
                 page_symbols[page]["screenshots"] = shots
         else:

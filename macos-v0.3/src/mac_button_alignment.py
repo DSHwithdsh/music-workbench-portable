@@ -29,8 +29,18 @@ def glyph_alignment(picture, rect_px, *, scale, label, symbol, primary=False, bu
         # Quantization keeps a small AppKit gradient from giving solid title
         # pixels more votes than the bezel on a row.
         bins = Counter(tuple(c // 12 for c in rgb) for _, rgb in pixels)
-        bucket = bins.most_common(1)[0][0]
-        fill = next(rgb for _, rgb in pixels if tuple(c // 12 for c in rgb) == bucket)
+        bucket, count = bins.most_common(1)[0]
+        offset = 0
+        if button_class == "NSButton":
+            # The SDK 15 bezel on macOS 26 can straddle a bin boundary
+            # (e.g. red 191/192). Then a single line of the title wins the
+            # vote and looks like the end of the button. Try a second grid
+            # shifted half a bin before measuring the unchanged ink limits.
+            shifted = Counter(tuple((c + 6) // 12 for c in rgb) for _, rgb in pixels)
+            other, other_count = shifted.most_common(1)[0]
+            if other_count > count:
+                offset, bucket = 6, other
+        fill = next(rgb for _, rgb in pixels if tuple((c + offset) // 12 for c in rgb) == bucket)
         backgrounds[y] = _luma(fill)
         fill_luma = backgrounds[y] + .05
         ink = []

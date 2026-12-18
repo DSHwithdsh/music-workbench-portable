@@ -125,7 +125,10 @@ def exercise(work, server, package, output):
                     for control in c.pause_button.master.winfo_children():
                         assert control.winfo_viewable() and control.winfo_width() >= control.winfo_reqwidth()-2, (
                             control.cget("text"), control.winfo_width(), control.winfo_reqwidth())
-                    assert app.native_glass.capture_png(output.with_name("extension-queue-"+mode+".png"))
+                    from mac_ui_acceptance import capture
+                    shot = capture(root, app.native_glass, output.with_name("extension-queue-"+mode+".png"),
+                                   ready=False)
+                    assert shot["page"] == "extensions" and shot["appearance"] == mode
                 assert app.native_glass.set_appearance("system")
             c.pause_button.invoke()
             wait("pause", lambda: c.profiles[key]["paused"])
