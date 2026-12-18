@@ -25,6 +25,11 @@ def shared(work, folder, smbd):
     # login or an existing server. Samba serves only a new synthetic directory.
     account = pwd.getpwuid(os.getuid()).pw_name
     assert account=="runner" and folder.is_relative_to(work) and folder.is_dir()
+    # Samba maps an anonymous session to the guest SID for its ACL checks.
+    # Only this freshly-created share is guest-writable. Its private parent
+    # stays 0700, and the daemon cannot accept non-loopback connections.
+    assert work.stat().st_mode & 0o077 == 0 and not any(folder.iterdir())
+    folder.chmod(0o777)
     base = work/"samba"
     base.mkdir()
     for name in ("state", "cache", "lock", "private", "pids", "sockets"):
@@ -62,6 +67,11 @@ read only = no
 browseable = no
 guest ok = yes
 guest only = yes
+force user = {account}
+create mask = 0666
+force create mode = 0666
+directory mask = 0777
+force directory mode = 0777
 follow symlinks = no
 wide links = no
 """)
@@ -88,6 +98,14 @@ wide links = no
         run("/sbin/mount_smbfs", "-N", "-s", "-o", "nobrowse,nosuid,nodev,noexec", endpoint, mount)
         fs = run("/sbin/mount", capture_output=True).stdout.splitlines()
         assert mount.is_mount() and any(f" on {mount} (smbfs," in line for line in fs)
+        test = mount / ("probe-"+secrets.token_hex(6))
+        test.mkdir()
+        sample = test/"synthetic"
+        sample.write_bytes(b"test")
+        assert (folder/test.name/sample.name).read_bytes()==b"test"
+        sample.unlink()
+        test.rmdir()
+        print("Guest directory and file round trip verified on disposable smbfs",flush=True)
         yield mount
     finally:
         try:

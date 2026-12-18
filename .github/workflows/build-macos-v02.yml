@@ -120,12 +120,41 @@ jobs:
   glass-preview:
     if: ${{ inputs.glass_only && !inputs.launcher_probe && !inputs.share_probe }}
     runs-on: ${{ inputs.preview_runner || 'xcode-27' }}
-    timeout-minutes: 12
+    timeout-minutes: 22
+    permissions:
+      contents: read
+      actions: read
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: '3.14'
+      - uses: actions/download-artifact@v4
+        if: inputs.launcher_runtime_run != ''
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.launcher_runtime_run }}
+          name: MusicWorkbench-0.4.0-macOS-arm64
+          path: ${{ runner.temp }}/preview-artifact
+      - name: Verify the chosen release candidate on this system
+        if: inputs.launcher_runtime_run != ''
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/preview-artifact/dist"
+          disk=MusicWorkbench-0.4.0-arm64.dmg
+          shasum -a 256 -c "$disk.sha256"
+          mkdir "$RUNNER_TEMP/candidate"
+          hdiutil attach -readonly -nobrowse -mountpoint "$RUNNER_TEMP/candidate" "$disk"
+          ditto "$RUNNER_TEMP/candidate/MusicWorkbench.app" "$RUNNER_TEMP/MusicWorkbench.app"
+          hdiutil detach "$RUNNER_TEMP/candidate"
+          codesign --verify --deep --strict "$RUNNER_TEMP/MusicWorkbench.app"
+          entry="$RUNNER_TEMP/MusicWorkbench.app/Contents/MacOS/MusicWorkbench"
+          out="$GITHUB_WORKSPACE/macos-v0.3/build/reports"
+          mkdir -p "$out"
+          cp "$disk.sha256" "$out/"
+          export MUSIC_WORKBENCH_ROOT="$RUNNER_TEMP/packaged-ui"
+          "$entry" --gui-smoke "$out/candidate-gui.json"
+          "$entry" --self-test "$out/candidate-tests.json"
       - name: Use the packaged Tk build for the macOS 26 preview
         if: ${{ inputs.preview_runner == 'macos-26' }}
         run: |
@@ -153,11 +182,15 @@ jobs:
           export PYTHONPATH=src
           python build_extension.py --output build/extension
           python src/mac_entry.py --offline-self-test build/reports/preview-offline.json
-          python -m unittest -v test_release_notice \
-            test_v030_workflows.LocalWorkflowTests.test_finder_drops_only_select_inputs_and_preview \
-            test_v030_workflows.LocalWorkflowTests.test_batch_embed_local_sidecars \
-            test_v030_workflows.LocalWorkflowTests.test_separate_lyrics_directory \
-            test_v030_workflows.LocalWorkflowTests.test_lyric_source_failure_preserves_successful_output
+          # The Mac desktop creates one Tk interpreter per process. Do not
+          # destroy and re-create NSApplication for independent UI fixtures.
+          python -m unittest -v test_release_notice.ReleaseNoticeTests.test_current_mac_first_launch_and_platform_filter
+          python -m unittest -v test_release_notice.ReleaseNoticeTests.test_close_mute_and_reenable_across_versions \
+            test_release_notice.ReleaseNoticeTests.test_only_matching_sections_and_version_are_shown
+          for test in test_finder_drops_only_select_inputs_and_preview test_batch_embed_local_sidecars \
+                      test_separate_lyrics_directory test_lyric_source_failure_preserves_successful_output; do
+            python -m unittest -v "test_v030_workflows.LocalWorkflowTests.$test"
+          done
           python -c 'from mac_ui_acceptance import run_gui_smoke; run_gui_smoke("build/reports/preview.json")' || {
             full_status=$?
             python evidence/probe_pages.py build/reports || true
