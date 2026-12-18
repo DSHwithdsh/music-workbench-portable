@@ -64,14 +64,13 @@ browseable = no
 guest ok = yes
 guest only = yes
 force user = {account}
-nt acl support = no
+write list = {account}
 store dos attributes = no
 map archive = no
 map readonly = no
 ea support = no
 create mask = 0600
 directory mask = 0700
-follow symlinks = no
 wide links = no
 """)
     # Foreground, non-privileged, high port, fixed loopback address.
@@ -83,7 +82,7 @@ wide links = no
                                  "--configfile="+str(conf)], cwd=base, stdin=subprocess.PIPE,
                                 stdout=log, stderr=log, start_new_session=True)
     mount = work/"mounted"
-    mount.mkdir()
+    mount.mkdir(mode=0o700)
     try:
         for _ in range(90):
             if proc.poll() is not None:
@@ -96,9 +95,14 @@ wide links = no
         else:
             raise TimeoutError("Loopback SMB unavailable")
         endpoint = f"//guest:@127.0.0.1:{port}/{name}"
-        run("/sbin/mount_smbfs", "-N", "-s", "-o", "nobrowse,nosuid,nodev,noexec", endpoint, mount)
+        run("/sbin/mount_smbfs", "-N", "-s", "-f", "0600", "-d", "0700",
+            "-o", "nobrowse,nosuid,nodev,noexec,nostreams,soft", endpoint, mount)
         fs = run("/sbin/mount", capture_output=True).stdout.splitlines()
         assert mount.is_mount() and any(f" on {mount} (smbfs," in line for line in fs)
+        for label, path in (("local",folder),("remote",mount)):
+            st = path.stat()
+            print(label, "mode",oct(st.st_mode & 0o777), "owner_matches",st.st_uid==os.getuid(),
+                  "can_write",os.access(path,os.W_OK), flush=True)
         test = mount / ("probe-"+secrets.token_hex(6))
         test.mkdir()
         sample = test/"synthetic"
@@ -113,9 +117,14 @@ wide links = no
         reasons = ("open_directory:", "mkdir", "permission denied", "access_denied", "check_access",
                    "denied write", "failed to create", "read only", "error opening", "create_directory",
                    "must be root", "invalid parameter", "invalid value", "unknown parameter")
-        lines = diagnostics.read_text(errors="replace").splitlines()
-        for line in [s for s in lines if any(f in s.lower() for f in reasons)][-24:]:
-            print(line[:220])
+        reasons += ("opendir", "read_only", "read-only", "writable", "symlink", "vfs_openat",
+                    "not permitted", "errno", "unix user", "failed with error", "access_check", "probe-")
+        for path in (diagnostics,base/"qa.log"):
+            if not path.exists():
+                continue
+            lines = path.read_text(errors="replace").splitlines()
+            for line in [s for s in lines if any(f in s.lower() for f in reasons)][-32:]:
+                print(line[:220])
         raise
     finally:
         try:
