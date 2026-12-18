@@ -132,7 +132,7 @@ jobs:
           path: macos-v0.3/build/reports/
   navidrome-tests:
     if: ${{ !inputs.storage_probe && !inputs.service_only && !inputs.launcher_probe }}
-    runs-on: macos-15
+    runs-on: ${{ inputs.glass_only && inputs.preview_runner || 'macos-15' }}
     timeout-minutes: 12
     steps:
       - uses: actions/checkout@v4
@@ -156,7 +156,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: Navidrome-1.0.0-macOS-acceptance
-          path: macos-v0.3/build/reports/navidrome.json
+          path: macos-v0.3/build/reports/*.json
   service-arm64:
     if: ${{ !inputs.storage_probe && !inputs.glass_only && !inputs.launcher_probe }}
     runs-on: ubuntu-24.04-arm

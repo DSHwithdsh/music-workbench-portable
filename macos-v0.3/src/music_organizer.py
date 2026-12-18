@@ -174,7 +174,9 @@ def transcode_name(title, source, extension):
     if not text:
         stem = source.stem.strip()
         text = re.sub(r"^(?:\d{1,3}\s*[-–—.)、_]\s*|0\d{1,2}\s+)(?=\S)", "", stem)
-    name = _safe_name(text[:150])
+    # Leave enough bytes for a duplicate number, extension and the temporary
+    # .amdl.json receipt on volumes with a 255-byte component limit.
+    name = _safe_name(text[:150].encode("utf-8")[:180].decode("utf-8", "ignore"))
     return ("_" if name.startswith(".") else "") + name + extension
 
 

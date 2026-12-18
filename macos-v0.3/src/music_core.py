@@ -695,23 +695,41 @@ class Pipeline:
         self.validate_audio(source)
         return info, identity
 
+    @staticmethod
+    def _receipt_owner(path):
+        receipt = path.with_name(path.name + ".amdl.json")
+        with suppress(OSError, ValueError, KeyError, TypeError, IndexError):
+            if (not path.is_symlink() and path.is_file() and not receipt.is_symlink()
+                    and receipt.is_file() and receipt.stat().st_size <= 1024 * 1024):
+                record = json.loads(receipt.read_text(encoding="utf-8"))
+                spec = record["spec"]
+                return Path(record["source"]["path"]), spec["interval"][0] if "interval" in spec else None
+        return None
+
     def title_target(self, target, source, segment):
         # Concurrent tracks and repeated CUE titles must never share an output.
         owner = (Path(source).resolve(), segment.start_sec if segment else None)
+        def belongs_to_input(other):
+            return other is not None and owner[1] == other[1] and same_path_spelling(owner[0], other[0])
+
         with self.lock:
+            # 0.3.6 used the original file stem or a numbered CUE title. Only
+            # reuse the old path for this input. encode still validates the
+            # complete source identity, settings, file hash and decodability.
+            if not os.path.lexists(target):
+                legacy = Path(source).stem
+                if segment:
+                    title = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_", segment.title)[:150].rstrip(". ")
+                    legacy = f"{segment.number:02} - {title or 'Track'}"
+                previous = target.with_name(legacy + target.suffix)
+                if previous != target and belongs_to_input(self._receipt_owner(previous)):
+                    target = previous
             candidate = target
             number = 1
             while True:
                 key = unicodedata.normalize("NFC", str(candidate)).casefold()
-                other = self.output_owners.get(key)
-                receipt = candidate.with_name(candidate.name + ".amdl.json")
-                if (other is None and not candidate.is_symlink() and candidate.is_file()
-                        and not receipt.is_symlink() and receipt.is_file()):
-                    with suppress(OSError, ValueError, KeyError, TypeError, IndexError):
-                        record = json.loads(receipt.read_text(encoding="utf-8"))
-                        spec = record["spec"]
-                        other = (Path(record["source"]["path"]), spec["interval"][0] if "interval" in spec else None)
-                if other is None or (owner[1] == other[1] and same_path_spelling(owner[0], other[0])):
+                other = self.output_owners.get(key) or self._receipt_owner(candidate)
+                if other is None or belongs_to_input(other):
                     self.output_owners[key] = owner
                     return candidate
                 number += 1

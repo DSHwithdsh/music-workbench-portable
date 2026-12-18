@@ -28,6 +28,11 @@ if [[ $1 == full ]]; then
     --output build/reports/extension-ui.json
 else
   export MUSIC_WORKBENCH_FFMPEG="$(python -c 'import imageio_ffmpeg; print(imageio_ffmpeg.get_ffmpeg_exe())')"
+  python -c 'from build_macos import build_glass_bridge; build_glass_bridge()'
   python evidence/verify_navidrome.py --server "$work/navidrome" --package build/extension/mw-ext-*.zip \
     --output build/reports/navidrome.json
+  python evidence/verify_extension_ui.py --server "$work/navidrome" --package build/extension/mw-ext-*.zip \
+    --output build/reports/extension-ui.json
+  python evidence/verify_extension_disk.py --server "$work/navidrome" --package build/extension/mw-ext-*.zip \
+    --output build/reports/extension-disk.json
 fi

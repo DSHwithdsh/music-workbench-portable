@@ -187,7 +187,7 @@ def freeze_app(glass, freac_app, tools, *, python=sys.executable, extra_args=(),
     command = [python, "-m", "PyInstaller", "--noconfirm", "--clean", "--windowed", "--onedir",
                "--target-architecture", "arm64", "--name", APP_NAME, "--osx-bundle-identifier", "io.github.dshwithdsh.musicworkbench",
                "--distpath", str(BASE / "dist"), "--workpath", str(BASE / "build/pyinstaller"), "--specpath", str(BASE / "build"),
-               "--hidden-import", "sqlite3", "--hidden-import", "secrets",
+               "--hidden-import", "sqlite3", "--hidden-import", "secrets", "--copy-metadata", "cryptography",
                "--collect-submodules", "mutagen", "--copy-metadata", "mutagen", "--codesign-identity", "-"]
     command += list(extra_args)
     for name, path in tools.items():

@@ -593,6 +593,43 @@ class IntegrationTests(unittest.TestCase):
         again.convert([second, first], self.base, ("flac",))
         self.assertEqual([r.status for r in again.results], ["已验证并跳过"] * 2)
 
+    def test_036_filename_is_reused_only_with_a_matching_verified_receipt(self):
+        pipe = self.pipeline("legacy-names")
+        result = pipe.transcode(self.track, "flac")
+        self.assertEqual(result.status, "完成", result.detail)
+        current = Path(result.output)
+        old = current.with_name(self.track.with_suffix(".flac").name)
+        current.rename(old)
+        current.with_name(current.name+".amdl.json").rename(old.with_name(old.name+".amdl.json"))
+        repeat = Pipeline(pipe.settings).transcode(self.track, "flac")
+        self.assertEqual((repeat.status, Path(repeat.output)), ("已验证并跳过", old))
+        self.assertFalse(current.exists())
+        old.write_bytes(b"changed")
+        self.assertEqual(Pipeline(pipe.settings).transcode(self.track, "flac").status, "失败")
+        self.assertEqual(old.read_bytes(), b"changed")
+        self.assertFalse(current.exists())
+        another = self.base / self.track.name
+        shutil.copyfile(self.track, another)
+        other = Pipeline(pipe.settings).transcode(another, "flac")
+        self.assertEqual((other.status, Path(other.output)), ("完成", current))
+        self.assertEqual(old.read_bytes(), b"changed")
+
+    def test_long_unicode_title_and_receipt_fit_on_disk(self):
+        from mutagen.mp4 import MP4
+        path = self.base / "长标题.m4a"
+        shutil.copyfile(self.track, path)
+        original = "钢琴🎹" * 70
+        track = MP4(path)
+        track["©nam"] = [original]
+        track.save()
+        pipe = self.pipeline("long-title")
+        result = pipe.transcode(path, "flac")
+        self.assertEqual(result.status, "完成", result.detail)
+        target = Path(result.output)
+        self.assertTrue(target.stem and original.startswith(target.stem))
+        self.assertTrue(target.with_name(target.name+".amdl.json").is_file())
+        self.assertEqual(Pipeline(pipe.settings).transcode(path, "flac").status, "已验证并跳过")
+
     def test_collision_detected_before_encoding(self):
         other = self.track.with_suffix(".flac")
         shutil.copyfile(self.track, other)
