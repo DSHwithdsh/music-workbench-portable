@@ -24,6 +24,8 @@ if [[ $1 == full ]]; then
   export MUSIC_WORKBENCH_MP4BOX="$(command -v MP4Box)"
   .venv/bin/python evidence/verify_navidrome.py --server "$work/navidrome" --package dist/mw-ext-*.zip \
     --executable dist/MusicWorkbench.app/Contents/MacOS/MusicWorkbench --output build/reports/navidrome.json
+  .venv/bin/python evidence/verify_extension_ui.py --server "$work/navidrome" --package dist/mw-ext-*.zip \
+    --output build/reports/extension-ui.json
 else
   export MUSIC_WORKBENCH_FFMPEG="$(python -c 'import imageio_ffmpeg; print(imageio_ffmpeg.get_ffmpeg_exe())')"
   python evidence/verify_navidrome.py --server "$work/navidrome" --package build/extension/mw-ext-*.zip \

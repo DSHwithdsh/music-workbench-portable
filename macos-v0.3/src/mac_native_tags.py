@@ -515,6 +515,26 @@ def verify_native_tags(app, report):
                     press("close", sheet=True)
                 press("tabs", "edit", 2)
                 wait(lambda: "本地 LRC" in native.snapshot()["values"].get("sidecar", ""), "local sidecar text")
+                assert all(native.snapshot()["shown"][key] for key in
+                           ("pickLyrics", "resetLyrics", "matchFolder", "batchLRC"))
+                extra = base / "独立歌词"
+                extra.mkdir()
+                external = extra / file.with_suffix(".lrc").name
+                external.write_text("[00:03.00] 独立目录", encoding="utf-8")
+                with patch("music_tags_ui.filedialog.askdirectory", return_value=str(extra)):
+                    press("pickLyrics")
+                    wait(lambda: not p.busy and "独立目录" in native.snapshot()["values"].get("sidecar", ""),
+                         "native separate lyric directory")
+                external.write_text("[00:04.00] 重新读取", encoding="utf-8")
+                press("matchFolder")
+                wait(lambda: not p.busy and "重新读取" in native.snapshot()["values"].get("sidecar", ""),
+                     "native lyric rescan")
+                press("resetLyrics")
+                wait(lambda: p.lyrics_root is None and "本地 LRC" in native.snapshot()["values"].get("sidecar", ""),
+                     "native reset lyric directory")
+                press("batchLRC")
+                wait(lambda: "已跳过 1 首" in p.status.get(), "native skip existing embedded lyrics")
+                assert FLAC(file).get("lyrics") == ["[00:01.00] 编辑稿"]
                 press("lyrics", "edit", "[00:01.00] 已编辑")
                 press("later")
                 wait(lambda: "[00:01.50] 已编辑" in native.snapshot()["values"]["lyrics"], "lyrics shifted")
@@ -560,6 +580,7 @@ def verify_native_tags(app, report):
                 else:
                     raise AssertionError("MusicTag page screenshot is blank")
                 return {"controls":before["classes"], "track_table":before["tables"]["tracks"],
+                        "separate_lyrics_controls":True, "batch_skip_existing":True,
                         "selected_field_saved":True, "lyrics_offset_and_save":True, "cover_thumbnail":True,
                         "cover_pixels":cover["image_pixels"]["art"], "cover_source_pixels":[640, 640],
                         "online_cover_pixels":[640, 640], "cover_export_matches_source":True,
