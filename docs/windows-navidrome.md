@@ -1,5 +1,7 @@
 # Windows 0.4.0 · Navidrome 扩展开发与复验
 
+本文保留 0.4.0 的开发与测试范围。当前版本请先读 [Windows 0.4.1 交接](../HANDOVER.md)和[验收记录](../validation/windows/v0.4.1-release.json)。
+
 安装器、便携包和 Navidrome 扩展随 [Windows 0.4.0](https://github.com/DSHwithdsh/music-workbench-portable/releases/tag/v0.4.0%2Bwindows) 一同发布。按[使用说明](../使用说明.md)安装主程序。需要 Navidrome 时，在「扩展中心」点击「从 GitHub 下载并安装」，确认后才会下载独立组件。安装完成后可单独启用。
 
 - [正式发行文件与 SHA-256](../validation/releases/v0.4.0+windows.json)记录本次公开的六个附件，发布源提交为 `b8af10e`。
@@ -8,13 +10,13 @@
 
 **SMB 限制**　这台 Windows 11 机器上，打包程序访问本机 SMB 共享时收到 WinError 65。源码进程已通过同目录访问和普通命名共享入库。在[独立的 Windows Server 2025 托管机](https://github.com/DSHwithdsh/music-workbench-portable/actions/runs/50156084539)上，从正式发布页取回的两个发行包均通过本机 SMB 入库、服务端确认和同一文件防重复复制测试。该环境也通过了标准安装和卸载。尚未在第二台 Windows 11 或实际 Mac mini 共享上复核。
 
-## 开发边界
+## 0.4.0 开发边界
 
 本体提供扩展入口、受控安装、独立存储、凭据加密和成功归档通知。扩展负责服务器访问、文件校验与入库。主程序和组件分别打包，不附带 Navidrome 服务端。默认没有组件，安装与启用分开确认，自动入库还需单独确认。已安装的组件在新窗口启动时按上次状态恢复。工作台关闭后不留传输助手。
 
 仅做单向新增和曲库确认。没有部署系统服务、开放防火墙、远程覆盖、移动、删除、双向同步、SFTP、服务器助手或用户管理功能。不需要给现有服务器加装插件。macOS 源码和构建未修改。
 
-## 后续版本的一键部署计划
+## 一键部署历史计划（已在 Windows 0.4.1 实现）
 
 **本节是后续开发需求，0.4.0 尚未实现。** 已确认的目标是在现有可选组件中加入一键部署。下面是建议的 Windows 首版流程和验收范围。
 
