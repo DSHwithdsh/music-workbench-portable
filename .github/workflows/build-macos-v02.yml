@@ -15,6 +15,10 @@ on:
         description: Run filesystem and update diagnostics only
         type: boolean
         default: false
+      share_probe:
+        description: Test Navidrome delivery to a disposable loopback SMB share only
+        type: boolean
+        default: false
       service_only:
         description: Run only the native ARM Docker service regression
         type: boolean
@@ -41,8 +45,42 @@ on:
 permissions:
   contents: read
 jobs:
+  share-probe:
+    if: ${{ inputs.share_probe }}
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.14'
+      - uses: actions/download-artifact@v4
+        if: inputs.launcher_runtime_run != ''
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.launcher_runtime_run }}
+          name: MusicWorkbench-0.4.0-macOS-arm64
+          path: macos-v0.3/build/qa-artifact
+      - name: Validate one-way FLAC and LRC over a real loopback SMB mount
+        working-directory: macos-v0.3
+        run: |
+          set -euo pipefail
+          brew install samba
+          python -m pip install 'mutagen==1.48.1' 'cryptography==46.0.5' 'imageio-ffmpeg==0.6.0'
+          python build_extension.py --output build/extension
+          bash evidence/ci_navidrome.sh share
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macOS-Navidrome-SMB-acceptance
+          path: macos-v0.3/build/reports/extension-share.json
+          if-no-files-found: error
   launcher-probe:
-    if: ${{ inputs.launcher_probe }}
+    if: ${{ inputs.launcher_probe && !inputs.share_probe }}
     runs-on: xcode-27
     timeout-minutes: 20
     permissions:
@@ -80,7 +118,7 @@ jobs:
           if-no-files-found: warn
           retention-days: 5
   glass-preview:
-    if: ${{ inputs.glass_only && !inputs.launcher_probe }}
+    if: ${{ inputs.glass_only && !inputs.launcher_probe && !inputs.share_probe }}
     runs-on: ${{ inputs.preview_runner || 'xcode-27' }}
     timeout-minutes: 12
     steps:
@@ -131,7 +169,7 @@ jobs:
           name: ${{ inputs.preview_runner == 'macos-26' && 'macOS26-liquid-glass-preview' || 'macOS27-liquid-glass-preview' }}
           path: macos-v0.3/build/reports/
   navidrome-tests:
-    if: ${{ !inputs.storage_probe && !inputs.service_only && !inputs.launcher_probe }}
+    if: ${{ !inputs.storage_probe && !inputs.service_only && !inputs.launcher_probe && !inputs.share_probe }}
     runs-on: ${{ inputs.glass_only && inputs.preview_runner || 'macos-15' }}
     timeout-minutes: 12
     steps:
@@ -160,7 +198,7 @@ jobs:
             macos-v0.3/build/reports/*.json
             macos-v0.3/build/reports/extension-queue-*.png
   service-arm64:
-    if: ${{ !inputs.storage_probe && !inputs.glass_only && !inputs.launcher_probe }}
+    if: ${{ !inputs.storage_probe && !inputs.glass_only && !inputs.launcher_probe && !inputs.share_probe }}
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 15
     steps:
@@ -188,7 +226,7 @@ jobs:
     permissions:
       actions: read
       contents: read
-    if: ${{ !inputs.service_only && !inputs.glass_only && !inputs.launcher_probe }}
+    if: ${{ !inputs.service_only && !inputs.glass_only && !inputs.launcher_probe && !inputs.share_probe }}
     runs-on: xcode-27
     timeout-minutes: 10
     steps:
@@ -260,7 +298,7 @@ jobs:
             ${{ runner.temp }}/probe.jsonl
             ${{ runner.temp }}/probe-tests.log
   apple-silicon:
-    if: ${{ !inputs.storage_probe && !inputs.service_only && !inputs.glass_only && !inputs.launcher_probe }}
+    if: ${{ !inputs.storage_probe && !inputs.service_only && !inputs.glass_only && !inputs.launcher_probe && !inputs.share_probe }}
     runs-on: ${{ inputs.runner }}
     timeout-minutes: 45
     steps:

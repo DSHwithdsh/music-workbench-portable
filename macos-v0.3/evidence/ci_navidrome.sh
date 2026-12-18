@@ -19,7 +19,24 @@ trap restore_keychain EXIT
 security default-keychain -d user -s "$work/qa.keychain-db"
 security unlock-keychain -p "$key" "$work/qa.keychain-db"
 unset key
-if [[ $1 == full ]]; then
+if [[ $1 == share ]]; then
+  export MUSIC_WORKBENCH_FFMPEG="$(python -c 'import imageio_ffmpeg; print(imageio_ffmpeg.get_ffmpeg_exe())')"
+  smbd="$(brew --prefix samba)/sbin/samba-dot-org-smbd"
+  test -x "$smbd"
+  set -- --smbd "$smbd" --server "$work/navidrome" --package build/extension/mw-ext-*.zip
+  if [[ -d build/qa-artifact/dist ]]; then
+    disk=MusicWorkbench-0.4.0-arm64.dmg
+    (cd build/qa-artifact/dist && shasum -a 256 -c "$disk.sha256")
+    cmp build/extension/mw-ext-*.zip build/qa-artifact/dist/mw-ext-*.zip
+    mkdir "$work/disk"
+    hdiutil attach -readonly -nobrowse -mountpoint "$work/disk" "build/qa-artifact/dist/$disk"
+    ditto "$work/disk/MusicWorkbench.app" "$work/MusicWorkbench.app"
+    hdiutil detach "$work/disk"
+    codesign --verify --deep --strict "$work/MusicWorkbench.app"
+    set -- "$@" --executable "$work/MusicWorkbench.app/Contents/MacOS/MusicWorkbench"
+  fi
+  python evidence/verify_extension_share.py "$@" --output build/reports/extension-share.json
+elif [[ $1 == full ]]; then
   export MUSIC_WORKBENCH_FFMPEG="$(brew --prefix ffmpeg)/bin/ffmpeg"
   export MUSIC_WORKBENCH_MP4BOX="$(command -v MP4Box)"
   .venv/bin/python evidence/verify_navidrome.py --server "$work/navidrome" --package dist/mw-ext-*.zip \
