@@ -55,15 +55,16 @@ private dir = {base}/private
 pid directory = {base}/pids
 ncalrpc dir = {base}/sockets
 log file = {base}/qa.log
-guest account = {account}
-map to guest = Bad User
+passdb backend = tdbsam:{base}/private/qa.tdb
+unix password sync = no
+pam password change = no
+map to guest = Never
 [{name}]
 path = {folder}
 read only = no
 browseable = no
-guest ok = yes
-guest only = yes
-force user = {account}
+guest ok = no
+valid users = {account}
 write list = {account}
 store dos attributes = no
 map archive = no
@@ -73,12 +74,27 @@ create mask = 0600
 directory mask = 0700
 wide links = no
 """)
+    # A guest token can be denied FILE_ADD_SUBDIRECTORY before a single
+    # write enters the server. Use the same type of authenticated mount as
+    # Finder. Only pdbedit requires root; point it at a new private Samba
+    # database, never macOS accounts, the login Keychain or the system DB.
+    pdbedit = smbd.parents[1]/"bin"/"pdbedit"
+    assert pdbedit.is_file() and conf.resolve().is_relative_to(work)
+    password = secrets.token_hex(24)
+    try:
+        run("/usr/bin/sudo", "-n", pdbedit, "--configfile="+str(conf),
+            "-a", "-u", account, "-t", input=(password+"\n")*2, capture_output=True)
+    finally:
+        # Give the generated database and logs back to this test for both
+        # the unprivileged server and TemporaryDirectory cleanup.
+        run("/usr/bin/sudo", "-n", "/usr/sbin/chown", "-R", str(os.getuid()), base)
+    assert (base/"private/qa.tdb").is_file()
     # Foreground, non-privileged, high port, fixed loopback address.
     # Foreground smbd watches stdin and exits on EOF. Keep the control
     # pipe open for the whole test even when Actions has closed its stdin.
     diagnostics = base/"diagnostics"
     with diagnostics.open("wb") as log:
-        proc = subprocess.Popen([smbd, "--foreground", "--no-process-group", "--debug-stdout", "-d", "5",
+        proc = subprocess.Popen([smbd, "--foreground", "--no-process-group", "--debug-stdout", "-d", "2",
                                  "--configfile="+str(conf)], cwd=base, stdin=subprocess.PIPE,
                                 stdout=log, stderr=log, start_new_session=True)
     mount = work/"mounted"
@@ -94,9 +110,14 @@ wide links = no
                 time.sleep(.1)
         else:
             raise TimeoutError("Loopback SMB unavailable")
-        endpoint = f"//guest:@127.0.0.1:{port}/{name}"
-        run("/sbin/mount_smbfs", "-N", "-s", "-f", "0600", "-d", "0700",
-            "-o", "nobrowse,nosuid,nodev,noexec,nostreams,soft", endpoint, mount)
+        endpoint = f"//{account}:{password}@127.0.0.1:{port}/{name}"
+        try:
+            run("/sbin/mount_smbfs", "-N", "-s", "-f", "0600", "-d", "0700",
+                "-o", "nobrowse,nosuid,nodev,noexec,nostreams,soft", endpoint, mount,
+                capture_output=True)
+        except (subprocess.SubprocessError, OSError):
+            raise RuntimeError("Temporary SMB mount failed") from None
+        del endpoint, password
         fs = run("/sbin/mount", capture_output=True).stdout.splitlines()
         assert mount.is_mount() and any(f" on {mount} (smbfs," in line for line in fs)
         for label, path in (("local",folder),("remote",mount)):
@@ -110,21 +131,17 @@ wide links = no
         assert (folder/test.name/sample.name).read_bytes()==b"test"
         sample.unlink()
         test.rmdir()
-        print("Guest directory and file round trip verified on disposable smbfs",flush=True)
+        print("Authenticated directory and file round trip verified on disposable smbfs",flush=True)
         yield mount
     except Exception:
         # Emit only filesystem diagnostics from this synthetic loopback fixture.
-        reasons = ("open_directory:", "mkdir", "permission denied", "access_denied", "check_access",
-                   "denied write", "failed to create", "read only", "error opening", "create_directory",
-                   "must be root", "invalid parameter", "invalid value", "unknown parameter")
-        reasons += ("opendir", "read_only", "read-only", "writable", "symlink", "vfs_openat",
-                    "not permitted", "errno", "unix user", "failed with error", "access_check", "probe-")
         for path in (diagnostics,base/"qa.log"):
-            if not path.exists():
-                continue
-            lines = path.read_text(errors="replace").splitlines()
-            for line in [s for s in lines if any(f in s.lower() for f in reasons)][-32:]:
-                print(line[:220])
+            if path.exists():
+                lines = path.read_text(errors="replace").splitlines()
+                for code in ("NT_STATUS_ACCESS_DENIED", "NT_STATUS_LOGON_FAILURE",
+                             "NT_STATUS_OBJECT_PATH_NOT_FOUND", "NT_STATUS_NO_SUCH_USER"):
+                    if any(code in line for line in lines):
+                        print("Synthetic share reported", code)
         raise
     finally:
         try:
