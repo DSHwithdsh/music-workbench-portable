@@ -21,6 +21,7 @@ security unlock-keychain -p "$key" "$work/qa.keychain-db"
 unset key
 if [[ $1 == features ]]; then
   export MUSIC_WORKBENCH_FFMPEG="$(python -c 'import imageio_ffmpeg; print(imageio_ffmpeg.get_ffmpeg_exe())')"
+  python evidence/check_assistant.py
   python evidence/check_navidrome_features.py "$work/navidrome" "$MUSIC_WORKBENCH_FFMPEG"
   python evidence/check_navidrome_features.py "$work/navidrome" "$MUSIC_WORKBENCH_FFMPEG" --ssh
 elif [[ $1 == share ]]; then

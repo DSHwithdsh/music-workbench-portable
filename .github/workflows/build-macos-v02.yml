@@ -79,17 +79,17 @@ jobs:
           else
             python build_extension.py --output build/extension
           fi
-          python -m compileall -q src extensions/navidrome evidence
+          python -m compileall -q src extensions/navidrome evidence tools/navidrome_assistant
           python -m pip install 'mutagen==1.48.1' 'imageio-ffmpeg==0.6.0' 'asyncssh==2.24.2' 'cryptography==51.0.1'
           echo "MUSIC_WORKBENCH_FFMPEG=$(python -c 'import imageio_ffmpeg; print(imageio_ffmpeg.get_ffmpeg_exe())')" >> "$GITHUB_ENV"
       - name: Test Mac extension loading, queues and permissions
         run: python evidence/test_navidrome.py
-      - name: Exercise playlists, local sync, SFTP and file recovery
-        if: success() || failure()
-        run: bash evidence/ci_navidrome.sh features
       - name: Verify launchd install, backup, upgrade, rollback and uninstall
         if: success() || failure()
         run: python -u evidence/verify_managed_mac.py --output build/reports/managed-mac.json
+      - name: Exercise playlists, local sync, SFTP and file recovery
+        if: success() || failure()
+        run: bash evidence/ci_navidrome.sh features
       - uses: actions/upload-artifact@v4
         if: always()
         with:

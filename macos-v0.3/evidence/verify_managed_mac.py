@@ -1,10 +1,8 @@
 """Test only the signed Darwin binaries in a disposable macOS GUI login session."""
 import argparse
-import hashlib
 import json
 import os
 from pathlib import Path
-import secrets
 import socket
 import sys
 import tempfile
@@ -31,8 +29,6 @@ def exercise(work):
     song = music/"Sample"/"示例.flac"
     synth(os.environ["MUSIC_WORKBENCH_FFMPEG"], song, "Sample")
     original = service.digest(song)
-    test = Server(work/"unused", work/"synthetic")
-    test.url = f"http://127.0.0.1:{port}"
     client = Deployment(threading.Event())
     assert client.run("probe", port, music=str(music))["mode"] == "new"
     print("PASS empty user domain and port collision", flush=True)
@@ -47,6 +43,8 @@ def exercise(work):
     # Run the actual installer from the previous approved local archive.
     with patch.object(releases, "BASE", releases.OLDER):
         state = client.run("install", port, str(music), str(expected[releases.OLDER]))
+    test = Server(service.PROGRAM, work/"synthetic")
+    test.url = f"http://127.0.0.1:{port}"
     assert state["owned"] and state["running"] and state["version"] == releases.OLDER
     assert state["url"] == test.url and not state["lan"]
     key = state["deployment"]
