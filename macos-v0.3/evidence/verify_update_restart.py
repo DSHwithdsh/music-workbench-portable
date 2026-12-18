@@ -3,7 +3,9 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import signal
 import subprocess
+import time
 import tempfile
 import sys
 from threading import Event
@@ -20,6 +22,32 @@ import mac_update
 
 assert app_updater.APP_VERSION == "0.3.6"
 assert Path(mac_update.__file__).parent == legacy
+
+
+def close_restarted_fixture(app):
+    """Release only this job's fresh GUI and wait for its image lease to end."""
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+    from verify_mac_storage import image_attachment, monitor_for_volume, process_exists
+    image = (app/"Contents/Resources/WorkbenchRuntime.dmg").resolve(strict=True)
+    attachment = image_attachment(image)
+    assert attachment, "Expected this test application's runtime to be attached"
+    mount, = [Path(row["mount-point"]).resolve() for row in attachment["system-entities"]
+              if "mount-point" in row and (Path(row["mount-point"])/"MusicWorkbench.app").is_dir()]
+    lease = monitor_for_volume(mount)
+    assert lease and image_attachment(image), "Missing updated test instance"
+    # Normal WM_DELETE_WINDOW cleanup is tested separately in verify_mac_storage.
+    # No PID lookup by name and no force-unmount of a live application.
+    monitor, gui = lease
+    assert gui > 1 and monitor > 1 and lease == monitor_for_volume(mount)
+    os.kill(gui, signal.SIGTERM)
+    deadline = time.monotonic()+45
+    while time.monotonic() < deadline:
+        if not process_exists(gui) and not process_exists(monitor) and not mount.is_mount():
+            if image_attachment(image) is None:
+                print("Updated fixture exited and released its runtime image")
+                return
+        time.sleep(.3)
+    raise AssertionError("Updated test instance did not release the runtime image")
 
 
 def main():
@@ -93,6 +121,7 @@ def main():
     print("Verified replacement at", app)
     assert not stage.exists() and json.loads((state / "settings.json").read_text())["output"] == "synthetic"
     assert sentinel.read_text()=="synthetic" and (extension/"fixture").read_text()=="keep"
+    close_restarted_fixture(app)
     print("Mac 0.3.6 to 0.4.0 via previous updater, GUI acknowledgement, settings and music verified")
 
 

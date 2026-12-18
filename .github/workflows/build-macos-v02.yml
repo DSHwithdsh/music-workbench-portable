@@ -351,6 +351,7 @@ jobs:
           hdiutil attach -nobrowse "$RUNNER_TEMP/update.sparseimage"
           test -d /Volumes/MWREPLAY
           MW_UPDATE_VOLUME=/Volumes/MWREPLAY PYTHONPATH=src python evidence/verify_update_restart.py
+          hdiutil detach /Volumes/MWREPLAY
       - uses: actions/upload-artifact@v4
         if: always()
         with:
