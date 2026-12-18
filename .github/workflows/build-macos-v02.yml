@@ -5,7 +5,7 @@ on:
       runner:
         description: Apple Silicon macOS runner
         required: true
-        default: macos-26
+        default: macos-15
         type: choice
         options:
           - macos-26
@@ -24,7 +24,7 @@ on:
         type: boolean
         default: false
       glass_only:
-        description: Verify the native macOS 27 UI and capture its appearance
+        description: Verify macOS 26 or 27 UI and optionally test an existing DMG
         type: boolean
         default: false
       launcher_probe:
@@ -32,7 +32,7 @@ on:
         type: boolean
         default: false
       launcher_runtime_run:
-        description: Optional numeric run ID with a compatible Mac DMG (empty builds a small real Tk receiver)
+        description: Optional run ID for existing Mac artifacts in UI, SMB, launcher or update checks
         type: string
         default: ''
       preview_runner:
@@ -224,6 +224,20 @@ jobs:
         run: |
           python -m pip install 'imageio-ffmpeg==0.6.0'
           bash evidence/ci_navidrome.sh source
+      - name: Watch the uninstalled and disabled extension states for five minutes each
+        if: "!inputs.glass_only || inputs.launcher_runtime_run != ''"
+        working-directory: macos-v0.3
+        run: |
+          set -euo pipefail
+          python evidence/verify_extension_idle.py --output build/reports/idle-absent.json &
+          absent=$!
+          python evidence/verify_extension_idle.py --output build/reports/idle-disabled.json \
+            --disabled-package build/extension/mw-ext-*.zip &
+          disabled=$!
+          result=0
+          wait "$absent" || result=1
+          wait "$disabled" || result=1
+          exit "$result"
       - uses: actions/upload-artifact@v4
         with:
           name: Navidrome-1.0.0-macOS-acceptance
