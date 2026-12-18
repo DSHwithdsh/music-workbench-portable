@@ -24,6 +24,13 @@ if [[ $1 == features ]]; then
   python evidence/check_assistant.py
   python evidence/check_navidrome_features.py "$work/navidrome" "$MUSIC_WORKBENCH_FFMPEG"
   python evidence/check_navidrome_features.py "$work/navidrome" "$MUSIC_WORKBENCH_FFMPEG" --ssh
+elif [[ $1 == managed ]]; then
+  (cd build/assistant && shasum -a 256 -c mw-nd-*.zip.sha256)
+  ditto -x -k build/assistant/mw-nd-*.zip "$work/独立 助手"
+  cli="$work/独立 助手/mw-nd-assistant-1.0.0-macos-arm64/mw-nd-assistant"
+  codesign --verify --strict "$cli"
+  python -u evidence/verify_managed_mac.py --assistant "$cli" --component build/extension/mw-ext-*.zip \
+    --output build/reports/managed-mac.json
 elif [[ $1 == ui ]]; then
   python -c 'from build_macos import build_glass_bridge; build_glass_bridge()'
   mkdir -p build/reports

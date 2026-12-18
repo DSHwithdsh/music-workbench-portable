@@ -17,7 +17,7 @@ import nd_service as service
 from nd_deploy import Deployment
 
 
-def exercise(work):
+def exercise(work, executable, component):
     assert not service.ROOT.exists() and not service.AGENT.exists() and service.job() is None
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
@@ -126,6 +126,9 @@ def exercise(work):
     assert action("start")["running"]
     guard()
     print("PASS 0.64.2 to 0.65.0, stopped-state persistence and unchanged user state", flush=True)
+    from verify_assistant_cli import exercise as run_cli
+    assistant = run_cli(executable, test, work, component, music)
+    guard()
     config = service.CONFIG.read_bytes()
     service.write(service.CONFIG, config+b"\n# external")
     try:
@@ -147,7 +150,7 @@ def exercise(work):
     return dict(initial=releases.OLDER, final=releases.BASE, launch_agent=True, local_only=True,
                 ownership_checks=True, admin_prerequisite=True, backup=True, rollback=True, upgrade=True,
                 stopped_state=True, music_users_playlists_ratings_preserved=True, removal_preserves_database=True,
-                real_lan_listener=False)
+                real_lan_listener=False, assistant=assistant)
 
 
 if __name__ == "__main__":
@@ -155,10 +158,12 @@ if __name__ == "__main__":
     assert not os.path.lexists(service.ROOT) and not os.path.lexists(service.AGENT) and service.job() is None
     parser = argparse.ArgumentParser()
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--assistant", type=Path, required=True)
+    parser.add_argument("--component", type=Path, required=True)
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(dir=os.environ["RUNNER_TEMP"]) as base:
         try:
-            report = exercise(Path(base).resolve())
+            report = exercise(Path(base).resolve(), args.assistant.resolve(strict=True), args.component.resolve(strict=True))
         finally:
             if service.AGENT.exists() and service.RECEIPT.exists():
                 service.stop(service.owned())

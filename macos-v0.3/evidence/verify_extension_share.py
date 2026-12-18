@@ -1,6 +1,6 @@
 """End-to-end SMB delivery to a synthetic loopback-only share on a hosted Mac."""
 import argparse
-from contextlib import contextmanager
+from contextlib import contextmanager, ExitStack
 import json
 import os
 from pathlib import Path
@@ -170,9 +170,11 @@ def exercise(work, binary, package, smbd, executable):
     share = work/"private-share"
     share.mkdir()
     server.music = share/"曲库 Music"
-    server.music.mkdir()
     server.env["ND_MUSICFOLDER"] = str(server.music)
-    with server, shared(work, share, smbd) as mount:
+    with ExitStack() as scope:
+        mount = scope.enter_context(shared(work, share, smbd))
+        server.music.mkdir()
+        scope.enter_context(server)
         client = Client(store, executable)
         try:
             key = client.connect(server, "QA SMB", mount/server.music.name)

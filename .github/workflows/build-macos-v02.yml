@@ -84,21 +84,30 @@ jobs:
           echo "MUSIC_WORKBENCH_FFMPEG=$(python -c 'import imageio_ffmpeg; print(imageio_ffmpeg.get_ffmpeg_exe())')" >> "$GITHUB_ENV"
       - name: Test Mac extension loading, queues and permissions
         run: python evidence/test_navidrome.py
-      - name: Verify launchd install, backup, upgrade, rollback and uninstall
-        if: success() || failure()
-        run: python -u evidence/verify_managed_mac.py --output build/reports/managed-mac.json
-      - name: Exercise playlists, local sync, SFTP and file recovery
-        if: success() || failure()
-        run: bash evidence/ci_navidrome.sh features
       - name: Exercise the Mac extension dialogs and five management tabs
         if: success() || failure()
         run: bash evidence/ci_navidrome.sh ui
+      - name: Build the separate arm64 server assistant
+        if: success() || failure()
+        run: |
+          set -euo pipefail
+          python -m venv "$RUNNER_TEMP/assistant-venv"
+          "$RUNNER_TEMP/assistant-venv/bin/python" -m pip install -r tools/navidrome_assistant/requirements.txt 'pyinstaller==6.22.3'
+          "$RUNNER_TEMP/assistant-venv/bin/python" build_assistant.py --output build/assistant
+      - name: Verify launchd install, backup, upgrade, rollback and uninstall
+        if: success() || failure()
+        run: bash evidence/ci_navidrome.sh managed
+      - name: Exercise playlists, local sync, SFTP and file recovery
+        if: success() || failure()
+        run: bash evidence/ci_navidrome.sh features
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: Navidrome-1.1.0-Mac-features
           path: |
             macos-v0.3/build/reports/*.json
+            macos-v0.3/build/assistant/mw-nd-*.zip
+            macos-v0.3/build/assistant/mw-nd-*.zip.sha256
             macos-v0.3/build/extension/*.sha256
             macos-v0.3/build/reports/extension-*.png
           if-no-files-found: warn
