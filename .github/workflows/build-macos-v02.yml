@@ -113,7 +113,7 @@ jobs:
           export MUSIC_WORKBENCH_FFMPEG="$(python -c 'import imageio_ffmpeg; print(imageio_ffmpeg.get_ffmpeg_exe())')"
           python -c 'from build_macos import build_glass_bridge; build_glass_bridge()'
           export PYTHONPATH=src
-          python build_extension.py --output build/extension --refresh-pin
+          python build_extension.py --output build/extension
           python src/mac_entry.py --offline-self-test build/reports/preview-offline.json
           python -m unittest -v test_release_notice
           python -c 'from mac_ui_acceptance import run_gui_smoke; run_gui_smoke("build/reports/preview.json")' || {
@@ -126,6 +126,24 @@ jobs:
         with:
           name: ${{ inputs.preview_runner == 'macos-26' && 'macOS26-liquid-glass-preview' || 'macOS27-liquid-glass-preview' }}
           path: macos-v0.3/build/reports/
+  navidrome-tests:
+    if: ${{ !inputs.storage_probe && !inputs.service_only && !inputs.launcher_probe }}
+    runs-on: macos-15
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.14'
+      - name: Verify optional package and queue in isolation
+        working-directory: macos-v0.3
+        env:
+          MUSIC_WORKBENCH_ROOT: ${{ runner.temp }}/component-state
+        run: |
+          set -euo pipefail
+          python -m pip install 'mutagen==1.48.1' 'cryptography==46.0.5'
+          python build_extension.py --output build/extension
+          python evidence/test_navidrome.py
   service-arm64:
     if: ${{ !inputs.storage_probe && !inputs.glass_only && !inputs.launcher_probe }}
     runs-on: ubuntu-24.04-arm

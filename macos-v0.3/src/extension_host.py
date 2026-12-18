@@ -3,7 +3,6 @@
 Only a user-enabled component starts a process. The process is a fault boundary,
 not a security sandbox. Unreviewed third-party packages are not supported.
 """
-import base64
 import hashlib
 import io
 import json
@@ -27,7 +26,7 @@ from mac_vault import ScopedVault
 from music_core import ROOT, Settings, atomic_json
 
 
-NAVIDROME_SHA256 = "16d5ec8b4d547833d3ce5992d8b598cd2f7f5c70cf3b409f6da34e9514c3022f"
+NAVIDROME_SHA256 = "a2b4b42f718ab3ddafb15671541f9d16508a21de237dc613c469ba552f42a4d1"
 NAVIDROME = dict(id="navidrome", version="1.0.0", platform="macos-arm64", api=1,
                   modules=["nd_api", "nd_files", "nd_engine", "nd_worker"],
                   permissions=["archive:flac", "vault:profile", "library:read",

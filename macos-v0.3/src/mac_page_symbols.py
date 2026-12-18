@@ -9,6 +9,10 @@ HEADINGS = {"搜索发现": "magnifyingglass", "我的音乐库": "music.note.li
 TAB_SYMBOLS = {"标签编辑": "tag", "封面管理": "photo", "歌词编辑": "text.quote",
                "重命名与提取": "pencil", "下载队列": "list.bullet", "转码与成品": "music.note.list"}
 ACTIONS = {
+    "shippingbox.and.arrow.backward": ("卸载",),
+    "arrow.down.app": ("从 GitHub 下载并安装",),
+    "doc.zipper": ("从本地 ZIP 安装",),
+    "power": ("启用", "停用"),
     "folder": ("选择文件夹", "选择目录…", "浏览…", "打开目录", "打开所在文件夹", "读取文件夹", "打开标签备份"),
     "doc": ("选择文件", "选择音频文件…", "选择 CUE 文件…"),
     "arrow.down.circle": ("下载整张专辑", "下载歌单", "下载选中曲目", "开始下载并处理"),

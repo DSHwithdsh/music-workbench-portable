@@ -243,6 +243,8 @@ def main():
     for name, expected in INPUTS.items():
         if not (BASE / name).is_file() or sha(BASE / name) != expected:
             raise RuntimeError("Restore the pinned BuildKit input: " + name)
+    from build_extension import build as build_extension
+    build_extension(BASE / "dist")
     glass = build_glass_bridge()
     freac_app = prepare_freac()
     install_fdk(freac_app)
