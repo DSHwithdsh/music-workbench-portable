@@ -1,6 +1,8 @@
 # 给 Windows 维护者的 Navidrome 复验说明
 
-Windows [0.4.0](https://github.com/DSHwithdsh/music-workbench-portable/tree/b8af10e96116154caad204eae9e91313a370a6b8/extensions/navidrome) 与 [0.4.1](https://github.com/DSHwithdsh/music-workbench-portable/tree/95dc59f41551221fd5b7d5ae0a5c0f763698c027/extensions/navidrome) 这两个文件的 Git 对象相同。下表列出在 Mac 端复现、可由 Windows 维护者独立验证的两项改动。尚未在 Windows 复现。
+两端各自打包一套扩展源码。相同版本也要核对文件和测试。以 0.4.0 为例，工作进程入口 `nd_worker.py` 在两端逐字节相同（Git 对象 `8637f6a`）。试听在 Mac 使用 `afplay`，在 Windows 使用 `winsound`。选取共享目录时，Mac 使用 Finder 已挂载的路径，Windows 还要解析 UNC 和映射盘。这些地方应保留各端的实现。
+
+下面的搜索和扫描逻辑使用相同的服务器接口，可以分别复验和对齐。Windows [0.4.0](https://github.com/DSHwithdsh/music-workbench-portable/tree/b8af10e96116154caad204eae9e91313a370a6b8/extensions/navidrome) 与 [0.4.1](https://github.com/DSHwithdsh/music-workbench-portable/tree/95dc59f41551221fd5b7d5ae0a5c0f763698c027/extensions/navidrome) 这两个文件的 Git 对象相同。下表列出在 Mac 端复现、可由 Windows 维护者独立验证的两项改动。尚未在 Windows 复现。
 
 | 位置 | 两个 Windows 标签的文件对象 | Mac 修复 |
 | --- | --- | --- |

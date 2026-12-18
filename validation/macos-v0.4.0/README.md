@@ -2,6 +2,29 @@
 
 本轮只维护 Apple Silicon 版。公共主线为 `7587ffb`，Mac 基线为 [0.3.6](../../docs/macos-0.3.6-validation.md)。Windows 参考范围从 [0.3.6](https://github.com/DSHwithdsh/music-workbench-portable/tree/5db2b4cc3d7e48e2d967c1d273073263369099c8) 到 [0.4.0](https://github.com/DSHwithdsh/music-workbench-portable/tree/b8af10e96116154caad204eae9e91313a370a6b8)。以功能和验证结果核对两套源码。
 
+## 0.4.0 构建 400.1
+
+[验收数据和附件摘要](candidate.json)
+
+[构建提交 cf75efc](https://github.com/DSHwithdsh/music-workbench-portable/tree/cf75efc8c2ad00f9d109e027a859b8a2ef5e58b2) · [Actions 构建及安装](https://github.com/DSHwithdsh/music-workbench-portable/actions/runs/50405282697) · [SMB 复验](https://github.com/DSHwithdsh/music-workbench-portable/actions/runs/50407199149) · [外置盘升级](https://github.com/DSHwithdsh/music-workbench-portable/actions/runs/50407202361)
+
+| 文件 | 字节 | SHA-256 |
+| --- | ---: | --- |
+| MusicWorkbench-0.4.0-arm64.dmg | 145413004 | `8455b935d65b9d281d6e8d77f343a37d2db6845fb3509d16abfa3bf10488f185` |
+| mw-ext-navidrome-1.0.0-macos-arm64.zip | 59599 | `b379cbfd0ee008fef903cbc2e35c5d8bd3af8eb23e4dad5b8121b6d9bb4c0b60` |
+
+- macOS 15.8.3 上源程序和打包应用各通过 313 项，零跳过。其中离线子集 153 项，不与完整套件重复计数。已挂载的 DMG 通过七页界面和工具检查。
+- [macOS 26.7.3](https://github.com/DSHwithdsh/music-workbench-portable/actions/runs/50407194571) 验证同一 SHA-256 的已安装 DMG。打包应用 313 项和源码离线子集 153 项通过，零跳过。七页均能切换，窗口没有回调错误。复核了浅色及深色模式的截图，下载按钮的文字和图标可以分辨，扩展页侧栏显示完整。
+- macOS 27.0.1 将应用和曲库分别放在 APFS、exFAT 上，四种组合每组通过 313 项，零跳过。两份应用均经过窗口最小化、恢复、正常退出和运行镜像释放检查。0.3.6 原位更新后新窗口启动成功，测试卷可安全推出。
+- Docker Desktop 的官方下载摘要、安装签名、ARM64 架构和两份应用的凭据助手检测均通过。托管 Mac 的 Docker 引擎在检测期间未就绪，未在该机完成下载服务部署。服务启动另在临时 Linux ARM64 上使用合成输入和无网络容器验证。
+- 测试 PKG 分别在 macOS 15.8.3 全新安装、macOS 27.0.1 与公开 0.3.6 共存。两者都核验了 1061 个条目，WAV 和 Opus 均可播放、暂停、恢复及播完。旧版配置、Info.plist 和运行镜像的摘要未变。
+- Navidrome 扩展 39 项及按钮测量 3 项通过。在 macOS 15 和 26 上，未安装和停用两种情况各观察 300 秒。关闭本次测试的普通更新检查后，应用 Python 进程没有发起 DNS 查询、网络连接或启动子进程。
+- 两个临时服务器覆盖管理员、普通用户和只读 API 密钥。实测查询试听、手动预览与取消、整张专辑发送、队列暂停和进程中断恢复。模拟下载输入后用真实 fre:ac 输出 FLAC 与 AAC，只把归档成功的 FLAC 自动入库。打包的工作进程能重开钥匙串记录。
+- 打包版在已认证的 SMB 挂载点发送 FLAC 和 LRC，确认服务器入库、混合文字歌名检索和同名文件保护。exFAT 断开后保留队列，换入同名新卷时停止写入，挂回原卷后恢复。
+- 0.3.6 更新器从已安装的原位置启动候选包，检查窗口确认、设置、音乐和模拟扩展数据。初次读取公开 0.3.6 元数据时托管机遇到 GitHub 403 限流。独立的外置盘复验已重新读取公开元数据，完成取消、重试、摘要和整包检查、升级及安全卸载。原构建的同一任务也已重跑通过，未重新构建 DMG。
+
+[未安装时的扩展中心](extensions-dark.png) · [临时服务器确认入库后的队列](extension-queue-light.png)
+
 ## 对齐范围
 
 | Windows 参考 | Mac 处理 | 关键入口 |
