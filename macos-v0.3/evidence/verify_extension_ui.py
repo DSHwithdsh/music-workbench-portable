@@ -19,7 +19,7 @@ def widgets(view):
         yield from widgets(w)
 
 
-def exercise(work, server, package):
+def exercise(work, server, package, output):
     os.environ["MUSIC_WORKBENCH_ROOT"] = str(work/"工作台")
     from apple_music_ui import AppleMusicApp
     from music_core import Settings
@@ -94,8 +94,13 @@ def exercise(work, server, package):
             app.show_page("library")
             lib.view.set("专辑网格")
             lib.render()
-            lib.selected_album = lib.albums[0][0]
-            lib.album_menu.invoke("发送到 Navidrome…")
+            if lib.native:
+                wait("native library", lambda: lib.native.snapshot()["grid"] and
+                     lib.native.snapshot()["albums"] == ["合成专辑"])
+                assert lib.native.press("navidrome", "0")
+            else:
+                lib.selected_album = lib.albums[0][0]
+                lib.album_menu.invoke("发送到 Navidrome…")
             wait("album preview", preview)
             assert not list(server.music.rglob("*.flac")) and not c.items
             click(root.grab_current(), "确认发送")
@@ -109,6 +114,19 @@ def exercise(work, server, package):
             wait("search", lambda: len(c.results.get_children())==1)
             c.tabs.select(0)
             wait("queue tab", c.pause_button.winfo_ismapped)
+            # The synthetic account dialog has closed. Never capture credentials.
+            assert not c.dialog and not root.grab_current()
+            if app.native_glass:
+                for mode in ("dark", "light"):
+                    assert app.native_glass.set_appearance(mode)
+                    root.update()
+                    app.native_glass.sync()
+                    root.update_idletasks()
+                    for control in c.pause_button.master.winfo_children():
+                        assert control.winfo_viewable() and control.winfo_width() >= control.winfo_reqwidth()-2, (
+                            control.cget("text"), control.winfo_width(), control.winfo_reqwidth())
+                    assert app.native_glass.capture_png(output.with_name("extension-queue-"+mode+".png"))
+                assert app.native_glass.set_appearance("system")
             c.pause_button.invoke()
             wait("pause", lambda: c.profiles[key]["paused"])
             c.auto_button.invoke()
@@ -121,6 +139,7 @@ def exercise(work, server, package):
             wait("restore", lambda: c.auto==key and key in c.profiles and len(c.items)==1)
             assert c.profiles[key]["paused"] and digest(target)==original
             process = c.worker.proc
+            native_album = bool(lib.native)
             app.close()
             if not c.closed:
                 wait("exit", lambda: c.closed)
@@ -130,7 +149,7 @@ def exercise(work, server, package):
             root.destroy()
     return dict(install_enable=True, verified_login=True, track_cancel=True, album_send=True,
                 confirmed_search=True, automatic_off_by_default=True, paused_queue_restored=True,
-                worker_exit=True, picker_and_confirmation_prompts="mocked")
+                native_album=native_album, worker_exit=True, picker_and_confirmation_prompts="mocked")
 
 
 def main():
@@ -143,7 +162,7 @@ def main():
     with tempfile.TemporaryDirectory(dir=os.environ["RUNNER_TEMP"]) as folder:
         work = Path(folder).resolve()
         with Server(args.server, work/"ui-server") as server:
-            report = exercise(work, server, args.package.resolve(strict=True))
+            report = exercise(work, server, args.package.resolve(strict=True), args.output)
     args.output.write_text(json.dumps(report, indent=2)+"\n", encoding="utf-8")
     print(report)
 

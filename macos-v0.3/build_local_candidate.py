@@ -1,6 +1,6 @@
 """Build a LOCAL CANDIDATE from current sources + the official, SHA-pinned 0.3.4 DMG.
 
-Run on arm64 with a trusted CPython >=3.11 with Tk, e.g.:
+Run on arm64 with a trusted CPython 3.11–3.15 with Tk, e.g.:
   python3 -IB build_local_candidate.py /path/to/MusicWorkbench-0.3.4-arm64.dmg
 An isolated APFS temp tree holds Python, signed bundles and symlinks. The output
 under build/local-candidates is always marked candidate. This is NOT the formal
@@ -28,6 +28,8 @@ import build_macos as recipe
 BASELINE = 'f2f8a63fa77f2f46999726e25d21c067bcc82891d000d220b86442916628b37a'
 SIGNED_DOWNLOADER = '9c5a30743b56c0ecbefe3a86b615d69b5be5dda9a85af7d6082819a748dc19b8'
 WHEELS = {
+    'cryptography-46.0.5-cp311-abi3-macosx_10_9_universal2.whl': '351695ada9ea9618b3500b490ad54c739860883df6c1f555e088eaf25b1bbaad',
+    'pycparser-3.1-py3-none-any.whl': 'f09d358c840bd147b79e55f2bc494f18ea869dc897f5852a8f5766b74f787882',
     'altgraph-0.17.5-py2.py3-none-any.whl': 'f3a22400bce1b0c701683820ac4f3b159cd301acab067c51c653e06961600597',
     'macholib-1.16.4-py2.py3-none-any.whl': 'da1a3fa8266e30f0ce7e97c6a54eefaae8edd1e5f86f3eb8b95457cae90265ea',
     'mutagen-1.48.1-py3-none-any.whl': '4f077fe87d3fc7fba259aa63d8c026b18382ca6a42ef37c61e16f1b1b5b82fe7',
@@ -38,10 +40,29 @@ WHEELS = {
 }
 
 
+# cffi publishes separate binary wheels for each CPython ABI. Keep the
+# local APFS candidate recipe checksum-pinned, including the Keychain dependency.
+CFFI = {
+    'cp311-cp311': '398aff33cee2767e3e781d2554c54bd0dff386bb437581e0d8011fde1a942ec1',
+    'cp312-cp312': 'f81b3b8f3d4e343550fa4baa0e479bba9f2d29ce9c2e9b51d1ce1718d7442fcf',
+    'cp313-cp313': '19ee6127ee34de7d83ce3d371ebc5ed91addbdcc39f9ab15ce4eb35a4e534971',
+    'cp314-cp314': '661c298b4821edebead0c91edd2b00374d67ad7c5a1f7a91d4442633b79d6a72',
+    'cp315-cp315': '2ae64be792b8966f2c69538199728b290e34726562896df1e5dc8ffd8d8188e8',
+}
+
+
+def pinned_wheels():
+    tag = f'cp{sys.version_info.major}{sys.version_info.minor}'
+    abi = f'{tag}-{tag}'
+    if abi not in CFFI or 't' in sys.abiflags:
+        raise RuntimeError('Use a standard arm64 CPython 3.11–3.15 with pinned macOS wheels')
+    return {**WHEELS, f'cffi-2.1.1-{abi}-macosx_11_0_arm64.whl': CFFI[abi]}
+
+
 def wheel_env(work, cache):
     cache.mkdir(parents=True, exist_ok=True)
     paths = []
-    for name, digest in WHEELS.items():
+    for name, digest in pinned_wheels().items():
         p = cache / name
         if not p.exists():
             pkg, version = name.split('-')[:2]
@@ -89,7 +110,8 @@ def snapshot(work):
     inputs = [*SOURCE.glob('native_*.m'), *SOURCE.glob('native_*.h'), SOURCE / 'launcher.m', *SOURCE.glob('src/*.py'),
               SOURCE / 'resources/service/Dockerfile', SOURCE / 'resources/service/login.sh',
               SOURCE / 'resources/tools/amdl/config.yaml', SOURCE / 'Mac安装说明.txt', SOURCE / 'Mac使用说明.txt',
-              SOURCE / 'build_macos.py', Path(__file__).resolve(), recipe.CHANGELOG]
+              SOURCE / 'build_macos.py', SOURCE / 'build_extension.py', Path(__file__).resolve(), recipe.CHANGELOG,
+              SOURCE / 'extensions/navidrome/manifest.json', *SOURCE.glob('extensions/navidrome/*.py')]
     for src in sorted(inputs):
         if not src.name.startswith('.'):
             copy_file(src, base.parent / src.relative_to(SOURCE.parent), ledger)
@@ -212,7 +234,8 @@ def build(work, out, cache, disk, baseline_hash, runtime_only, static_only=False
     base, sources = snapshot(work)
     recipe.BASE, recipe.RES, recipe.CHANGELOG = base, base / 'resources', base.parent / recipe.CHANGELOG.name
     (base / 'build').mkdir()
-    manifest = dict(channel='local-candidate', baseline={'release': 'v0.3.4', 'sha256': baseline_hash}, wheels=WHEELS,
+    recipe.run([python, '-IB', base / 'build_extension.py', '--output', out])
+    manifest = dict(channel='local-candidate', baseline={'release': 'v0.3.4', 'sha256': baseline_hash}, wheels=pinned_wheels(),
                     sources=sources, staging_fs=fs, host=platform.platform(), python=sys.version,
                     python_sha256=recipe.sha(sys.executable), inputs={}, deferred=['full self-test (Tk)', 'GUI smoke', 'storage matrix', 'real account/service'])
     def save():
@@ -318,7 +341,7 @@ def main():
     modes.add_argument('--static-only', action='store_true', help='inner ZIP, static checks only: no app, doctor, media probe or image creation')
     args = parser.parse_args()
     if sys.platform != 'darwin' or platform.machine() != 'arm64' or sys.version_info < (3, 11):
-        raise SystemExit('Use native macOS arm64 with trusted CPython >=3.11')
+        raise SystemExit('Use native macOS arm64 with trusted CPython 3.11–3.15')
     disk = args.baseline.resolve(strict=True)
     digest = recipe.sha(disk)
     if digest != BASELINE:

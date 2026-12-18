@@ -292,10 +292,16 @@ class Matcher:
             return (normalized(item["title"]) == normalized(title)
                     and (not local.get("duration") or abs(local["duration"] - item["duration"]) <= 3))
 
-        apple = next((m for m in metadata or [] if same_version(m)), None)
+        def apple_version(item):
+            # A same-title recording by a different artist must not suppress a
+            # closer fallback or supply a fingerprint for unrelated lyrics.
+            artist = local.get("artist")
+            return same_version(item) and (not artist or similarity(artist, item.get("artist")) >= .90)
+
+        apple = next((m for m in metadata or [] if apple_version(m)), None)
         if not apple:
             matches = attempt("Apple 目录", lambda: self.metadata(local, title), [])
-            apple = next((m for m in matches if same_version(m)), None)
+            apple = next((m for m in matches if apple_version(m)), None)
         excerpt = ""
         region = (apple or {}).get("country", self.country)
         if apple and re.fullmatch("[a-z]{2}", region) and apple["id"].isdigit():
@@ -333,7 +339,7 @@ class Matcher:
             raise RuntimeError("未找到完整歌词，以下来源请求失败：" + "、".join(errors))
         result = ranked(local, candidates)
         for row in result:
-            if not same_version(row) or row.get("review_reason"):
+            if row.get("instrumental") or not same_version(row) or row.get("review_reason"):
                 row["ready"] = False
         result.sort(key=lambda r: (r.get("ready", False), r.get("apple_verified", False), same_version(r)), reverse=True)
         return result

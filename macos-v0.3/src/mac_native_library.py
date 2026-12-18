@@ -252,6 +252,10 @@ def verify_native_library(app, report):
                 assert native.press("tags", "0")
                 wait_for(root, lambda: editor.called, "Track menu did not send selected paths to MusicTag")
                 assert [Path(p).name for p in editor.call_args.args[0]] == ["潮声.wav"]
+            with patch.object(app.extensions, "send_tracks") as send:
+                assert native.press("navidrome", "0")
+                wait_for(root, lambda: send.called, "Track menu did not reach the extension")
+                assert [Path(p).name for p in send.call_args.args[0]] == ["潮声.wav"]
             assert native.press("back")
             wait_for(root, lambda: native.snapshot()["grid"], "Back did not restore albums")
             assert native.press("artist", "全部艺人")
@@ -261,7 +265,7 @@ def verify_native_library(app, report):
                     "scanned_albums": len(grid["albums"]), "embedded_covers": len(grid["covers"]),
                     "cover_pixels": grid["cover_pixels"], "cover_source_pixels": [640, 640],
                     "album_menu": grid["menu"], "track_menu": table["menu"], "screenshots": shots,
-                    "verified": ["scan", "query", "artist", "format", "album", "back", "all_tracks", "preview", "tag_editor"]}
+                    "verified": ["scan", "query", "artist", "format", "album", "back", "all_tracks", "preview", "tag_editor", "navidrome"]}
     finally:
         app.vars["output"].set(original)
         b.query.set("")

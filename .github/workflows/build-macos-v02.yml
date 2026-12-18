@@ -156,7 +156,9 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: Navidrome-1.0.0-macOS-acceptance
-          path: macos-v0.3/build/reports/*.json
+          path: |
+            macos-v0.3/build/reports/*.json
+            macos-v0.3/build/reports/extension-queue-*.png
   service-arm64:
     if: ${{ !inputs.storage_probe && !inputs.glass_only && !inputs.launcher_probe }}
     runs-on: ubuntu-24.04-arm

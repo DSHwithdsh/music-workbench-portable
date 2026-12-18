@@ -55,6 +55,21 @@ class LyricsSourcesTests(unittest.TestCase):
             self.assertEqual(lyric_text(row)[0], text)
             self.assertEqual(row["provider"], "QQ 音乐")
 
+    def test_wrong_apple_artist_and_instrumental_do_not_hide_matching_lyrics(self):
+        other = dict(self.apple, artist="不同歌手", ready=False)
+        instrumental = dict(self.apple, provider="QQ 音乐", instrumental=True)
+        full = dict(self.apple, provider="LRCLIB", plainLyrics="完整歌词")
+        with patch.object(self.matcher, "metadata", return_value=[other]), \
+                patch("music_matching.apple_full") as apple, patch("music_matching.apple_excerpt") as excerpt, \
+                patch.object(self.matcher, "_qq", return_value=[instrumental]), \
+                patch.object(self.matcher, "_lrclib", return_value=[full]):
+            best, remaining = self.matcher.lyrics(self.local, [other])
+        apple.assert_not_called()
+        excerpt.assert_not_called()
+        self.assertTrue(best["ready"])
+        self.assertEqual(lyric_text(best)[0], "完整歌词")
+        self.assertFalse(remaining["ready"])
+
     def test_no_preview_write_and_cancel(self):
         from music_matching import MatchCancelled
         with patch("music_matching.apple_full", return_value={}), \
