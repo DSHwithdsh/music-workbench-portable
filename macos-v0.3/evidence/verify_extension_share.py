@@ -25,11 +25,7 @@ def shared(work, folder, smbd):
     # login or an existing server. Samba serves only a new synthetic directory.
     account = pwd.getpwuid(os.getuid()).pw_name
     assert account=="runner" and folder.is_relative_to(work) and folder.is_dir()
-    # Samba maps an anonymous session to the guest SID for its ACL checks.
-    # Only this freshly-created share is guest-writable. Its private parent
-    # stays 0700, and the daemon cannot accept non-loopback connections.
     assert work.stat().st_mode & 0o077 == 0 and not any(folder.iterdir())
-    folder.chmod(0o777)
     base = work/"samba"
     base.mkdir()
     for name in ("state", "cache", "lock", "private", "pids", "sockets"):
@@ -68,19 +64,24 @@ browseable = no
 guest ok = yes
 guest only = yes
 force user = {account}
-create mask = 0666
-force create mode = 0666
-directory mask = 0777
-force directory mode = 0777
+nt acl support = no
+store dos attributes = no
+map archive = no
+map readonly = no
+ea support = no
+create mask = 0600
+directory mask = 0700
 follow symlinks = no
 wide links = no
 """)
     # Foreground, non-privileged, high port, fixed loopback address.
     # Foreground smbd watches stdin and exits on EOF. Keep the control
     # pipe open for the whole test even when Actions has closed its stdin.
-    proc = subprocess.Popen([smbd, "--foreground", "--no-process-group", "--debug-stdout", "-d", "2",
-                             "--configfile="+str(conf)], cwd=base, stdin=subprocess.PIPE,
-                            start_new_session=True)
+    diagnostics = base/"diagnostics"
+    with diagnostics.open("wb") as log:
+        proc = subprocess.Popen([smbd, "--foreground", "--no-process-group", "--debug-stdout", "-d", "5",
+                                 "--configfile="+str(conf)], cwd=base, stdin=subprocess.PIPE,
+                                stdout=log, stderr=log, start_new_session=True)
     mount = work/"mounted"
     mount.mkdir()
     try:
@@ -107,6 +108,15 @@ wide links = no
         test.rmdir()
         print("Guest directory and file round trip verified on disposable smbfs",flush=True)
         yield mount
+    except Exception:
+        # Emit only filesystem diagnostics from this synthetic loopback fixture.
+        reasons = ("open_directory:", "mkdir", "permission denied", "access_denied", "check_access",
+                   "denied write", "failed to create", "read only", "error opening", "create_directory",
+                   "must be root", "invalid parameter", "invalid value", "unknown parameter")
+        lines = diagnostics.read_text(errors="replace").splitlines()
+        for line in [s for s in lines if any(f in s.lower() for f in reasons)][-24:]:
+            print(line[:220])
+        raise
     finally:
         try:
             if mount.is_mount():
