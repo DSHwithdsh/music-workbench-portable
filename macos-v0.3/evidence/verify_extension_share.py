@@ -12,7 +12,7 @@ import sys
 import tempfile
 import time
 
-from verify_navidrome import Client, Server, digest, encode
+from verify_navidrome import Client, Server, digest, encode, eventually
 
 
 def run(*cmd, **options):
@@ -210,8 +210,13 @@ def exercise(work, binary, package, smbd, executable):
             assert sync("preview", full=True)["total"] == 0
             lyric.write_text("one", encoding="utf-8")
             (server.music/lyric.name).write_text("two", encoding="utf-8")
+            # A server-side edit bypasses smbfs leases. Wait until the mounted
+            # client can see it before testing the three-way comparison.
+            remote_lyric = mount/server.music.name/lyric.name
+            eventually(lambda: remote_lyric.read_bytes() == b"two", timeout=45)
             plan = sync("preview", full=True)
-            assert plan["rows"][0]["kind"] == "conflict" and plan["safe"] == 0
+            assert [r["kind"] for r in plan["rows"]] == ["conflict"] and plan["safe"] == 0, (
+                [r["kind"] for r in plan["rows"]], plan["safe"], plan["counts"])
             assert sync("apply", token=plan["token"], mode="safe")["completed"] == 0
             assert (server.music/lyric.name).read_text() == "two" and lyric.read_text() == "one"
             assert not sync("unbind")["bound"]

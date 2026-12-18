@@ -115,6 +115,16 @@ def suite(tmp):
             row["result"] for row in remote.handle(d, "audit")["history"] if row["action"] == "upload"
         ] == ["begin", "failed", "begin", "ok"]
         print("PASS chunk hashes, failed whole-file digest, atomic upload, no overwrite, audit")
+        # Exercise the user command as well as the lower-level upload protocol.
+        from verify_navidrome import encode
+        d.ffmpeg = Path(os.environ["MUSIC_WORKBENCH_FFMPEG"])
+        song = encode(d.ffmpeg, tmp/"入口测试.flac", "入口测试", 1)
+        filename = "QA/" + song.name
+        d.api.scan.return_value = "ok"
+        result = remote.handle(d, "upload", file=str(song), relative=filename)
+        assert result["sha256"] == server.hash_file(song) == server.hash_file(root/filename)
+        assert result["scan"] == "ok"
+        print("PASS user-level upload through FLAC validation, cancellable hashing and scan")
         assert remote.handle(d, "forget")["revoked"]
         denied(lambda: nd_remote.request(d, config, "status"))
         assert not get_setting(d, "assistant")
