@@ -23,6 +23,10 @@ on:
         description: Test Navidrome delivery to a disposable loopback SMB share only
         type: boolean
         default: false
+      review_extension:
+        description: With share_probe and no build ID, calculate a proposed ZIP pin in the disposable checkout
+        type: boolean
+        default: false
       service_only:
         description: Run only the native ARM Docker service regression
         type: boolean
@@ -76,7 +80,13 @@ jobs:
           set -euo pipefail
           brew install samba
           python -m pip install 'mutagen==1.48.1' 'cryptography==46.0.5' 'imageio-ffmpeg==0.6.0'
-          python build_extension.py --output build/extension
+          if [[ "${{ inputs.review_extension }}" == true ]]; then
+            test ! -e build/qa-artifact
+            python build_extension.py --output build/extension --refresh-pin
+            python evidence/test_navidrome.py
+          else
+            python build_extension.py --output build/extension
+          fi
           bash evidence/ci_navidrome.sh share
       - uses: actions/upload-artifact@v4
         with:

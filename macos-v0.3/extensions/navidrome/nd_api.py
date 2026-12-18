@@ -174,9 +174,25 @@ class Api:
                     extensions=exts)
 
     def search(self, library, query, limit=80):
-        songs = self.request("search3", query=query, musicFolderId=str(library),
-                             songCount=limit, artistCount=0, albumCount=0)["searchResult3"].get("song")
-        return songs or []
+        def lookup(term, count):
+            result = self.request("search3", query=term, musicFolderId=str(library),
+                                  songCount=count, artistCount=0, albumCount=0)
+            return result["searchResult3"].get("song") or []
+
+        rows = lookup(query, limit)
+        terms = query.split()
+        if rows or len(terms) < 2:
+            return rows
+        # Navidrome 0.65 can return no rows for a mixed-script title such as
+        # "Café 乐队" even after indexing it. Try one term in the same library,
+        # keep exact titles only, and never use a truncated page as proof.
+        term = max(terms, key=len)
+        if len(term) < 2 or not any(ch.isalnum() for ch in term):
+            return []
+        matches = lookup(term, 100)
+        if len(matches) >= 100:
+            return []
+        return [row for row in matches if _text(row.get("title")) == _text(query)][:limit]
 
     def confirm(self, profile, meta, relative):
         self.ensure_folder(profile)

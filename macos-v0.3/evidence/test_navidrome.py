@@ -212,6 +212,29 @@ class Protocol(unittest.TestCase):
             self.assertEqual(api.inspect()["user"],"sample")
             self.assertEqual(len(calls),5)
 
+    def test_compound_title_missing_in_server_search_keeps_exact_verification(self):
+        api = nd_api.Api("http://localhost", "user", "fake")
+        profile = dict(library="42")
+        meta = dict(title="Café 乐队", artist="歌手", album="专辑", size=123, duration=3, samplingRate=44100)
+        song = dict(meta, title="Cafe\u0301 乐队", id="A", suffix="flac", musicFolderId="42")
+        def verify(*rows):
+            def response(method, **fields):
+                self.assertEqual((method, fields["musicFolderId"]), ("search3", "42"))
+                self.assertIn(fields["query"], (meta["title"],"Café"))
+                return {"searchResult3":{"song":[] if fields["query"] == meta["title"] else list(rows)}}
+            with patch.object(api, "ensure_folder"), patch.object(api, "request", side_effect=response) as ask:
+                result = api.confirm(profile, meta, "专辑/Café 乐队.flac")
+                self.assertEqual(ask.call_count, 2)
+                return result[0]
+        self.assertEqual(verify(song, dict(song,id="B",title="Café 乐队 现场")), "A")
+        self.assertIsNone(verify(dict(song, musicFolderId="41")))
+        self.assertIsNone(verify(dict(song, artist="其他")))
+        self.assertIsNone(verify(song,dict(song,id="B")))
+        self.assertIsNone(verify(song, *[dict(song, title="Café", id=str(i)) for i in range(99)]))
+        with patch.object(api, "request", return_value={"searchResult3":{"song":[song]}}) as ask:
+            self.assertEqual(api.search("42", meta["title"]), [song])
+            ask.assert_called_once()
+
     def test_ambiguous_and_cross_library_results_are_not_success(self):
         meta=dict(artist="Artist",album="Test",title="Only",size=1234,duration=10,
                   samplingRate=44100,channelCount=2,bitDepth=16,track=4,discNumber=3)

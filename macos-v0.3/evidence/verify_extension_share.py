@@ -174,22 +174,11 @@ def exercise(work, binary, package, smbd, executable):
             _, result = client.send(key, [track], local)
             assert result["added"]==1
             target = server.music/"合成乐团/合成专辑/Café 乐队.flac"
-            try:
-                client.wait(key, "done", timeout=32)
-            except AssertionError:
-                print("Synthetic FLAC received and hash matches:", target.is_file() and digest(target)==digest(track))
-                print("Only synthetic fixture names:", [f.name for f in server.music.rglob("*") if not f.name.startswith(".")])
-                for term in ("Café 乐队", "Café", "乐队", "合成专辑", ""):
-                    payload = server.api("search3", query=term, musicFolderId=1, songCount=10,
-                                         artistCount=0, albumCount=0)
-                    songs = payload.get("searchResult3",{}).get("song") or []
-                    print("Temporary server query", repr(term), [{k:v for k,v in item.items()
-                        if k in ("title","size","artist","album","track","discNumber","duration","suffix",
-                                 "samplingRate","bitDepth","channelCount","missing","path")} for item in songs[:2]])
-                raise
+            client.wait(key, "done")
             assert digest(target)==digest(track)
             assert digest(target.with_suffix(".lrc"))==digest(track.with_suffix(".lrc"))
             assert len(client.call("search",profile=key,query="Café"))==1
+            assert len(client.call("search",profile=key,query="Café 乐队"))==1
             client.send(key, [other], local)
             client.wait(key,"conflict")
             assert digest(track)==digest(target) and digest(target)!=digest(other)
@@ -198,7 +187,7 @@ def exercise(work, binary, package, smbd, executable):
         finally:
             client.close()
     return dict(filesystem="smbfs", topology="loopback", packaged=bool(executable),
-                location_probe=True, flac_lrc=True, verified_by_server=True, conflict_preserved=True)
+                location_probe=True, flac_lrc=True, mixed_title=True, verified_by_server=True, conflict_preserved=True)
 
 
 def main():
