@@ -117,7 +117,21 @@ wide links = no
                 capture_output=True)
         except (subprocess.SubprocessError, OSError):
             raise RuntimeError("Temporary SMB mount failed") from None
-        del endpoint, password
+        del endpoint
+        # Use an independent authenticated client for the concurrent edit.
+        # Writing directly to Samba's backing file bypasses SMB lease breaks.
+        smbclient = smbd.parents[1]/"bin"/"smbclient"
+        assert smbclient.is_file()
+        def remote_edit():
+            source = work/"edit.txt"
+            source.write_bytes(b"two")
+            try:
+                run(smbclient, "//127.0.0.1/"+name, "-p", str(port), "-U", account, "-c",
+                    'put edit.txt "曲库 Music\\另一首.lrc"', cwd=work, capture_output=True,
+                    env={"PATH":"/usr/bin:/bin", "LANG":"en_US.UTF-8", "PASSWD_FD":"0"},
+                    input=password+"\n")
+            except (subprocess.SubprocessError, OSError):
+                raise RuntimeError("Concurrent loopback SMB client could not update the synthetic lyrics") from None
         fs = run("/sbin/mount", capture_output=True).stdout.splitlines()
         assert mount.is_mount() and any(f" on {mount} (smbfs," in line for line in fs)
         for label, path in (("local",folder),("remote",mount)):
@@ -132,7 +146,7 @@ wide links = no
         sample.unlink()
         test.rmdir()
         print("Authenticated directory and file round trip verified on disposable smbfs",flush=True)
-        yield mount
+        yield mount, remote_edit
     except Exception:
         # Emit only filesystem diagnostics from this synthetic loopback fixture.
         for path in (diagnostics,base/"qa.log"):
@@ -172,7 +186,7 @@ def exercise(work, binary, package, smbd, executable):
     server.music = share/"曲库 Music"
     server.env["ND_MUSICFOLDER"] = str(server.music)
     with ExitStack() as scope:
-        mount = scope.enter_context(shared(work, share, smbd))
+        mount, remote_edit = scope.enter_context(shared(work, share, smbd))
         server.music.mkdir()
         scope.enter_context(server)
         client = Client(store, executable)
@@ -209,9 +223,8 @@ def exercise(work, binary, package, smbd, executable):
             assert digest(lyric) == digest(server.music/lyric.name)
             assert sync("preview", full=True)["total"] == 0
             lyric.write_text("one", encoding="utf-8")
-            (server.music/lyric.name).write_text("two", encoding="utf-8")
-            # A server-side edit bypasses smbfs leases. Wait until the mounted
-            # client can see it before testing the three-way comparison.
+            remote_edit()
+            assert (server.music/lyric.name).read_bytes() == b"two"
             remote_lyric = mount/server.music.name/lyric.name
             eventually(lambda: remote_lyric.read_bytes() == b"two", timeout=45)
             plan = sync("preview", full=True)
@@ -226,7 +239,7 @@ def exercise(work, binary, package, smbd, executable):
             client.close()
     return dict(filesystem="smbfs", topology="loopback", packaged=bool(executable),
                 location_probe=True, flac_lrc=True, mixed_title=True, verified_by_server=True, conflict_preserved=True,
-                bidirectional_sync=True, conflict_skipped=True, unbind=True)
+                bidirectional_sync=True, second_smb_client=True, conflict_skipped=True, unbind=True)
 
 
 def main():

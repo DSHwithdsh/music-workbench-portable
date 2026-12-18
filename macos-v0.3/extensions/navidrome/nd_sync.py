@@ -645,14 +645,24 @@ class Synchronizer:
         self.preview = None
         changed = set()
         with self.trees(d, cfg) as pair:
-            # Recheck the entire directory shape before acting on deletions.
-            if action == "trash":
-                base = [r[0] for r in d.db.execute("SELECT path FROM mw_baseline")]
+            # A mount can disappear or lose part of its tree after comparison.
+            # Stop all writes, including additions, if the threshold is crossed.
+            base = {r[0] for r in d.db.execute("SELECT path FROM mw_baseline")}
+            if base:
                 for i, tree in enumerate(pair):
                     live = index(tree, tokens=(self.marker(d, i),))
-                    missing = sum(k not in live for k in base)
-                    if missing > 20 or missing * 10 > len(base):
-                        raise Access("预览后大量文件消失，回收操作已暂停")
+                    missing = base.difference(live)
+                    if len(missing) > 20 or len(missing) * 10 > len(base):
+                        # Compare already recognized renames by content. Do not
+                        # exempt a name whose replacement was itself changed.
+                        for row in p["rows"]:
+                            if (row["kind"] == ("rename_server" if i else "rename_local")
+                                    and key(row["path"]) in missing and key(row["renamed"]) in live):
+                                tree.expect(row["renamed"], row["base"])
+                                missing.remove(key(row["path"]))
+                        if len(missing) > 20 or len(missing) * 10 > len(base):
+                            raise Access("预览后大量文件消失。请检查挂载状态，已暂停写入")
+            self.check_markers(d, cfg, pair)
             self.save(d, p["equal"])
             with d.db:
                 d.db.executemany("DELETE FROM mw_baseline WHERE path=?", [(k,) for k in p["absent"]])

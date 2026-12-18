@@ -166,10 +166,23 @@ def check_sync(e, key, tmp, server, song, ffmpeg, remote=None):
     assert (dest.parent / renamed.name).read_bytes() == old_bytes
     renamed.write_bytes(old_bytes)
     print("PASS stale-plan refusal, unique rename, recycle and SHA-verified restore")
+    addition = source.with_name("新文件.lrc")
+    addition.write_bytes(b"new")
+    safe_before_drop = plan()
+    assert not safe_before_drop["blocked"] and safe_before_drop["safe"] == 1
     hold = tmp / "offline"
     hold.mkdir()
     for f in local.rglob("*.lrc"):
-        f.rename(hold / f.name)
+        if f != addition:
+            f.rename(hold / f.name)
+    try:
+        apply(safe_before_drop, "safe")
+    except Access:
+        pass
+    else:
+        raise AssertionError("unsafe changes after comparison were missed")
+    assert not (dest.parent / addition.name).exists()
+    print("PASS mass disappearance after preview paused a previously safe addition")
     paused = plan()
     assert paused["blocked"]
     try:

@@ -1,4 +1,5 @@
 """Upgrade the public Mac 0.4.0 bundle using its own release code, binary helper and either a candidate or a published Mac feed."""
+from contextlib import ExitStack
 import hashlib
 import json
 import os
@@ -50,7 +51,7 @@ def close_restarted_fixture(app):
     raise AssertionError("Updated test instance did not release the runtime image")
 
 
-def main():
+def main(stack):
     assert os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted"
     root = Path(tempfile.mkdtemp(prefix="更新 演练 # ", dir=os.environ["RUNNER_TEMP"])).resolve()
     state = root / "data"
@@ -79,6 +80,10 @@ def main():
     extension = state / "data/extensions/navidrome/state"
     extension.mkdir(parents=True)
     (extension / "fixture").write_text("keep")
+    migration = None
+    if binary := os.environ.get("MW_MIGRATE_SERVER"):
+        import verify_extension_upgrade
+        migration = verify_extension_upgrade.before(stack, legacy, root, state, app, release, Path(binary))
     initial = app.stat()
     version = "0.4.1"
     disk = Path(os.environ.get("MW_UPDATE_DIST", "dist")) / f"MusicWorkbench-{version}-arm64.dmg"
@@ -132,8 +137,11 @@ def main():
     assert json.loads((state / "settings.json").read_text())["output"] == "synthetic"
     assert sentinel.read_text()=="synthetic" and (extension/"fixture").read_text()=="keep"
     close_restarted_fixture(app)
+    if migration:
+        verify_extension_upgrade.after(migration)
     print("Mac 0.4.0 to 0.4.1 via previous updater, GUI acknowledgement, settings and music verified")
 
 
 if __name__ == "__main__":
-    main()
+    with ExitStack() as stack:
+        main(stack)

@@ -455,9 +455,9 @@ jobs:
           path: legacy-mac
           sparse-checkout: macos-v0.3/src
           persist-credentials: false
-      - name: Upgrade the released 0.4.0 DMG in place on APFS and verify GUI restart
+      - name: Upgrade 0.4.0 on APFS, restart and verify extension reauthorization and queue migration
         working-directory: macos-v0.3
-        run: PYTHONPATH=src .venv/bin/python evidence/verify_update_restart.py
+        run: bash evidence/ci_navidrome.sh migrate
       - name: Upload DMG and acceptance reports
         if: always()
         uses: actions/upload-artifact@v4
