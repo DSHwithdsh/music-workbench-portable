@@ -639,6 +639,43 @@ class QueueLifecycle(unittest.TestCase):
             engine.enqueue(self.d, token)
         self.assertIsNone(engine.preview)
 
+    def test_probe_repeats_only_the_accepted_target_when_initial_scan_misses_it(self):
+        for accepted in (True, False):
+            with self.subTest(accepted=accepted):
+                profile = dict(self.p, id=uid(), verified="")
+                api = Mock()
+                api.scan.return_value = nd_api.SCAN_REQUESTED if accepted else "普通账号，等待服务器自动扫描"
+                seen = []
+                def lookup(*args):
+                    seen.append(api.scan.call_count)
+                    return ("hit" if api.scan.call_count == 2 else None, "")
+                api.confirm.side_effect = lookup
+                now = [0]
+                def tick(seconds):
+                    now[0] += seconds
+                    return False
+                def encode(args, **kwargs):
+                    Path(args[-1]).write_bytes(b"sample")
+                with patch("nd_files.subprocess.run", side_effect=encode), patch("nd_files.metadata",return_value=({},{})), \
+                     patch.object(files, "time") as clock, patch.object(self.stop, "wait", side_effect=tick):
+                    clock.monotonic.side_effect = lambda: now[0]
+                    if accepted:
+                        token = files.probe(profile, api, sys.executable, self.stop, timeout=14)
+                        self.assertEqual(files.marker(profile).read_text(), token)
+                        self.assertEqual(seen[-1], 2)
+                    else:
+                        with self.assertRaises(nd_api.Access):
+                            files.probe(profile, api, sys.executable, self.stop, timeout=14)
+                        self.assertFalse(files.marker(profile).exists())
+                        self.assertEqual(set(seen), {1})
+                # The last call always reports removal of the temporary sample.
+                self.assertEqual(api.scan.call_count, 3 if accepted else 2)
+                scopes = [args.args[1] for args in api.scan.call_args_list]
+                self.assertTrue(all(scope == scopes[0] for scope in scopes))
+                self.assertEqual(len(scopes[0]),1)
+                self.assertTrue(scopes[0][0].startswith("MWCheck"))
+                self.assertFalse(list(self.root.glob("MWCheck*")))
+
     def test_probe_wrong_library_cleans_only_created_song(self):
         # Stub only encoding/metadata. Real temporary publication and cleanup.
         keep=self.root/"existing.flac"

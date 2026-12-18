@@ -17,7 +17,7 @@ from music_core import file_hash, rename_new
 from music_organizer import layout_relative, transcode_name
 from music_tags import read_audio_fields
 
-from nd_api import Access, Offline
+from nd_api import Access, Offline, SCAN_REQUESTED
 
 BLOCK = 1024 * 1024
 LAYOUTS = ("artist", "album", "relative", "custom")
@@ -414,13 +414,23 @@ def probe(profile, api, ffmpeg, stop, timeout=35):
             _publish(part, dest, stop)
             wrote = True
             reason = api.scan(profile, [name])
-            until = time.monotonic()+timeout
+            started = time.monotonic()
+            until = started + timeout
+            # The server may accept a request while its startup scan is still
+            # running. Retry only the same disposable directory once. Never
+            # request a full scan or retry a refusal or authentication failure.
+            retry_at = started + 6 if reason == SCAN_REQUESTED else None
             while time.monotonic() < until:
                 check_stop(stop)
                 if api.confirm(profile, meta, rel)[0]:
                     if under(root, rel) != dest or _hex(dest, stop) != sha:
                         raise Access("测试文件已变化，拒绝绑定")
                     break
+                if retry_at is not None and time.monotonic() >= retry_at:
+                    if under(root, rel) != dest or _hex(dest, stop) != sha:
+                        raise Access("测试文件已变化，拒绝绑定")
+                    retry_at = None
+                    reason = api.scan(profile, [name])
                 stop.wait(1)
             else:
                 raise Access("写入成功，但指定库未识别测试曲目。"+reason+"。请检查目录映射或扫描间隔。")

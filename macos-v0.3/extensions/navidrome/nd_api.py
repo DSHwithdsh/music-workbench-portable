@@ -11,6 +11,9 @@ from urllib.parse import urlencode, urlsplit, unquote
 from urllib.request import build_opener, HTTPRedirectHandler, ProxyHandler
 
 
+SCAN_REQUESTED = "已请求扫描，等待曲库确认"
+
+
 class Offline(RuntimeError):
     """Transient; retry later."""
 
@@ -208,6 +211,6 @@ class Api:
             return "未确认服务器支持按目录扫描，等待服务器自动扫描"
         try:
             self.request("startScan", target=[str(profile["library"])+":"+p for p in sorted(folders)])
-            return "已请求扫描，等待曲库确认"
+            return SCAN_REQUESTED
         except Refused:
             return "账号无扫描权限，等待服务器自动扫描"
