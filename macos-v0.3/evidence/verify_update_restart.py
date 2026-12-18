@@ -1,4 +1,4 @@
-"""Upgrade the public Mac 0.3.6 bundle using its own release code, binary helper and a local 0.4.0 feed."""
+"""Upgrade the public Mac 0.3.6 bundle using its own release code, binary helper and either a candidate or a published Mac feed."""
 import hashlib
 import json
 import os
@@ -57,21 +57,30 @@ def main():
     checksum = disk.with_suffix(".dmg.sha256")
     with disk.open("rb") as stream:
         digest = hashlib.file_digest(stream, "sha256").hexdigest()
-    # Simulate only future GitHub release metadata and transport, without publishing it.
     tag = "v" + version + "+macos"
-    assets = [dict(name=p.name, state="uploaded", size=p.stat().st_size, digest="sha256:" + digest,
-                   browser_download_url=app_updater.RELEASES + "/download/" + tag + "/" + p.name)
-              for p in (disk, checksum)]
-    notes = (Path(__file__).resolve().parents[2]/"CHANGELOG-v0.4.0.md").read_text()
-    entry = dict(tag_name=tag, assets=assets, body=notes)
-    with patch.object(app_updater, "_release_json", return_value=[
-            dict(tag_name="v0.4.0+windows", assets=assets), entry]):
-        result = app_updater.check_latest_release()
-        assert result["entry"] == entry and result["latest"] == tag
-        assert "扩展中心" in result["notes"] and "WinError" not in result["notes"]
-    pkg = mac_update.package(entry, app_updater.APP_VERSION)
-    with patch.object(mac_update, "fetch", side_effect=lambda url: {pkg.url:disk, pkg.checksum:checksum}[url].open("rb")):
+    if os.getenv("MW_VERIFY_PUBLISHED") == "true":
+        result = app_updater.check_latest_release(timeout=45)
+        assert result["status"] == "update_available" and result["latest"] == tag, result.get("status")
+        assert "扩展中心" in result["notes"] and "Windows" not in result["notes"]
+        pkg = mac_update.package(result["entry"], app_updater.APP_VERSION)
+        assert pkg.digest == digest and pkg.name == disk.name and pkg.size == disk.stat().st_size
         stage = mac_update.prepare(app, pkg, Event(), lambda *_: None)
+        print("Previous updater selected and downloaded the published Mac DMG", pkg.digest)
+    else:
+        # Simulate only future GitHub release metadata and transport, without publishing it.
+        assets = [dict(name=p.name, state="uploaded", size=p.stat().st_size, digest="sha256:" + digest,
+                       browser_download_url=app_updater.RELEASES + "/download/" + tag + "/" + p.name)
+                  for p in (disk, checksum)]
+        notes = (Path(__file__).resolve().parents[2]/"CHANGELOG-v0.4.0.md").read_text()
+        entry = dict(tag_name=tag, assets=assets, body=notes)
+        with patch.object(app_updater, "_release_json", return_value=[
+                dict(tag_name="v0.4.0+windows", assets=assets), entry]):
+            result = app_updater.check_latest_release()
+            assert result["entry"] == entry and result["latest"] == tag
+            assert "扩展中心" in result["notes"] and "WinError" not in result["notes"]
+        pkg = mac_update.package(entry, app_updater.APP_VERSION)
+        with patch.object(mac_update, "fetch", side_effect=lambda url: {pkg.url:disk, pkg.checksum:checksum}[url].open("rb")):
+            stage = mac_update.prepare(app, pkg, Event(), lambda *_: None)
     helper = app / "Contents/MacOS/UpdateHelper"
     parent = subprocess.Popen(["/usr/bin/true"])
     parent.wait()

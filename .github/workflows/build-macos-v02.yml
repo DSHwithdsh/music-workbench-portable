@@ -15,6 +15,10 @@ on:
         description: Run filesystem and update diagnostics only
         type: boolean
         default: false
+      published_probe:
+        description: With storage_probe and run ID, verify the public Mac release instead of a local feed
+        type: boolean
+        default: false
       share_probe:
         description: Test Navidrome delivery to a disposable loopback SMB share only
         type: boolean
@@ -284,6 +288,9 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.14'
+      - name: Require the expected build for public verification
+        if: inputs.published_probe
+        run: test "${{ inputs.storage_probe && inputs.launcher_runtime_run != '' }}" = true
       - name: Inspect file identities and Unicode names on APFS and exFAT
         run: |
           set -euo pipefail
@@ -330,6 +337,10 @@ jobs:
         run: |
           set -euo pipefail
           mv build/upgrade-replay/dist dist
+          export MW_VERIFY_PUBLISHED=${{ inputs.published_probe }}
+          if [[ $MW_VERIFY_PUBLISHED == true ]]; then
+            PYTHONPATH=src python evidence/verify_public_artifacts.py
+          fi
           disk=dist/MusicWorkbench-0.4.0-arm64.dmg
           (cd dist && shasum -a 256 -c MusicWorkbench-0.4.0-arm64.dmg.sha256)
           mkdir "$RUNNER_TEMP/installed"
