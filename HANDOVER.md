@@ -9,6 +9,21 @@
 - Windows 0.4.0 与 0.4.1 的两个相关模块各自在两个标签间保持相同。Mac 增加了混合文字曲名检索和验证目录时的有限重试，详细复现及移植范围见 [Windows 复验说明](validation/macos-v0.4.0/WINDOWS-FOLLOWUP.md)。本分支未改动 Windows 源码。
 - [v0.4.0+macos 正式版](https://github.com/DSHwithdsh/music-workbench-portable/releases/tag/v0.4.0%2Bmacos) 来自构建提交 `cf75efc`。开发分支 `dev/macos-0.4.0` 另存[四个附件及校验记录](validation/releases/v0.4.0+macos.json)。[发布后复验](https://github.com/DSHwithdsh/music-workbench-portable/actions/runs/50411041908)已用 0.3.6 客户端的更新代码和正式版更新器从公开发布页升级到 0.4.0。Windows 附件和全局 Latest 保持不变。
 
+## Windows x64 0.4.1 已发布
+
+[正式发布页](https://github.com/DSHwithdsh/music-workbench-portable/releases/tag/v0.4.1%2Bwindows) · [更新日志](CHANGELOG-v0.4.1.md) · [8 个公开附件及 SHA-256](validation/releases/v0.4.1+windows.json) · [验收记录与待测项](validation/windows/v0.4.1-release.json)
+
+**接手 Windows 开发**　从 [dev/windows-0.4.1](https://github.com/DSHwithdsh/music-workbench-portable/tree/dev/windows-0.4.1) 查看完整实现，复现发布包请检出 [95dc59f](https://github.com/DSHwithdsh/music-workbench-portable/tree/95dc59f41551221fd5b7d5ae0a5c0f763698c027) 或标签 `v0.4.1+windows`。本次向 main 同步交接资料，应用代码仍在平台分支。分平台发布，保留双端全局 Latest。
+
+- **安装与更新**　0.4.0 可在「设置 → 检查更新」升级。Navidrome 组件 1.1.0 单独下载，旧用户需在扩展中心更新并重新启用，保留连接、凭据、暂停队列和自动入库目标。主程序不捆绑服务器或助手。
+- **M2 本机部署与管理**　扩展中心 → 本机服务器。使用 Navidrome 官方 x64 MSI，初始版本 0.65.0。先在回环地址创建管理员，再按需开放专用网络的本地子网。仅维护向导在本机部署且所有权核验通过的服务，支持备份、升级及失败回滚。手动安装、导入和远端实例均不接管。曲库、歌单、收藏、评分和扫描使用 OpenSubsonic。
+- **M3 双向同步**　本地目录、SMB 或 SFTP 先比较再确认，默认只报告删除。保留冲突文件，补空标签时校验音频，支持回收恢复。消失文件超过 20 个或基线的 10% 时暂停写入。
+- **M4 可选服务器助手 1.0.0**　[独立安装及授权说明](https://github.com/DSHwithdsh/music-workbench-portable/blob/95dc59f41551221fd5b7d5ae0a5c0f763698c027/tools/navidrome_assistant/README.md)。按需配对、查看容量与脱敏日志、发送 FLAC、备份或重启，不支持远程升级。工作台关闭即退出桌面组件，独立 Windows 服务继续运行。
+
+**代码入口**　[桌面端](https://github.com/DSHwithdsh/music-workbench-portable/tree/95dc59f41551221fd5b7d5ae0a5c0f763698c027/src) 的 `extension_host.py` 固定组件摘要，`extension_tools_ui.py` 负责管理界面。[扩展源码](https://github.com/DSHwithdsh/music-workbench-portable/tree/95dc59f41551221fd5b7d5ae0a5c0f763698c027/extensions/navidrome) 中 `nd_deploy`、`nd_release`、`nd_service` 处理部署与升级，`nd_manage`、`nd_sync`、`nd_sftp`、`nd_remote` 处理管理、同步和助手连接。修改扩展后先审查差异，再运行 `python packaging/windows/build_extension.py --output build/extensions --refresh-pin` 并重建两种主程序。助手使用独立的 `packaging/windows/build_assistant.py`。
+
+**验证边界**　[服务部署与回滚](https://github.com/DSHwithdsh/music-workbench-portable/actions/runs/50165266226)和[安装升级与组件联测](https://github.com/DSHwithdsh/music-workbench-portable/actions/runs/50166063966)在临时 Windows Server 2025 通过。后续优先补测 Windows 11 普通用户 UAC、Mac mini 跨机共享与独立助手实机授权。回环 SMB 通过，早期 Windows 11 上的 WinError 65 仍需跨机复核。
+
 ## 历史双端 0.3.4
 
 Windows 真机修复合入 `fc5e30b`，基于 `a6d79b3` 和 [Windows 11 复验](validation/windows/v0.3.4-desktop.md)。WSL 查询被拒绝时只提示检查权限。Windows 10 不在本轮验收范围内。正式安装器使用仓库中的原始 AppId，不分发独立 ID 的测试安装器。

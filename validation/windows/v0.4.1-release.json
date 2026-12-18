@@ -1,0 +1,85 @@
+{
+  "platform": "Windows x64",
+  "version": "0.4.1",
+  "source": "95dc59f41551221fd5b7d5ae0a5c0f763698c027",
+  "manifest": "../releases/v0.4.1+windows.json",
+  "components": {
+    "navidrome": "1.1.0",
+    "optional_assistant": "1.0.0",
+    "initial_official_msi": "0.65.0"
+  },
+  "hosted_windows_2025": [
+    {
+      "run": "https://github.com/DSHwithdsh/music-workbench-portable/actions/runs/50165266226",
+      "commit": "6538aee2bb8e0bdf9225f31f96b517f31fd70b0b",
+      "conclusion": "success",
+      "scope": "官方 MSI 0.64.2 到 0.65.0。验证本机监听、管理员前置条件、升级后故障回滚、保留停服状态、账号、歌单、评分、配置与音乐，专用网络本地子网规则及卸载保留数据。"
+    },
+    {
+      "run": "https://github.com/DSHwithdsh/music-workbench-portable/actions/runs/50166063966",
+      "commit": "243bbfea531bba358ea9bff267561e44370bfce9",
+      "conclusion": "success",
+      "scope": "安装和便携构建、中文路径、0.4.0 覆盖升级、标准卸载、组件更新后重新授权、凭据与队列保留、桌面交互、回环 SMB 与 SFTP。",
+      "extension_tests": 37,
+      "additional_tests": 12
+    }
+  ],
+  "local_windows_11": {
+    "frozen": {
+      "host": "frozen",
+      "topology": "local",
+      "pinned_zip": true,
+      "separate_install": true,
+      "server_version": "0.65.0 (b2debbb3)",
+      "real_probe_admin_guest": true,
+      "api_key_read_only": true,
+      "unique_album_tracks": 10,
+      "receipts": 3,
+      "switched_target_retained": true,
+      "preserved_art_lyrics_track_disc": true,
+      "guest_and_admin_profiles": 2,
+      "search_play_and_stop": true,
+      "lyrics_returned": 1,
+      "server_reads_lrc": true,
+      "server_reads_ttml": true,
+      "language_suffix_only_groups": 0,
+      "real_freac_flac_aac_only_flac_sent": true,
+      "manual_preview_duplicate_conflict": true,
+      "offline_recovery_after_termination": true,
+      "no_plain_credentials_in_storage_or_replies": true,
+      "uninstall_reinstall_remove_keeps_music_and_servers": true,
+      "offline_cli_backup_restore": true
+    },
+    "hidden_tk": {
+      "empty": true,
+      "cancel_before_network": true,
+      "bad_download_rejected": true,
+      "installed_on_request": "fixture",
+      "installed": true,
+      "offline_reinstall": true,
+      "enabled": true,
+      "import_does_not_offer_server_upgrade": true,
+      "login": true,
+      "library": true,
+      "manual": true,
+      "queue": true,
+      "search": true,
+      "details": true,
+      "playlist_controls": true,
+      "sync": true,
+      "recycle": true,
+      "sftp": true,
+      "assistant": true,
+      "disabled_seconds": 0.367,
+      "window_exit_stopped_worker": true,
+      "wsl_probes": 0
+    },
+    "assistant": "普通权限源码测试通过配对、撤销、权限限制、传输摘要、禁止覆盖及审计篡改检测。",
+    "public_download": "旧版 0.4.0 更新器实际下载两种主程序并校验。组件与助手及校验文件均核对公开摘要。"
+  },
+  "outstanding": [
+    "Windows 11 普通用户实际点击 UAC 完成首次部署",
+    "Mac mini 跨设备 SMB 和 SFTP 联调，复核早期 WinError 65",
+    "独立助手打包版连接真实授权服务器的备份与重启"
+  ]
+}
