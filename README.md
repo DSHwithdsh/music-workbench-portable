@@ -4,13 +4,13 @@ Music 工作台把 AMDL 下载、fre:ac 本地转码、标签与歌词编辑放�
 
 接手开发请从 [维护交接](HANDOVER.md) 开始。这里列有两套源码的模块入口、可运行的测试、构建依赖和仍需真机复核的问题。[AI 协作入口](AGENTS.md) · [发布与校验](docs/releasing.md)
 
-## macOS 0.4.0 开发版
+## macOS 0.4.0 正式版
 
-本分支为 Apple Silicon Mac 对齐到 Windows 0.4.0 的功能范围，尚未正式发布。已发布的 Mac 版本见 [Mac 0.3.6](https://github.com/DSHwithdsh/music-workbench-portable/releases/tag/v0.3.6%2Bmacos)。对照版本见 [Windows 0.4.0](https://github.com/DSHwithdsh/music-workbench-portable/releases/tag/v0.4.0%2Bwindows)。
+[下载 Apple Silicon DMG](https://github.com/DSHwithdsh/music-workbench-portable/releases/download/v0.4.0%2Bmacos/MusicWorkbench-0.4.0-arm64.dmg) · [Mac 发布页](https://github.com/DSHwithdsh/music-workbench-portable/releases/tag/v0.4.0%2Bmacos) · [文件大小与 SHA-256](validation/releases/v0.4.0+macos.json)
 
+- 从 0.3.6 升级，在「设置」里检查更新。系统盘和外置盘都可以在原位置升级。更早的版本请手动下载并替换应用。
 - 拖入音乐或 CUE 预览，按歌名转码，支持单独的歌词目录和批量内嵌 LRC。
-- 需要向已有的 Navidrome 曲库发送 FLAC 时，可另装扩展。自动入库默认关闭。
-- 普通使用只需 DMG。试用扩展时，请在「扩展中心」直接选择同一构建的 `mw-ext-navidrome-1.0.0-macos-arm64.zip`。正式发布前请使用本地 ZIP 安装。
+- 普通使用只需 DMG。要连接已有的 Navidrome 服务器，请在「扩展中心」下载并启用组件，也可选择[配套的 ZIP](https://github.com/DSHwithdsh/music-workbench-portable/releases/download/v0.4.0%2Bmacos/mw-ext-navidrome-1.0.0-macos-arm64.zip)。自动发送 FLAC 默认关闭。
 
 [Mac 更新内容](CHANGELOG-v0.4.0.md#apple-silicon-mac) · [安装说明](macos-v0.3/Mac安装说明.txt) · [使用说明](macos-v0.3/Mac使用说明.txt) · [版本对照与验收](validation/macos-v0.4.0/README.md)
 

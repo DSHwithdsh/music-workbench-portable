@@ -1,13 +1,13 @@
 # Music 工作台维护交接
 
-## 当前 Mac 开发分支 dev/macos-0.4.0
+## macOS 0.4.0 已发布
 
 - 共同主线为 `7587ffb`。沿用 Mac 0.3.6 交接点 `20accba` 及其已验收的 Apple Silicon 包，逐项核对 Windows 0.3.6 至 `v0.4.0+windows` 的通用改动。Windows 根目录代码、工作流和发布均保持原样。
 - 应用为 0.4.0，构建号 400.1。对应的可选扩展为 Navidrome 1.0.0。只连接已有服务器，默认不安装、不启用、不发送音乐。未移植更高版本的功能。
 - 应用代码在 `macos-v0.3/src`。扩展实现在 `macos-v0.3/extensions/navidrome`，随包只提供宿主。Mac 钥匙串保存本机密钥。队列按连接隔离，自动目标在下载开始时确定。变更扩展源码后先核对差异，再用 `build_extension.py --output build/extension --refresh-pin` 更新宿主中的摘要。常规构建遇到摘要不符会停止。
 - 运行 `build-macos-v02.yml` 时，完整验收选择 `macos-15`，下游在 macOS 27 安装同一 DMG。界面、播放、磁盘和服务测试全部使用临时运行器与合成数据。验收过程见 [Mac 0.4.0 记录](validation/macos-v0.4.0/README.md)。
 - Windows 0.4.0 与 0.4.1 的两个相关模块各自在两个标签间保持相同。Mac 增加了混合文字曲名检索和验证目录时的有限重试，详细复现及移植范围见 [Windows 复验说明](validation/macos-v0.4.0/WINDOWS-FOLLOWUP.md)。本分支未改动 Windows 源码。
-- 本次交付为开发候选。获准发布后用独立标签 `v0.4.0+macos`，上传同次构建的 DMG、Mac 扩展 ZIP 及两个同名校验文件。核对公开附件后再验证应用内下载。不要替换 Windows 附件或设置全局 Latest。
+- [v0.4.0+macos 正式版](https://github.com/DSHwithdsh/music-workbench-portable/releases/tag/v0.4.0%2Bmacos) 来自构建提交 `cf75efc`。开发分支 `dev/macos-0.4.0` 另存[四个附件及校验记录](validation/releases/v0.4.0+macos.json)。[发布后复验](https://github.com/DSHwithdsh/music-workbench-portable/actions/runs/50411041908)已用 0.3.6 客户端的更新代码和正式版更新器从公开发布页升级到 0.4.0。Windows 附件和全局 Latest 保持不变。
 
 ## 历史双端 0.3.4
 

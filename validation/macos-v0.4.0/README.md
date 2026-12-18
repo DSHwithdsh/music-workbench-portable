@@ -25,6 +25,14 @@
 
 [未安装时的扩展中心](extensions-dark.png) · [临时服务器确认入库后的队列](extension-queue-light.png)
 
+## 正式发布后的复验
+
+[正式版](https://github.com/DSHwithdsh/music-workbench-portable/releases/tag/v0.4.0%2Bmacos) · [发行清单](../releases/v0.4.0+macos.json) · [在线更新复验](https://github.com/DSHwithdsh/music-workbench-portable/actions/runs/50411041908)
+
+- Git 标签定位到构建时的提交。公开的 DMG、可选扩展和两份校验文件，均与验收文件的字节数和 SHA-256 相符。已核对原有 Windows 与旧版 Mac 的发布附件，GitHub 全局 Latest 保持 v0.3.4。
+- 在新的临时 Mac 上通过匿名 GitHub API 读取发布内容。0.3.6 的更新代码选中了 Mac 正式版并下载 DMG。已安装的 0.3.6 更新器在 exFAT 原位置启动了 0.4.0。设置、合成音乐和扩展数据标记保留，关闭测试实例后安全推出镜像。
+- 0.4.0 检查结果为当前已是最新版。使用应用的扩展下载代码获取 1.0.0 和校验文件，安装后保持未启用。
+
 ## 对齐范围
 
 | Windows 参考 | Mac 处理 | 关键入口 |

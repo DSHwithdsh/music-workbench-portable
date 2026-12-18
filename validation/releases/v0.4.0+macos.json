@@ -1,0 +1,53 @@
+{
+  "tag": "v0.4.0+macos",
+  "source": "cf75efc8c2ad00f9d109e027a859b8a2ef5e58b2",
+  "release": "https://github.com/DSHwithdsh/music-workbench-portable/releases/tag/v0.4.0%2Bmacos",
+  "latest": false,
+  "verified_public_assets": [
+    {
+      "name": "MusicWorkbench-0.4.0-arm64.dmg",
+      "bytes": 145413004,
+      "sha256": "8455b935d65b9d281d6e8d77f343a37d2db6845fb3509d16abfa3bf10488f185",
+      "url": "https://github.com/DSHwithdsh/music-workbench-portable/releases/download/v0.4.0%2Bmacos/MusicWorkbench-0.4.0-arm64.dmg"
+    },
+    {
+      "name": "MusicWorkbench-0.4.0-arm64.dmg.sha256",
+      "bytes": 97,
+      "sha256": "4ff5f13c964ab0b56c42824c83ea2e4fa75704f6b8358fe589f70e61f25ad99c",
+      "url": "https://github.com/DSHwithdsh/music-workbench-portable/releases/download/v0.4.0%2Bmacos/MusicWorkbench-0.4.0-arm64.dmg.sha256"
+    },
+    {
+      "name": "mw-ext-navidrome-1.0.0-macos-arm64.zip",
+      "bytes": 59599,
+      "sha256": "b379cbfd0ee008fef903cbc2e35c5d8bd3af8eb23e4dad5b8121b6d9bb4c0b60",
+      "url": "https://github.com/DSHwithdsh/music-workbench-portable/releases/download/v0.4.0%2Bmacos/mw-ext-navidrome-1.0.0-macos-arm64.zip"
+    },
+    {
+      "name": "mw-ext-navidrome-1.0.0-macos-arm64.zip.sha256",
+      "bytes": 105,
+      "sha256": "ad83d07f9a94159c71e1356128fde668ceeaf5457dfad8184b98e99b4a85fcd0",
+      "url": "https://github.com/DSHwithdsh/music-workbench-portable/releases/download/v0.4.0%2Bmacos/mw-ext-navidrome-1.0.0-macos-arm64.zip.sha256"
+    }
+  ],
+  "builds": {
+    "macos": 50405282697
+  },
+  "validation_run": 50405282697,
+  "acceptance": "../macos-v0.4.0/candidate.json",
+  "post_release_run": {
+    "run": 50411041908,
+    "url": "https://github.com/DSHwithdsh/music-workbench-portable/actions/runs/50411041908",
+    "commit": "bd7da454bef12e7f7489350e8cb3e40c32fd3b86",
+    "job": 155537262283,
+    "previous_version": "0.3.6",
+    "checks": [
+      "anonymous API and four digests",
+      "public DMG download via previous client",
+      "exFAT in-place upgrade and GUI confirmation",
+      "settings, music and extension sentinel preserved",
+      "previous instance released and volume ejected",
+      "current Mac up to date",
+      "separate verified ZIP installed but left disabled"
+    ]
+  }
+}
