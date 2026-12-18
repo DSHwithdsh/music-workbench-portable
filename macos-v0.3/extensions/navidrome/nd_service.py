@@ -513,6 +513,9 @@ def apply(action, port, *, music="", package=None, address="", expected_id=""):
             if RECEIPT.is_file() and action != "restart" and PROGRAM.is_file():
                 current = owned()
                 if running and job() is None:
-                    start(current)
+                    # Even a full disk during rollback must not bring the old
+                    # private-network listener back after "local only".
+                    if action != "local" or current["address"] == LOCAL:
+                        start(current)
                 elif not running and job() is not None:
                     stop(current)

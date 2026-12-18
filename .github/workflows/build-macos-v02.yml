@@ -82,8 +82,10 @@ jobs:
           python -m compileall -q src extensions/navidrome evidence tools/navidrome_assistant
           python -m pip install 'mutagen==1.48.1' 'imageio-ffmpeg==0.6.0' 'asyncssh==2.24.2' 'cryptography==51.0.1'
           echo "MUSIC_WORKBENCH_FFMPEG=$(python -c 'import imageio_ffmpeg; print(imageio_ffmpeg.get_ffmpeg_exe())')" >> "$GITHUB_ENV"
-      - name: Test Mac extension loading, queues and permissions
-        run: python evidence/test_navidrome.py
+      - name: Test Mac extension loading, queues, permissions and service safety
+        run: |
+          python evidence/test_navidrome.py
+          python evidence/test_navidrome_041.py
       - name: Exercise the Mac extension dialogs and five management tabs
         if: success() || failure()
         run: bash evidence/ci_navidrome.sh ui
