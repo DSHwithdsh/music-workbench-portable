@@ -13,7 +13,7 @@ from mac_page_symbols import ACTION_SYMBOLS, TAB_SYMBOLS
 
 TABS = ("标签编辑", "封面管理", "歌词编辑", "重命名与提取")
 CONTEXT = (("定位文件", "reveal"), ("试听此曲目", "play"), ("自动匹配所选标签与歌词", "match"),
-           ("发送到「本地转码」", "convert"), ("复制完整文件路径", "copy"),
+           ("批量内嵌同名 LRC", "batchLRC"), ("发送到「本地转码」", "convert"), ("复制完整文件路径", "copy"),
            ("复制所在文件夹路径", "copyFolder"), ("从当前列表移除（不删文件）", "remove"))
 OPTIONS = {"overwrite": "更新已有标签", "replace_lyrics": "替换已有歌词／LRC", "cover": "补全封面",
            "only_confident": "仅写入高置信度或确认项", "auto_apply": "匹配后自动补全"}

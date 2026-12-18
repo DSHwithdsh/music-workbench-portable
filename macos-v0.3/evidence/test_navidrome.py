@@ -355,10 +355,23 @@ class Files(unittest.TestCase):
         self.assertEqual(other.stat().st_size,256)
 
     def test_unicode_equivalent_name_never_overwritten(self):
-        (self.music/"Cafe\u0301").mkdir()
+        # APFS usually maps the two spellings to one inode. SMB may instead
+        # treat them as distinct. Both must preserve the original FLAC.
+        original = self.music / "Cafe\u0301"
+        original.mkdir()
+        existing = original / "test.flac"
+        existing.write_bytes(b"original")
+        alias = self.music / "Café"
+        if alias.exists():
+            self.assertTrue(original.samefile(alias))
+        else:
+            with self.assertRaises(files.Conflict):
+                files.under(self.music, "Café/test.flac", True)
+        self.item.update(relative="Café/test.flac")
         with self.assertRaises(files.Conflict):
-            files.under(self.music,"Café/test.flac",True)
-        self.assertFalse((self.music/"Café/test.flac").exists())
+            self.send()
+        self.assertEqual(existing.read_bytes(), b"original")
+        self.assertEqual(len(list(self.music.rglob("*.flac"))), 1)
 
     def test_same_destination_unchanged_and_source_changed(self):
         self.target.parent.mkdir()

@@ -115,7 +115,11 @@ jobs:
           export PYTHONPATH=src
           python build_extension.py --output build/extension
           python src/mac_entry.py --offline-self-test build/reports/preview-offline.json
-          python -m unittest -v test_release_notice
+          python -m unittest -v test_release_notice \
+            test_v030_workflows.LocalWorkflowTests.test_finder_drops_only_select_inputs_and_preview \
+            test_v030_workflows.LocalWorkflowTests.test_batch_embed_local_sidecars \
+            test_v030_workflows.LocalWorkflowTests.test_separate_lyrics_directory \
+            test_v030_workflows.LocalWorkflowTests.test_lyric_source_failure_preserves_successful_output
           python -c 'from mac_ui_acceptance import run_gui_smoke; run_gui_smoke("build/reports/preview.json")' || {
             full_status=$?
             python evidence/probe_pages.py build/reports || true
@@ -144,6 +148,15 @@ jobs:
           python -m pip install 'mutagen==1.48.1' 'cryptography==46.0.5'
           python build_extension.py --output build/extension
           python evidence/test_navidrome.py
+      - name: Exercise two disposable servers, Keychain, search, playback and delivery
+        working-directory: macos-v0.3
+        run: |
+          python -m pip install 'imageio-ffmpeg==0.6.0'
+          bash evidence/ci_navidrome.sh source
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Navidrome-1.0.0-macOS-acceptance
+          path: macos-v0.3/build/reports/navidrome.json
   service-arm64:
     if: ${{ !inputs.storage_probe && !inputs.glass_only && !inputs.launcher_probe }}
     runs-on: ubuntu-24.04-arm
@@ -255,6 +268,9 @@ jobs:
           .venv/bin/python -m pip install -r requirements-macos.txt
           .venv/bin/python restore_release_inputs.py
           .venv/bin/python build_macos.py
+      - name: Verify packaged Navidrome worker and FLAC-only automatic delivery after real encoding
+        working-directory: macos-v0.3
+        run: bash evidence/ci_navidrome.sh full
       - name: Rehearse replacement and real GUI restart with the built DMG
         working-directory: macos-v0.3
         run: PYTHONPATH=src .venv/bin/python evidence/verify_update_restart.py

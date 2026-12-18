@@ -129,6 +129,192 @@ class LocalWorkflowTests(unittest.TestCase):
             time.sleep(.015)
         self.assertTrue(predicate(), app.phase.get())
 
+    def test_separate_lyrics_directory(self):
+        app = self.app()
+        app.show_page("tags")
+        panel = app.tag_panel
+        panel.notebook.select(panel.tabs["歌词编辑"])
+        music, lyrics = self.base / "歌曲 & 测试", self.base / "独立歌词 [1]"
+        files, before, data = {}, {}, {}
+        for stem in ("甲/同名", "乙/同名", "丙/唯一", "缺失", "重复", "已有", "变化"):
+            audio = music / (stem + ".m4a")
+            audio.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(self.src, audio)
+            if stem == "已有":
+                music_tags.set_tags(audio, {"lyrics": "原来的歌词"})
+            before[stem] = core.file_hash(audio)
+            files[stem] = audio
+        local = files["缺失"].with_suffix(".lrc")
+        local.write_text("本地歌词", encoding="utf-8")
+        for stem in ("甲/同名", "乙/同名", "另一个目录/唯一", "甲/重复", "乙/重复", "已有", "变化"):
+            path = lyrics / (stem + ".LRC")
+            path.parent.mkdir(parents=True, exist_ok=True)
+            data[stem] = "[00:00.12]" + stem
+            path.write_text(data[stem], encoding="utf-8-sig")
+        def click(label):
+            next(b for b in panel.buttons if b.cget("text") == label).invoke()
+            self.wait(app, lambda: not panel.busy)
+        with patch("music_tags_ui.filedialog.askdirectory", return_value=str(music)):
+            click("选择文件夹")
+        with patch("music_tags_ui.filedialog.askdirectory", return_value=str(lyrics)):
+            click("选择歌词文件夹…")
+        self.assertEqual(len(panel.selected()), 7)
+        self.assertEqual(panel.folder_matches[str(files["重复"])].error, "同名冲突")
+        self.assertEqual(panel.folder_matches[str(files["缺失"])].error, "缺少同名 LRC")
+        row = next(r for r in panel.rows if panel.rows[r]["track"]["path"] == str(files["甲/同名"]))
+        panel.tree.selection_set(row)
+        app.root.update()
+        self.assertEqual(panel.sidecar_box.get("1.0", "end-1c"), data["甲/同名"])
+        click("加载匹配 LRC")
+        self.assertEqual(panel.lyrics_box.get("1.0", "end-1c"), data["甲/同名"])
+        panel.tree.selection_set(panel.tree.get_children())
+        app.root.update()
+        changed = lyrics / "变化.LRC"
+        changed.write_text("已修改", encoding="utf-8")
+        hashes = {p: core.file_hash(p) for p in lyrics.rglob("*.LRC") if not p.name.startswith(".")}
+        with patch("music_tags_ui.messagebox.askyesno", return_value=True):
+            click("批量内嵌同名 LRC")
+        self.assertIn("完成 3 首，跳过 3 首，失败 1 首", panel.status.get())
+        for stem in ("甲/同名", "乙/同名", "丙/唯一"):
+            expected = data["另一个目录/唯一" if stem == "丙/唯一" else stem]
+            self.assertEqual(music_tags.read_track(files[stem])["lyrics"], expected)
+        for stem in ("重复", "缺失", "已有", "变化"):
+            self.assertEqual(core.file_hash(files[stem]), before[stem])
+        click("重新匹配")
+        with patch("music_tags_ui.messagebox.askyesno", return_value=True):
+            click("批量内嵌同名 LRC")
+        self.assertEqual(music_tags.read_track(files["变化"])["lyrics"], "已修改")
+        self.assertEqual(hashes, {p: core.file_hash(p) for p in lyrics.rglob("*.LRC") if not p.name.startswith(".")})
+        self.assertEqual([p for p in music.rglob("*.lrc") if not p.name.startswith(".")], [local])
+        click("恢复同目录")
+        self.assertIsNone(panel.lyrics_root)
+        with patch("music_tags_ui.messagebox.askyesno", return_value=True):
+            click("批量内嵌同名 LRC")
+        self.assertEqual(music_tags.read_track(files["缺失"])["lyrics"], "本地歌词")
+
+    def test_batch_embed_local_sidecars(self):
+        app = self.app()
+        app.show_page("tags")
+        panel = app.tag_panel
+        panel.notebook.select(panel.tabs["歌词编辑"])
+        folder = self.base / "批量 歌词"
+        expected, originals, sidecars, files = {}, {}, {}, {}
+        for name, text, codec in [
+                ("A/同名", "[00:00.12]第一首\r\n[00:00.50]第二行", "utf-8-sig"),
+                ("B/同名", "[00:00.22]另一个版本", "gb18030"),
+                ("中文 & 日文", "[00:00.33]歌詞テスト", "utf-16"),
+                ("已有", "不应覆盖", "utf-8"), ("无文件", None, "utf-8"),
+                ("空白", "  \r\n", "utf-8"), ("无正文", "[ar:测试]\n[00:00.00]", "utf-8"),
+                ("损坏", "\0\0二进制", "utf-8"), ("扫描后更改", "原稿", "utf-8"),
+                ("未选中", "不应写入", "utf-8")]:
+            path = folder / (name + ".m4a")
+            path.parent.mkdir(parents=True, exist_ok=True)
+            files[name] = path
+            shutil.copyfile(self.src, path)
+            if name == "已有":
+                music_tags.set_tags(path, {"lyrics": "保留原文"})
+            if text is not None:
+                lrc = path.with_suffix(".LRC" if name == "B/同名" else ".lrc")
+                sidecars[lrc] = text.encode(codec)
+                lrc.write_bytes(sidecars[lrc])
+            if codec != "utf-8":
+                expected[path] = text
+            originals[path] = core.file_hash(path)
+        panel.folder.set(str(folder))
+        panel.scan_folder()
+        self.wait(app, lambda: not panel.busy)
+        self.assertEqual(len(panel.selected()), len(files))
+        panel.tree.selection_remove(next(r for r in panel.rows if panel.rows[r]["track"]["path"] == str(files["未选中"])))
+        app.root.update()
+        stale = files["扫描后更改"].with_suffix(".lrc")
+        sidecars[stale] = b"changed"
+        stale.write_bytes(sidecars[stale])
+        button = next(b for b in panel.buttons if b.cget("text") == "批量内嵌同名 LRC")
+        with patch("music_tags_ui.messagebox.askyesno", return_value=False) as ask:
+            button.invoke()
+            ask.assert_called_once()
+            self.assertFalse(panel.busy)
+        with patch("music_tags_ui.messagebox.askyesno", return_value=True), \
+                patch("music_tags_ui.Matcher.match", side_effect=AssertionError("offline")) as online:
+            button.invoke()
+            self.wait(app, lambda: not panel.busy)
+            online.assert_not_called()
+        self.assertIn("完成 3 首，跳过 5 首，失败 1 首", panel.status.get())
+        for path, digest in originals.items():
+            if path in expected:
+                self.assertEqual(music_tags.read_track(path)["lyrics"], expected[path])
+                self.assertEqual(self.pipe.pcm_hash(path), self.pipe.pcm_hash(self.src))
+            else:
+                self.assertEqual(core.file_hash(path), digest)
+        for lrc, data in sidecars.items():
+            self.assertEqual(lrc.read_bytes(), data)
+        self.assertFalse(list(folder.rglob("*.txt")))
+        self.assertFalse(list(folder.rglob(".tag-stage-*")))
+        self.assertEqual(len([r for r in panel.rows.values() if r.get("backup")]), 3)
+
+    def test_finder_drops_only_select_inputs_and_preview(self):
+        app = self.offline_app()
+        app.show_page("convert")
+        app.root.update()
+        album = self.base / "中文 文件夹"
+        album.mkdir()
+        files = [album / (title + ".m4a") for title in ("甲", "乙")]
+        for path in files:
+            shutil.copyfile(self.src, path)
+        cue = self.base / "分轨.cue"
+        cue.write_text('FILE "Original.m4a" WAVE\nTRACK 01 AUDIO\nTITLE "Part"\nINDEX 01 00:00:00', encoding="utf-8")
+        def drop(page, paths):
+            names = list(map(str, paths))
+            bridge = app.native_glass
+            if bridge and bridge.forms and bridge.tags:
+                bridge.sync()
+                if page == "convert":
+                    self.assertTrue(bridge.forms.press(page, "source", "fileURLs", names))
+                else:
+                    self.assertTrue(bridge.tags.press("tracks", "fileURLs", names))
+            else:
+                app.handle_drop(page, names)
+        with patch.object(app, "start_convert") as convert, patch.object(music_tags.TagWriter, "write") as write:
+            drop("convert", files)
+            self.wait(app, lambda: app.file_selection == files and app.source_mode.get() == "files")
+            drop("convert", [album])
+            self.wait(app, lambda: app.source_mode.get() == "folder" and app.source_folder.get() == str(album))
+            drop("convert", [cue])
+            self.wait(app, lambda: app.studio_mode.get() == "cue" and app.cue_sheet is not None)
+            self.assertEqual(len(app.cue_sheet.tracks), 1)
+            app.handle_drop("convert", [str(album), str(files[0])])
+            self.assertIn("请拖入", app.phase.get())
+            app.show_page("tags")
+            app.root.update()
+            panel = app.tag_panel
+            drop("tags", [files[0]])
+            self.wait(app, lambda: len(panel.rows) == 1 and not panel.busy)
+            app.root.update()
+            panel.lyrics_box.insert("end", "草稿")
+            with patch("music_tags_ui.messagebox.askyesno", return_value=False) as ask:
+                app.handle_drop("tags", [str(album)])
+                ask.assert_called_once()
+                self.assertEqual(len(panel.rows), 1)
+            with patch("music_tags_ui.messagebox.askyesno", return_value=True):
+                drop("tags", [album])
+                self.wait(app, lambda: len(panel.rows) == 2 and not panel.busy)
+            with patch.object(app, "activity_busy", return_value=True):
+                app.handle_drop("tags", [str(files[0])])
+                self.assertIn("任务进行中", panel.status.get())
+            convert.assert_not_called()
+            write.assert_not_called()
+
+    def test_lyric_source_failure_preserves_successful_output(self):
+        self.settings.auto_embed_lyrics_after_download = True
+        self.src.with_suffix(".lrc").unlink()
+        result = core.Result(str(self.src), "alac", "完成", str(self.src))
+        sha = core.file_hash(self.src)
+        with patch("music_matching.Matcher.lyrics", side_effect=RuntimeError("来源不可用")):
+            self.pipe.after_download([result], self.base, [])
+        self.assertEqual(result.status, "完成", result.detail)
+        self.assertEqual(core.file_hash(result.output), sha)
+        self.assertIn("已跳过歌词", self.pipe.log_path.read_text(encoding="utf-8"))
+
     def test_offline_gui_convert_cue_tags_library_release_check(self):
         with patch("app_updater.urlopen", side_effect=TimeoutError) as fetch:
             app = self.offline_app()

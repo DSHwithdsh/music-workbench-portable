@@ -1,0 +1,25 @@
+#!/bin/bash
+# Test fixtures live on loopback only, never in the app or its distribution.
+set -euo pipefail
+[[ $GITHUB_ACTIONS == true && $RUNNER_ENVIRONMENT == github-hosted && $(uname -m) == arm64 ]]
+work=$(mktemp -d "$RUNNER_TEMP/navidrome.XXXXXX")
+curl -fsSL --retry 3 --max-time 120 https://github.com/navidrome/navidrome/releases/download/v0.65.0/navidrome_0.65.0_darwin_arm64.tar.gz -o "$work/server.tar.gz"
+echo "f3a4adaa00c983876dff05eca9565a2cf603d067a80d8d5f01fe96af269c8243  $work/server.tar.gz" | shasum -a 256 -c -
+tar -xzf "$work/server.tar.gz" -C "$work" navidrome
+test -x "$work/navidrome"
+# Use a fresh, temporary Keychain instead of assuming a login keychain exists.
+key=$(openssl rand -hex 24)
+security create-keychain -p "$key" "$work/qa.keychain-db"
+security default-keychain -s "$work/qa.keychain-db"
+security unlock-keychain -p "$key" "$work/qa.keychain-db"
+unset key
+if [[ $1 == full ]]; then
+  export MUSIC_WORKBENCH_FFMPEG="$(brew --prefix ffmpeg)/bin/ffmpeg"
+  export MUSIC_WORKBENCH_MP4BOX="$(command -v MP4Box)"
+  .venv/bin/python evidence/verify_navidrome.py --server "$work/navidrome" --package dist/mw-ext-*.zip \
+    --executable dist/MusicWorkbench.app/Contents/MacOS/MusicWorkbench --output build/reports/navidrome.json
+else
+  export MUSIC_WORKBENCH_FFMPEG="$(python -c 'import imageio_ffmpeg; print(imageio_ffmpeg.get_ffmpeg_exe())')"
+  python evidence/verify_navidrome.py --server "$work/navidrome" --package build/extension/mw-ext-*.zip \
+    --output build/reports/navidrome.json
+fi

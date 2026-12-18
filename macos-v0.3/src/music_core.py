@@ -1133,7 +1133,7 @@ class Pipeline:
 
     def after_download(self, results, folder, presets):
         from music_organizer import layout_relative, layout_tags, publish_download, transcode_name
-        from music_tags import TagWriter, proposed_changes, read_track
+        from music_tags import TagWriter, proposed_changes, read_track, lrc_text_error
         from music_matching import Matcher
         from music_catalog import artwork_png
         settings = self.settings
@@ -1159,7 +1159,7 @@ class Pipeline:
                             self.log(f"已跳过歌词：{exc}")
                     fields, lyrics, kind = proposed_changes(track, match, overwrite=False)
                     if (not settings.auto_embed_lyrics_after_download or track.get("has_lyrics")
-                            or track["lyrics"] or track["sidecar_lyrics"]):
+                            or track["lyrics"] or (track["sidecar_lyrics"] and lrc_text_error(track["sidecar_lyrics"]))):
                         lyrics = ""
                     meta = match.get("metadata")
                     cover = None
