@@ -66,14 +66,17 @@ follow symlinks = no
 wide links = no
 """)
     # Foreground, non-privileged, high port, fixed loopback address.
-    proc = subprocess.Popen([smbd, "--foreground", "--no-process-group", "--debug-stdout",
-                             "--configfile="+str(conf)], cwd=base, start_new_session=True)
+    # Foreground smbd watches stdin and exits on EOF. Keep the control
+    # pipe open for the whole test even when Actions has closed its stdin.
+    proc = subprocess.Popen([smbd, "--foreground", "--no-process-group", "--debug-stdout", "-d", "2",
+                             "--configfile="+str(conf)], cwd=base, stdin=subprocess.PIPE,
+                            start_new_session=True)
     mount = work/"mounted"
     mount.mkdir()
     try:
         for _ in range(90):
             if proc.poll() is not None:
-                raise RuntimeError("Loopback test daemon exited")
+                raise RuntimeError(f"Loopback test daemon exited ({proc.returncode})")
             try:
                 with socket.create_connection(("127.0.0.1",port),timeout=.3):
                     break
@@ -91,6 +94,7 @@ wide links = no
             if mount.is_mount():
                 run("/sbin/umount", mount)
         finally:
+            proc.stdin.close()
             if proc.poll() is None:
                 proc.terminate()
                 proc.wait(15)
