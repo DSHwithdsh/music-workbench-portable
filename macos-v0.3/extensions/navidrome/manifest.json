@@ -1,8 +1,31 @@
 {
   "id": "navidrome",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "api": 1,
   "platform": "macos-arm64",
-  "permissions": ["archive:flac", "vault:profile", "library:read", "target:create", "navidrome:connect"],
-  "modules": ["nd_api", "nd_files", "nd_engine", "nd_worker"]
+  "permissions": [
+    "archive:flac",
+    "vault:profile",
+    "library:read",
+    "target:create",
+    "navidrome:connect",
+    "playlist:write",
+    "sync:confirm",
+    "server:user-launchagent",
+    "assistant:pair"
+  ],
+  "modules": [
+    "nd_api",
+    "nd_files",
+    "nd_release",
+    "nd_service",
+    "nd_deploy",
+    "nd_manage",
+    "nd_trees",
+    "nd_sftp",
+    "nd_remote",
+    "nd_sync",
+    "nd_engine",
+    "nd_worker"
+  ]
 }

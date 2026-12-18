@@ -42,7 +42,8 @@ def acknowledge(root):
 
 
 def busy(app):
-    return (app.busy or getattr(app, "tagging_busy", False) or getattr(app, "preparing_download", False) or app.setup_dialog is not None
+    tools = getattr(getattr(app, "extensions", None), "tools_window", None)
+    return (getattr(tools, "busy", False) or app.busy or getattr(app, "tagging_busy", False) or getattr(app, "preparing_download", False) or app.setup_dialog is not None
             or getattr(app.tag_panel, "busy", False) or app.service_started_by_app)
 
 

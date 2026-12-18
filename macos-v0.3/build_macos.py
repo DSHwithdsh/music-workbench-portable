@@ -21,8 +21,8 @@ APP_NAME = "MusicWorkbench"
 DMG_SHA = "22e29d73bdaf6dcb851a03bfe344028e38457c85b21e7378ffac8625a8ed4f12"
 DOWNLOADS = BASE / "downloads"
 
-VERSION = "0.4.0"
-BUILD_NUMBER = "400.1"
+VERSION = "0.4.1"
+BUILD_NUMBER = "401.1"
 CHANGELOG = BASE.parent / f"CHANGELOG-v{VERSION}.md"
 
 
@@ -187,7 +187,8 @@ def freeze_app(glass, freac_app, tools, *, python=sys.executable, extra_args=(),
     command = [python, "-m", "PyInstaller", "--noconfirm", "--clean", "--windowed", "--onedir",
                "--target-architecture", "arm64", "--name", APP_NAME, "--osx-bundle-identifier", "io.github.dshwithdsh.musicworkbench",
                "--distpath", str(BASE / "dist"), "--workpath", str(BASE / "build/pyinstaller"), "--specpath", str(BASE / "build"),
-               "--hidden-import", "sqlite3", "--hidden-import", "secrets", "--copy-metadata", "cryptography",
+               "--hidden-import", "tarfile", "--hidden-import", "ipaddress", "--hidden-import", "tomllib",
+               "--hidden-import", "fcntl", "--hidden-import", "plistlib", "--hidden-import", "sqlite3", "--hidden-import", "secrets", "--copy-metadata", "cryptography",
                "--collect-submodules", "mutagen", "--copy-metadata", "mutagen", "--codesign-identity", "-"]
     command += list(extra_args)
     for name, path in tools.items():

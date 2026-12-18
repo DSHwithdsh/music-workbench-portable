@@ -1,4 +1,4 @@
-"""macOS 0.4.0 acceptance against disposable loopback servers using synthetic media."""
+"""macOS 0.4.1 acceptance against disposable loopback servers using synthetic media."""
 import argparse
 import hashlib
 import json

@@ -318,6 +318,9 @@ class Engine:
         self.play_until = 0
         self.turn = 0
         self.cooldown = {}
+        self.deployment = self.synchronizer = self.assistant = None
+        self.progress = lambda data: None
+        self.cancel = None
         for path in store.state.iterdir():
             if re.fullmatch("[0-9a-f]{32}", path.name):
                 try:
@@ -395,7 +398,11 @@ class Engine:
         if p["root"]:
             location = selected_root(p["root"])
             p["root"] = str(location)
+            from nd_sync import get_setting, disjoint
             for other in self.destinations.values():
+                bound = get_setting(other, "sync")
+                if bound:
+                    disjoint(location, bound["local"])
                 if other.profile["root"]:
                     previous = Path(other.profile["root"])
                     if (location.is_relative_to(previous) or previous.is_relative_to(location) or
@@ -451,6 +458,24 @@ class Engine:
         return dict(added=count, duplicates=len(preview[3])-count)
 
     def remove(self, key):
+        from nd_sync import get_setting
+        from nd_files import marker
+        from nd_trees import Local
+        destination = self.destinations.get(key)
+        if destination is not None:
+            if get_setting(destination, "sync"):
+                raise Access("请先在双向同步页恢复回收区文件并解除绑定，避免丢失恢复记录")
+            if get_setting(destination, "assistant"):
+                raise Access("请先在助手页撤销配对或移除本机授权")
+            profile = destination.profile
+            if profile.get("verified"):
+                # Delete only our own authenticated marker. Never follow a moved
+                # mount or touch media. Offline removal keeps the remote marker.
+                try:
+                    with Local(bound_root(profile), self.stop) as tree:
+                        tree.remove_marker(marker(profile).name, profile["verified"].encode("ascii"))
+                except (OSError, ValueError, Access):
+                    pass
         self.stop_audio()
         self.search = self.preview = None
         if key == self.store.route():
@@ -458,8 +483,7 @@ class Engine:
         if key in self.destinations:
             self.destinations.pop(key).db.close()
         self.inaccessible.pop(key, None)
-        # Only generated local records are owned by the extension. Never descend
-        # into a user-supplied path and never delete media or a server directory.
+        # Only generated local records below the component's profile directory.
         home = self.store.profile_dir(key)
         inbox = folder(home/"inbox")
         if inbox.is_dir():
@@ -509,6 +533,13 @@ class Engine:
     def handle(self, op, args):
         if op == "status":
             return self.status()
+        if op == "deploy":
+            from nd_deploy import Deployment
+            if not self.deployment:
+                self.deployment = Deployment(self.stop)
+            self.deployment.progress = self.progress
+            self.deployment.cancelled = lambda: self.stop.is_set() or (self.cancel and self.cancel.is_set())
+            return self.deployment.run(**args)
         if op == "discover":
             return self.discover(**args)
         if op == "forget":
@@ -524,6 +555,20 @@ class Engine:
         if op == "remove":
             return self.remove(key)
         d = self.destinations[key]
+        if op in ("manage","sync","assistant"):
+            params = {k:v for k,v in args.items() if k!="profile"}
+            if op == "manage":
+                from nd_manage import manage
+                return manage(self, d, **params)
+            if op == "sync":
+                from nd_sync import Synchronizer
+                if self.synchronizer is None:
+                    self.synchronizer = Synchronizer(self)
+                return self.synchronizer.handle(d, **params)
+            from nd_remote import Assistant
+            if self.assistant is None:
+                self.assistant = Assistant(self)
+            return self.assistant.handle(d, **params)
         if op == "rows":
             return d.rows(args.get("offset", 0))
         if op == "pause":

@@ -15,21 +15,21 @@ class UpdateTests(unittest.TestCase):
         self.root = Path(self.enterContext(TemporaryDirectory()))
         self.body = b"fixture" * 50000
         self.sha = hashlib.sha256(self.body).hexdigest()
-        self.name = "MusicWorkbench-0.4.0-arm64.dmg"
+        self.name = "MusicWorkbench-0.4.1-arm64.dmg"
         self.side = (self.sha + "  " + self.name + "\n").encode()
         def asset(name, data):
             return dict(name=name, state="uploaded", size=len(data),
                         digest="sha256:" + hashlib.sha256(data).hexdigest(),
-                        browser_download_url=app_updater.RELEASES + "/download/v0.4.0%2Bmacos/" + name)
-        self.entry = dict(tag_name="v0.4.0+macos", assets=[asset(self.name, self.body),
+                        browser_download_url=app_updater.RELEASES + "/download/v0.4.1%2Bmacos/" + name)
+        self.entry = dict(tag_name="v0.4.1+macos", assets=[asset(self.name, self.body),
                                                         asset(self.name + ".sha256", self.side)])
-        self.pkg = update.package(self.entry, "0.3.6")
+        self.pkg = update.package(self.entry, "0.4.0")
 
     def test_success(self):
         calls = []
         with patch.object(update, "fetch", side_effect=[BytesIO(self.side), BytesIO(self.body)]):
             path = update.download(self.pkg, self.root, Event(), lambda n, size: calls.append((n, size)))
-        self.assertEqual(self.pkg.version, "0.4.0")
+        self.assertEqual(self.pkg.version, "0.4.1")
         self.assertEqual(path.read_bytes(), self.body)
         self.assertEqual(calls[-1], (len(self.body), len(self.body)))
 
@@ -38,8 +38,8 @@ class UpdateTests(unittest.TestCase):
                     dict(browser_download_url="https://example.org/a"), dict(state="new")]:
             assets = [dict(self.entry["assets"][0], **mod), self.entry["assets"][1]]
             with self.assertRaises(ValueError):
-                update.package(dict(self.entry, assets=assets), "0.3.6")
-        for version in ("0.4.0", "0.4.1"):
+                update.package(dict(self.entry, assets=assets), "0.4.0")
+        for version in ("0.4.1", "0.4.2"):
             with self.assertRaises(ValueError):
                 update.package(self.entry, version)
 
@@ -72,4 +72,4 @@ class UpdateTests(unittest.TestCase):
         with patch("mac_update_ui.time.time", return_value=86501):
             self.assertTrue(reminder(self.root, tag))
             self.assertFalse(reminder(self.root, tag, 0))
-            self.assertTrue(reminder(self.root, "v0.4.1+macos"))
+            self.assertTrue(reminder(self.root, "v0.4.2+macos"))

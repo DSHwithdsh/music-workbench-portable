@@ -1025,6 +1025,11 @@ class MusicApp:
     def close(self):
         if self.closing:
             return
+        tools = getattr(getattr(self, "extensions", None), "tools_window", None)
+        if tools and tools.busy:
+            tools.top.lift()
+            tools.status("扩展任务仍在运行，请等待完成或取消后再退出。", True)
+            return
         if self.busy and not messagebox.askyesno("安全退出", "任务还在进行。完成进行中的曲目或下载链接后停止并退出？", parent=self.root):
             return
         self.closing = True

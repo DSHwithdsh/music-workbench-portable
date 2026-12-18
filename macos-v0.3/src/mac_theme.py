@@ -98,6 +98,7 @@ def apply_appearance(app, dark, high_contrast):
     s.configure("ExtTitle.Card.TLabel", foreground=p["text"], font=("PingFang SC", 15, "bold"))
     s.configure("Muted.Card.TLabel", foreground=p["muted"])
     s.configure("Success.Card.TLabel", foreground=p["success"])
+    s.configure("Success.Muted.TLabel", foreground=p["success"])
     s.configure("Error.Muted.TLabel", foreground=p["error"])
     s.configure("Muted.TLabel", foreground=p["muted"], font=("PingFang SC", 9))
     s.configure("Bar.TLabel", foreground=p["secondary"])

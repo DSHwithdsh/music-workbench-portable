@@ -11,12 +11,12 @@ import tempfile
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from build_local_installer import inventory, run, sha
 
-APP = Path('/Applications/MusicWorkbench 0.4.0 Candidate.app')
+APP = Path('/Applications/MusicWorkbench 0.4.1 Candidate.app')
 RECEIPT = 'local.musicworkbench.candidate'
 
 
 def check_receipt(data):
-    expected = {'pkgid': RECEIPT, 'pkg-version': '0.4.0', 'volume': '/'}
+    expected = {'pkgid': RECEIPT, 'pkg-version': '0.4.1', 'volume': '/'}
     for key, value in expected.items():
         if data.get(key) != value:
             raise ValueError(f'Unexpected receipt field: {key}')
@@ -30,7 +30,7 @@ def compare_bundle(reference, installed):
     if actual != expected:
         raise ValueError('Installed app differs from trusted ZIP')
     info = plistlib.loads((installed / 'Contents/Info.plist').read_bytes())
-    if (info.get('CFBundleShortVersionString') != '0.4.0' or
+    if (info.get('CFBundleShortVersionString') != '0.4.1' or
             info.get('CFBundleIdentifier') != 'io.github.dshwithdsh.musicworkbench'):
         raise ValueError('Unexpected application identity')
     run('/usr/bin/codesign', '--verify', '--deep', '--strict', installed)
@@ -57,7 +57,7 @@ def verify(archive, digest, started):
         count = compare_bundle(Path(tmp) / 'MusicWorkbench.app', APP)
     return dict(zip_sha256=digest, app=str(APP), inventory_entries=count, receipt=RECEIPT,
                 started=started, installed_at=installed_at,
-                version='0.4.0', macos=run('/usr/bin/sw_vers', '-productVersion').strip())
+                version='0.4.1', macos=run('/usr/bin/sw_vers', '-productVersion').strip())
 
 
 if __name__ == '__main__':

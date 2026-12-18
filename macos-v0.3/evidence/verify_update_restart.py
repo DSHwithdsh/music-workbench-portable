@@ -1,4 +1,4 @@
-"""Upgrade the public Mac 0.3.6 bundle using its own release code, binary helper and either a candidate or a published Mac feed."""
+"""Upgrade the public Mac 0.4.0 bundle using its own release code, binary helper and either a candidate or a published Mac feed."""
 import hashlib
 import json
 import os
@@ -11,7 +11,7 @@ import sys
 from threading import Event
 from unittest.mock import patch
 
-# A separate checkout at the immutable 0.3.6 release commit supplies the
+# A separate checkout at the immutable 0.4.0 release commit supplies the
 # parsing, download and staging implementation. The candidate cannot serve
 # as its own predecessor.
 legacy = Path(os.environ["GITHUB_WORKSPACE"]) / "legacy-mac/macos-v0.3/src"
@@ -20,7 +20,7 @@ sys.path.insert(0, str(legacy))
 import app_updater
 import mac_update
 
-assert app_updater.APP_VERSION == "0.3.6"
+assert app_updater.APP_VERSION == "0.4.0"
 assert Path(mac_update.__file__).parent == legacy
 
 
@@ -63,7 +63,7 @@ def main():
     if volume:
         assert app.parent.stat().st_dev != root.stat().st_dev
     release = json.loads((Path(__file__).resolve().parents[2] /
-                          "validation/releases/v0.3.6+macos.json").read_text())
+                          "validation/releases/v0.4.0+macos.json").read_text())
     old = next(a for a in release["verified_public_assets"] if a["name"].endswith(".dmg"))
     image = root / old["name"]
     subprocess.run(["curl", "--retry", "3", "-fsSL", old["url"], "-o", image], check=True)
@@ -80,7 +80,7 @@ def main():
     extension.mkdir(parents=True)
     (extension / "fixture").write_text("keep")
     initial = app.stat()
-    version = "0.4.0"
+    version = "0.4.1"
     disk = Path(os.environ.get("MW_UPDATE_DIST", "dist")) / f"MusicWorkbench-{version}-arm64.dmg"
     checksum = disk.with_suffix(".dmg.sha256")
     with disk.open("rb") as stream:
@@ -99,10 +99,10 @@ def main():
         assets = [dict(name=p.name, state="uploaded", size=p.stat().st_size, digest="sha256:" + digest,
                        browser_download_url=app_updater.RELEASES + "/download/" + tag + "/" + p.name)
                   for p in (disk, checksum)]
-        notes = (Path(__file__).resolve().parents[2]/"CHANGELOG-v0.4.0.md").read_text()
+        notes = (Path(__file__).resolve().parents[2]/"CHANGELOG-v0.4.1.md").read_text()
         entry = dict(tag_name=tag, assets=assets, body=notes)
         with patch.object(app_updater, "_release_json", return_value=[
-                dict(tag_name="v0.4.0+windows", assets=assets), entry]):
+                dict(tag_name="v0.4.1+windows", assets=assets), entry]):
             result = app_updater.check_latest_release()
             assert result["entry"] == entry and result["latest"] == tag
             assert "扩展中心" in result["notes"] and "WinError" not in result["notes"]
@@ -119,10 +119,20 @@ def main():
     assert app.is_dir() and not os.path.samestat(initial, app.stat())
     mac_update.validate(app, version)
     print("Verified replacement at", app)
-    assert not stage.exists() and json.loads((state / "settings.json").read_text())["output"] == "synthetic"
+    # 0.4.0 retains the old copy. RENAME_SWAP and the exFAT fallback
+    # store it under different names, both described by the update receipt.
+    import plistlib
+    receipt, = state.glob(".mwb-update-*.plist")
+    record = plistlib.loads(receipt.read_bytes())
+    assert record["stage"] == stage.name and record["name"] in ("MusicWorkbench.app", "previous.app")
+    backup = stage/record["name"]
+    assert os.path.samestat(initial, backup.stat())
+    mac_update.validate(backup, "0.4.0")
+    print("Verified retained 0.4.0 backup and its receipt")
+    assert json.loads((state / "settings.json").read_text())["output"] == "synthetic"
     assert sentinel.read_text()=="synthetic" and (extension/"fixture").read_text()=="keep"
     close_restarted_fixture(app)
-    print("Mac 0.3.6 to 0.4.0 via previous updater, GUI acknowledgement, settings and music verified")
+    print("Mac 0.4.0 to 0.4.1 via previous updater, GUI acknowledgement, settings and music verified")
 
 
 if __name__ == "__main__":

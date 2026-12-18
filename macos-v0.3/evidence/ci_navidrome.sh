@@ -19,13 +19,17 @@ trap restore_keychain EXIT
 security default-keychain -d user -s "$work/qa.keychain-db"
 security unlock-keychain -p "$key" "$work/qa.keychain-db"
 unset key
-if [[ $1 == share ]]; then
+if [[ $1 == features ]]; then
+  export MUSIC_WORKBENCH_FFMPEG="$(python -c 'import imageio_ffmpeg; print(imageio_ffmpeg.get_ffmpeg_exe())')"
+  python evidence/check_navidrome_features.py "$work/navidrome" "$MUSIC_WORKBENCH_FFMPEG"
+  python evidence/check_navidrome_features.py "$work/navidrome" "$MUSIC_WORKBENCH_FFMPEG" --ssh
+elif [[ $1 == share ]]; then
   export MUSIC_WORKBENCH_FFMPEG="$(python -c 'import imageio_ffmpeg; print(imageio_ffmpeg.get_ffmpeg_exe())')"
   smbd="$(brew --prefix samba)/sbin/samba-dot-org-smbd"
   test -x "$smbd"
   set -- --smbd "$smbd" --server "$work/navidrome" --package build/extension/mw-ext-*.zip
   if [[ -d build/qa-artifact/dist ]]; then
-    disk=MusicWorkbench-0.4.0-arm64.dmg
+    disk=MusicWorkbench-0.4.1-arm64.dmg
     (cd build/qa-artifact/dist && shasum -a 256 -c "$disk.sha256")
     cmp build/extension/mw-ext-*.zip build/qa-artifact/dist/mw-ext-*.zip
     mkdir "$work/disk"

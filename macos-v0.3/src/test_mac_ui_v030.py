@@ -101,7 +101,7 @@ class MacWindowTests(unittest.TestCase):
         self.enterContext(patch.object(mac_update_ui, "ROOT", self.folder))
         self.enterContext(patch("apple_music_ui.ROOT", self.folder))
         app = AppleMusicApp(self.root, interactive=False)
-        result = dict(status="update_available", latest="v0.4.0+macos", entry={"fixture": True},
+        result = dict(status="update_available", latest="v0.4.1+macos", entry={"fixture": True},
                       notes="测试更新内容", url="https://github.com/")
         app.automatic_check = True
         app.release_checked(result)

@@ -27,10 +27,12 @@ from music_core import ROOT, Settings, atomic_json
 
 
 NAVIDROME_SHA256 = "b379cbfd0ee008fef903cbc2e35c5d8bd3af8eb23e4dad5b8121b6d9bb4c0b60"
-NAVIDROME = dict(id="navidrome", version="1.0.0", platform="macos-arm64", api=1,
-                  modules=["nd_api", "nd_files", "nd_engine", "nd_worker"],
+NAVIDROME = dict(id="navidrome", version="1.1.0", platform="macos-arm64", api=1,
+                  modules=["nd_api", "nd_files", "nd_release", "nd_service", "nd_deploy", "nd_manage",
+                           "nd_trees", "nd_sftp", "nd_remote", "nd_sync", "nd_engine", "nd_worker"],
                   permissions=["archive:flac", "vault:profile", "library:read",
-                               "target:create", "navidrome:connect"])
+                               "target:create", "navidrome:connect", "playlist:write", "sync:confirm",
+                               "server:user-launchagent", "assistant:pair"])
 MAX_PACKAGE = 512 * 1024
 MAX_FRAME = 4 * 1024 * 1024
 NAME = "mw-ext-{id}-{version}-{platform}.zip".format(**NAVIDROME)
@@ -146,9 +148,8 @@ class Store:
         check_package(data)
         with self.lock:
             self.prepare(True)
-            if self.enabled.exists() and self.package.exists():
+            if self.active() and hashlib.sha256(read_limit(self.package)).hexdigest() == NAVIDROME_SHA256:
                 raise ValueError("请先停用组件")
-            self.enabled.unlink(missing_ok=True)
             temp = self.base/(uuid.uuid4().hex+".tmp")
             try:
                 with temp.open("xb") as f:
@@ -156,9 +157,28 @@ class Store:
                     f.flush()
                     os.fsync(f.fileno())
                 check_package(read_limit(temp))
-                os.replace(temp, self.package)
-                # Verify the final path before the UI offers to enable code.
-                check_package(read_limit(self.package))
+                previous = self.base/(uuid.uuid4().hex+".old")
+                existed = self.package.is_file()
+                if existed:
+                    with previous.open("xb") as old:
+                        old.write(read_limit(self.package))
+                        old.flush()
+                        os.fsync(old.fileno())
+                try:
+                    os.replace(temp,self.package)
+                except BaseException:
+                    previous.unlink(missing_ok=True)
+                    raise
+                try:
+                    check_package(read_limit(self.package))
+                    self.enabled.unlink(missing_ok=True)
+                except BaseException:
+                    if existed:
+                        os.replace(previous,self.package)
+                    else:
+                        self.package.unlink(missing_ok=True)
+                    raise
+                previous.unlink(missing_ok=True)
             finally:
                 temp.unlink(missing_ok=True)
 

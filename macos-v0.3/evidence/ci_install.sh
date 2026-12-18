@@ -10,26 +10,26 @@ mkdir -p "$out" "$work/disk" "$work/runtime"
 sw_vers > "$out/macos-version.txt"
 export MUSIC_WORKBENCH_ROOT="$HOME/Library/Application Support/MusicWorkbenchMac-v0.2"
 test ! -e "$MUSIC_WORKBENCH_ROOT"
-app='/Applications/MusicWorkbench 0.4.0 Candidate.app'
+app='/Applications/MusicWorkbench 0.4.1 Candidate.app'
 old=/Applications/MusicWorkbench.app
 test ! -e "$app"
 test ! -e "$old"
 if [[ $1 == coexist ]]; then
-  curl --retry 3 -fsSL https://github.com/DSHwithdsh/music-workbench-portable/releases/download/v0.3.6%2Bmacos/MusicWorkbench-0.3.6-arm64.dmg -o "$work/old.dmg"
-  echo "e5ffc21fee5e692f346dbfdb06c4587cb4c072ee0bb9d957de73ebd87f39129e  $work/old.dmg" | shasum -a 256 -c -
+  curl --retry 3 -fsSL https://github.com/DSHwithdsh/music-workbench-portable/releases/download/v0.4.0%2Bmacos/MusicWorkbench-0.4.0-arm64.dmg -o "$work/old.dmg"
+  echo "8455b935d65b9d281d6e8d77f343a37d2db6845fb3509d16abfa3bf10488f185  $work/old.dmg" | shasum -a 256 -c -
   hdiutil attach -readonly -nobrowse -mountpoint "$work/disk" "$work/old.dmg"
   sudo ditto "$work/disk/MusicWorkbench.app" "$old"
   hdiutil detach "$work/disk"
   mkdir -p "$MUSIC_WORKBENCH_ROOT"
-  echo '{"output":"synthetic-036"}' > "$MUSIC_WORKBENCH_ROOT/settings.json"
+  echo '{"output":"synthetic-040"}' > "$MUSIC_WORKBENCH_ROOT/settings.json"
   check_old() {
     codesign --verify --deep --strict "$old"
-    test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$old/Contents/Info.plist")" = 0.3.6
+    test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$old/Contents/Info.plist")" = 0.4.0
     shasum -a 256 "$old/Contents/Info.plist" "$old/Contents/Resources/WorkbenchRuntime.dmg" "$MUSIC_WORKBENCH_ROOT/settings.json"
   }
   check_old > "$out/before.txt"
 fi
-disk=MusicWorkbench-0.4.0-arm64.dmg
+disk=MusicWorkbench-0.4.1-arm64.dmg
 (cd ../dist && shasum -a 256 -c "$disk.sha256")
 cp "../dist/$disk.sha256" "$out/"
 hdiutil attach -readonly -nobrowse -mountpoint "$work/disk" "../dist/$disk"
