@@ -13,11 +13,11 @@ def main():
     assert os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted"
     # Use a previously published, pinned platform release. Test only the wire protocol.
     expected = json.loads((Path(__file__).resolve().parents[2] /
-                           "validation/releases/v0.3.5+macos.json").read_text())
-    url = app_updater.API_URL + "/tags/v0.3.5%2Bmacos"
+                           "validation/releases/v0.3.6+macos.json").read_text())
+    url = app_updater.API_URL + "/tags/v0.3.6%2Bmacos"
     entry = app_updater._release_json(url, 30)
-    pkg = mac_update.package(entry, "0.3.4")
-    assert pkg.version == "0.3.5"
+    pkg = mac_update.package(entry, "0.3.5")
+    assert pkg.version == "0.3.6"
     assert any(item["name"] == pkg.name and item["sha256"] == pkg.digest and item["bytes"] == pkg.size
                for item in expected["verified_public_assets"])
     stop = Event()

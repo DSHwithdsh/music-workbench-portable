@@ -2,6 +2,7 @@
 from pathlib import Path
 import subprocess
 import os
+import plistlib
 import sys
 import tempfile
 import time
@@ -51,8 +52,79 @@ def exercise(folder, fail):
         print("rollback" if fail else "install", folder, "passed", flush=True)
 
 
+def bundle(path, generation):
+    mac = path / "Contents/MacOS"
+    mac.mkdir(parents=True)
+    for relative in ["Info.plist", "Resources/WorkbenchRuntime.dmg", "MacOS/UpdateHelper", "_CodeSignature/CodeResources"]:
+        file = path / "Contents" / relative
+        file.parent.mkdir(parents=True, exist_ok=True)
+        file.write_text(str(generation))
+    exe = mac / "MusicWorkbench"
+    exe.write_text('#!/bin/sh\ntouch "$MUSIC_WORKBENCH_ROOT/.ready-$MUSIC_WORKBENCH_RESTART_TOKEN"\nsleep 1\n')
+    exe.chmod(0o755)
+
+
+def retention(folder):
+    with sandbox(folder) as temp:
+        root = Path(temp)
+        app = root / "工作 台.app"
+        bundle(app, 1)
+        before = root / ".mwb-update-other"
+        before.mkdir()
+        foreign = before / "unrelated.txt"
+        foreign.write_text("keep")
+        def advance(version):
+            stage = root / f".mwb-update-{version}"
+            bundle(stage / "MusicWorkbench.app", version)
+            parent = subprocess.Popen(["/usr/bin/true"])
+            parent.wait()
+            args = [sys.argv[1], app, stage, root, str(parent.pid)]
+            env = dict(os.environ,MUSIC_WORKBENCH_ROOT=temp)
+            if version == 2:
+                first = subprocess.Popen(args, stdin=subprocess.PIPE, env=env)
+                try:
+                    for _ in range(100):
+                        if list(root.glob(".mwb-update-*.lock")):
+                            break
+                        time.sleep(.03)
+                    time.sleep(.15)
+                    other = subprocess.run(args, input=b"Y", env=env, timeout=10)
+                    assert other.returncode == 13 and first.poll() is None, other
+                finally:
+                    first.communicate(b"Y", timeout=25)
+                assert first.returncode == 0
+            else:
+                subprocess.run(args,input=b"Y",env=env,check=True,timeout=25)
+            assert (app/"Contents/Info.plist").read_text() == str(version)
+            receipt, = root.glob(".mwb-update-*.plist")
+            record = plistlib.loads(receipt.read_bytes())
+            previous = root / record["stage"] / record["name"]
+            assert previous.parent == stage, (record["stage"], stage)
+            assert (previous/"Contents/Info.plist").read_text() == str(version-1)
+            assert foreign.read_text() == "keep"
+            return previous
+        one = advance(2)
+        two = advance(3)
+        assert not one.parent.exists()
+        extra = two/"Contents/Resources/user.txt"
+        extra.write_text("never delete")
+        three = advance(4)
+        assert extra.read_text()=="never delete"
+        (three/"Contents/Info.plist").write_text("modified")
+        four = advance(5)
+        assert (three/"Contents/Info.plist").read_text()=="modified"
+        if Path(folder).stat().st_dev == Path(os.environ["RUNNER_TEMP"]).stat().st_dev:
+            other = four/"Contents/Resources/WorkbenchRuntime.dmg"
+            other.unlink()
+            other.symlink_to(foreign)
+            advance(6)
+            assert other.is_symlink() and foreign.read_text()=="keep"
+        print("Unique backups, lock, verified pruning and foreign content protection passed",folder,flush=True)
+
+
 if __name__ == "__main__":
     assert os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted"
     for volume in sys.argv[2:]:
         for fail in (False, True):
             exercise(volume, fail)
+        retention(volume)

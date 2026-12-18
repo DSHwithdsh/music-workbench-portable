@@ -217,7 +217,6 @@ jobs:
           python -m unittest -v test_mac_update test_app_updater.UpdateTests
           MUSIC_WORKBENCH_TEST_OUTPUT="$mount" python -m unittest -v test_pipeline.PublicationTests test_pipeline.UnicodeFilesystemTests 2>&1 | tee "$RUNNER_TEMP/probe-tests.log"
       - name: Verify updater against a pinned public GitHub Release
-        if: inputs.storage_probe
         working-directory: macos-v0.3
         run: PYTHONPATH=src python evidence/verify_update_source.py
       - uses: actions/download-artifact@v4
@@ -227,6 +226,14 @@ jobs:
           run-id: ${{ inputs.launcher_runtime_run }}
           name: MusicWorkbench-0.4.0-macOS-arm64
           path: macos-v0.3/build/upgrade-replay
+      - name: Use the actual Mac 0.3.6 release updater
+        if: inputs.storage_probe && inputs.launcher_runtime_run != ''
+        uses: actions/checkout@v4
+        with:
+          ref: 2566a02f35066961935a5a5e8afcc9ad7d68e8d2
+          path: legacy-mac
+          sparse-checkout: macos-v0.3/src
+          persist-credentials: false
       - name: Rehearse in-place GUI update on exFAT with the candidate DMG
         if: inputs.storage_probe && inputs.launcher_runtime_run != ''
         working-directory: macos-v0.3
@@ -271,7 +278,14 @@ jobs:
       - name: Verify packaged Navidrome worker and FLAC-only automatic delivery after real encoding
         working-directory: macos-v0.3
         run: bash evidence/ci_navidrome.sh full
-      - name: Rehearse replacement and real GUI restart with the built DMG
+      - name: Use the actual Mac 0.3.6 release updater
+        uses: actions/checkout@v4
+        with:
+          ref: 2566a02f35066961935a5a5e8afcc9ad7d68e8d2
+          path: legacy-mac
+          sparse-checkout: macos-v0.3/src
+          persist-credentials: false
+      - name: Upgrade the released 0.3.6 DMG in place on APFS and verify GUI restart
         working-directory: macos-v0.3
         run: PYTHONPATH=src .venv/bin/python evidence/verify_update_restart.py
       - name: Upload DMG and acceptance reports
@@ -355,6 +369,18 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.14'
+      - name: Use the actual Mac 0.3.6 release updater
+        uses: actions/checkout@v4
+        with:
+          ref: 2566a02f35066961935a5a5e8afcc9ad7d68e8d2
+          path: legacy-mac
+          sparse-checkout: macos-v0.3/src
+          persist-credentials: false
+      - name: Upgrade 0.3.6 on an external exFAT volume using its own UpdateHelper
+        env:
+          MW_UPDATE_VOLUME: ${{ env.WORKBENCH_TEST_VOLUME }}
+          MW_UPDATE_DIST: ${{ github.workspace }}/dist
+        run: python source/macos-v0.3/evidence/verify_update_restart.py
       - name: Verify official download and local Docker.dmg installation
         run: python source/macos-v0.3/verify_docker_install.py mac27/docker-install.json
       - name: Eject the test volume

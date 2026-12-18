@@ -1,15 +1,25 @@
-"""On a disposable runner replay the built DMG as a staged upgrade, without publishing."""
+"""Upgrade the public Mac 0.3.6 bundle using its own release code, binary helper and a local 0.4.0 feed."""
 import hashlib
 import json
 import os
 from pathlib import Path
 import subprocess
 import tempfile
+import sys
 from threading import Event
 from unittest.mock import patch
 
+# A separate checkout at the immutable 0.3.6 release commit supplies the
+# parsing, download and staging implementation. The candidate cannot serve
+# as its own predecessor.
+legacy = Path(os.environ["GITHUB_WORKSPACE"]) / "legacy-mac/macos-v0.3/src"
+assert (legacy / "app_updater.py").is_file()
+sys.path.insert(0, str(legacy))
 import app_updater
 import mac_update
+
+assert app_updater.APP_VERSION == "0.3.6"
+assert Path(mac_update.__file__).parent == legacy
 
 
 def main():
@@ -24,19 +34,42 @@ def main():
     app = (Path(tempfile.mkdtemp(prefix="应用程序 外置 # ", dir=volume)) if volume else root) / "MusicWorkbench.app"
     if volume:
         assert app.parent.stat().st_dev != root.stat().st_dev
-    subprocess.run(["ditto", "dist/MusicWorkbench.app", app], check=True)
+    release = json.loads((Path(__file__).resolve().parents[2] /
+                          "validation/releases/v0.3.6+macos.json").read_text())
+    old = next(a for a in release["verified_public_assets"] if a["name"].endswith(".dmg"))
+    image = root / old["name"]
+    subprocess.run(["curl", "--retry", "3", "-fsSL", old["url"], "-o", image], check=True)
+    with image.open("rb") as stream:
+        assert hashlib.file_digest(stream, "sha256").hexdigest() == old["sha256"]
+    with mac_update.mounted(image, root) as source:
+        mac_update.validate(source, app_updater.APP_VERSION)
+        subprocess.run(["ditto", source, app], check=True)
+    mac_update.validate(app, app_updater.APP_VERSION)
+    (state / "Music").mkdir()
+    sentinel = state / "Music/未改动"
+    sentinel.write_text("synthetic")
+    extension = state / "data/extensions/navidrome/state"
+    extension.mkdir(parents=True)
+    (extension / "fixture").write_text("keep")
     initial = app.stat()
-    version = app_updater.APP_VERSION
-    disk = Path("dist") / f"MusicWorkbench-{version}-arm64.dmg"
+    version = "0.4.0"
+    disk = Path(os.environ.get("MW_UPDATE_DIST", "dist")) / f"MusicWorkbench-{version}-arm64.dmg"
     checksum = disk.with_suffix(".dmg.sha256")
     with disk.open("rb") as stream:
         digest = hashlib.file_digest(stream, "sha256").hexdigest()
-    # The payload is the real build. Simulate a prior version only in the feed comparison.
+    # Simulate only future GitHub release metadata and transport, without publishing it.
     tag = "v" + version + "+macos"
     assets = [dict(name=p.name, state="uploaded", size=p.stat().st_size, digest="sha256:" + digest,
                    browser_download_url=app_updater.RELEASES + "/download/" + tag + "/" + p.name)
               for p in (disk, checksum)]
-    pkg = mac_update.package(dict(tag_name=tag, assets=assets), "0.3.5")
+    notes = (Path(__file__).resolve().parents[2]/"CHANGELOG-v0.4.0.md").read_text()
+    entry = dict(tag_name=tag, assets=assets, body=notes)
+    with patch.object(app_updater, "_release_json", return_value=[
+            dict(tag_name="v0.4.0+windows", assets=assets), entry]):
+        result = app_updater.check_latest_release()
+        assert result["entry"] == entry and result["latest"] == tag
+        assert "扩展中心" in result["notes"] and "WinError" not in result["notes"]
+    pkg = mac_update.package(entry, app_updater.APP_VERSION)
     with patch.object(mac_update, "fetch", side_effect=lambda url: {pkg.url:disk, pkg.checksum:checksum}[url].open("rb")):
         stage = mac_update.prepare(app, pkg, Event(), lambda *_: None)
     helper = app / "Contents/MacOS/UpdateHelper"
@@ -50,7 +83,8 @@ def main():
     mac_update.validate(app, version)
     print("Verified replacement at", app)
     assert not stage.exists() and json.loads((state / "settings.json").read_text())["output"] == "synthetic"
-    print("Same-build DMG restaging, app replacement, GUI acknowledgement and settings verified")
+    assert sentinel.read_text()=="synthetic" and (extension/"fixture").read_text()=="keep"
+    print("Mac 0.3.6 to 0.4.0 via previous updater, GUI acknowledgement, settings and music verified")
 
 
 if __name__ == "__main__":

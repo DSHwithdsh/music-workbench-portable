@@ -5,8 +5,8 @@ import json
 from pathlib import Path
 import re
 
-PAGES = {'discover', 'library', 'tags', 'queue', 'convert', 'settings'}
-STRIP_PAGES = {'tags', 'library', 'settings'}
+PAGES = {'discover', 'library', 'tags', 'queue', 'convert', 'extensions', 'settings'}
+STRIP_PAGES = {'tags', 'library', 'extensions', 'settings'}
 
 
 def validate(directory, digest, *, fallback=False):
@@ -24,7 +24,7 @@ def validate(directory, digest, *, fallback=False):
     require((major < 26) == fallback, f'macOS {versions[0]} does not match the requested material mode')
     report = json.loads((directory / 'gui-smoke.json').read_text(encoding='utf-8'))
     require(report['callback_errors'] == [], 'GUI smoke reported callback errors')
-    require(set(report['pages']) == PAGES, 'Expected all six pages')
+    require(set(report['pages']) == PAGES, 'Expected all seven pages')
     require(report['download_environment_dialog'] == 'passed', 'Missing download dialog evidence')
     quit_result = report['normal_quit']
     require(quit_result['route'] == 'WM_DELETE_WINDOW' and quit_result['window_destroyed'] is True,
