@@ -117,6 +117,9 @@
     [self relayout];
 }
 - (BOOL)press:(NSDictionary *)event {
+    // File URLs target the scroll surface, including when the folder text
+    // field is disabled because the current selection contains files.
+    if ([event[@"type"] isEqual:@"fileURLs"]) return [super press:event];
     NSControl *control = (NSControl *)self.controls[event[@"key"]];
     if (!control || self.outer.hidden || control.hiddenOrHasHiddenAncestor) return NO;
     if ([control isKindOfClass:NSControl.class] && !control.enabled) return NO;

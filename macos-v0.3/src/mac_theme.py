@@ -95,6 +95,10 @@ def apply_appearance(app, dark, high_contrast):
                 name = f"{role}.{base}"
                 s.map(name, background=[("!disabled", p[role]), ("disabled", p[role])],
                       foreground=[("disabled", p["muted"]), ("!disabled", "#ffffff" if dark or base == "Accent.TButton" else p["text"])])
+    s.configure("ExtTitle.Card.TLabel", foreground=p["text"], font=("PingFang SC", 15, "bold"))
+    s.configure("Muted.Card.TLabel", foreground=p["muted"])
+    s.configure("Success.Card.TLabel", foreground=p["success"])
+    s.configure("Error.Muted.TLabel", foreground=p["error"])
     s.configure("Muted.TLabel", foreground=p["muted"], font=("PingFang SC", 9))
     s.configure("Bar.TLabel", foreground=p["secondary"])
     for name, role in (("Ready", "success"), ("Partial", "warning"), ("Idle", "muted")):
@@ -173,6 +177,7 @@ def _paint_widget(widget, p):
     if isinstance(widget, ttk.Treeview):
         field_roles = {"even": ("background", "stripe"), "odd": ("background", "surface"),
                        "failed": ("foreground", "error"), "失败": ("foreground", "error"),
+                       "attention": ("foreground", "error"), "done": ("foreground", "success"),
                        "error": ("foreground", "error"), "ok": ("foreground", "success"),
                        "review": ("foreground", "warning"), "skipped": ("foreground", "secondary"),
                        "已跳过": ("foreground", "secondary")}

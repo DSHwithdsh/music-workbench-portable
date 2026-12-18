@@ -8,9 +8,15 @@ echo "f3a4adaa00c983876dff05eca9565a2cf603d067a80d8d5f01fe96af269c8243  $work/se
 tar -xzf "$work/server.tar.gz" -C "$work" navidrome
 test -x "$work/navidrome"
 # Use a fresh, temporary Keychain instead of assuming a login keychain exists.
+original=$(security default-keychain -d user | cut -d '"' -f2)
+restore_keychain() {
+  if [[ -n "$original" ]]; then security default-keychain -d user -s "$original"; fi
+  security delete-keychain "$work/qa.keychain-db"
+}
 key=$(openssl rand -hex 24)
 security create-keychain -p "$key" "$work/qa.keychain-db"
-security default-keychain -s "$work/qa.keychain-db"
+trap restore_keychain EXIT
+security default-keychain -d user -s "$work/qa.keychain-db"
 security unlock-keychain -p "$key" "$work/qa.keychain-db"
 unset key
 if [[ $1 == full ]]; then

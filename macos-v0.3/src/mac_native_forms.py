@@ -69,7 +69,7 @@ def convert_rows(app):
                  primary("startBatch","开始批量转码","play.fill"),tab=0),
              row(value_label("selection","输入文件夹"),tab=0),row(field("source","输入文件夹（包含子目录）"),tab=0),
              row(button("cue","选择 CUE 文件…"),primary("startCue","开始分轨并转码","play.fill"),tab=1),
-             row(value_label("cueHint","选择包含 INDEX 01 的单文件 CUE。"),tab=1),
+             row(value_label("cueHint","选择或拖入包含 INDEX 01 的单文件 CUE。"),tab=1),
              row(table("cueTracks","CUE 音轨",[("音轨",55),("曲名",190),("艺人",130),("起始",82),("时长",82)]),height=162,tab=1)]
     return rows
 

@@ -794,6 +794,24 @@ def check_native(app, report):
         assert all(not w.winfo_ismapped() for key, w in app.pages.items() if key != page)
         if page in ("queue", "extensions"):
             page_symbols[page] = page_symbol_evidence(app, page)
+            if page == "extensions":
+                ext = app.extensions
+                assert not ext.worker and not ext.installing
+                shots = {}
+                for mode in ("light", "dark"):
+                    assert bridge.set_appearance(mode)
+                    root.update()
+                    bridge.sync()
+                    root.update_idletasks()
+                    card = app.content_style.lookup("Card.TFrame", "background")
+                    assert card == app.ui_colors["panel"]
+                    for item in ext.actions.winfo_children():
+                        assert item.winfo_viewable() and item.winfo_width() >= item.winfo_reqwidth() - 2
+                    path = report.with_name(report.stem+"-extensions-"+mode+".png")
+                    assert bridge.capture_png(path)
+                    shots[mode] = {"file":path.name,"sha256":hashlib.sha256(path.read_bytes()).hexdigest()}
+                assert bridge.set_appearance("system")
+                page_symbols[page]["screenshots"] = shots
         else:
             page_symbols[page] = {"sidebar_symbol": PAGE_SYMBOLS[page], "native_content": True}
     prepared, status = app.service_environment_prepared, app.service.get()

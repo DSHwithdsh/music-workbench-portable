@@ -266,10 +266,12 @@ class LocalWorkflowTests(unittest.TestCase):
         def drop(page, paths):
             names = list(map(str, paths))
             bridge = app.native_glass
+            if os.getenv("MUSIC_WORKBENCH_REQUIRE_GLASS") == "1":
+                self.assertTrue(bridge and bridge.forms and bridge.tags)
             if bridge and bridge.forms and bridge.tags:
                 bridge.sync()
                 if page == "convert":
-                    self.assertTrue(bridge.forms.press(page, "source", "fileURLs", names))
+                    self.assertTrue(bridge.forms.press(page, "import", "fileURLs", names))
                 else:
                     self.assertTrue(bridge.tags.press("tracks", "fileURLs", names))
             else:

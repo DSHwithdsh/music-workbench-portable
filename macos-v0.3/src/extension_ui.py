@@ -9,10 +9,6 @@ from urllib.parse import urlsplit
 from extension_host import Store, Worker, NAVIDROME, download_package, read_limit
 
 
-ALERT = "#b6213e"
-GOOD = "#18744c"
-MUTED = "#666677"
-TEXT = "#24242b"
 LAYOUTS = {"专辑艺人 / 专辑 / 歌名": "artist", "专辑 / 歌名": "album",
            "沿用本地目录": "relative", "自定义模板": "custom"}
 NAMES = dict(waiting="等待传输", offline="离线待重试", done="已入库", pending="已传输，待确认",
@@ -43,8 +39,8 @@ def table(parent, columns, px):
     tree.configure(yscrollcommand=bar.set)
     bar.pack(side="right", fill="y")
     tree.pack(fill="both", expand=True)
-    tree.tag_configure("done", foreground=GOOD)
-    tree.tag_configure("attention", foreground=ALERT)
+    tree.tag_configure("done", foreground="#19703c")
+    tree.tag_configure("attention", foreground="#b32038")
     return tree
 
 
@@ -65,32 +61,27 @@ class ExtensionCenter:
         self.notice = tk.StringVar(self.root)
         header = app.heading(page, "扩展中心")
         ttk.Label(header, text="可选组件", style="Muted.TLabel").pack(side="left", padx=px(12))
-        style = ttk.Style(page)
-        style.configure("ExtCard.TFrame", background="#f5f5f8")
-        style.configure("ExtCard.TLabel", background="#f5f5f8", foreground=TEXT)
-        style.configure("ExtTitle.TLabel", background="#f5f5f8", foreground=TEXT,
-                        font=("PingFang SC", 15, "bold"))
-        banner = ttk.Frame(page, padding=px(16, 12), style="ExtCard.TFrame")
+        banner = ttk.Frame(page, padding=px(16, 12), style="Card.TFrame")
         banner.pack(fill="x", pady=px(0, 10))
-        title = ttk.Frame(banner, style="ExtCard.TFrame")
+        title = ttk.Frame(banner, style="Card.TFrame")
         title.pack(fill="x")
-        ttk.Label(title, text="Navidrome", style="ExtTitle.TLabel").pack(side="left")
-        self.indicator = ttk.Label(title, textvariable=self.state, style="ExtCard.TLabel")
+        ttk.Label(title, text="Navidrome", style="ExtTitle.Card.TLabel").pack(side="left")
+        self.indicator = ttk.Label(title, textvariable=self.state, style="Card.TLabel")
         self.indicator.pack(side="left", padx=px(12))
-        self.actions = ttk.Frame(title, style="ExtCard.TFrame")
+        self.actions = ttk.Frame(title, style="Card.TFrame")
         self.actions.pack(side="right")
-        ttk.Label(banner, text="连接现有音乐库，自动发送下载后的 FLAC，或从「我的音乐库」手动发送。",
-                  style="ExtCard.TLabel", foreground=MUTED).pack(anchor="w", pady=px(5, 0))
+        ttk.Label(banner, text="连接已有服务器，在「我的音乐库」手动发送歌曲，或开启下载后自动发送 FLAC。",
+                  style="Muted.Card.TLabel").pack(anchor="w", pady=px(5, 0))
         self.message = ttk.Label(page, textvariable=self.notice, style="Muted.TLabel", anchor="w")
         self.message.pack(side="bottom", fill="x", pady=px(6, 0))
         self.intro = ttk.Frame(page, padding=px(12, 8))
         for headline, detail in [
-            ("01    安装并启用", "按需下载并校验扩展，也可选本地 ZIP。需已有 Navidrome 服务器。"),
-            ("02    选择服务器和曲库", "支持多个独立连接。只搜索和试听时可留空目标目录。"),
-            ("03    验证目录后入库", "支持本机文件夹或 Finder 已挂载的 SMB 共享。自动入库默认关闭，不会搬运已有曲库。")]:
+            ("1. 安装并启用", "按需下载并校验扩展，也可选本地 ZIP。需已有 Navidrome 服务器。"),
+            ("2. 选择服务器和曲库", "支持多个独立连接。只搜索和试听时可留空目标目录。"),
+            ("3. 验证目录后入库", "支持本机文件夹或 Finder 已挂载的 SMB 共享。自动入库默认关闭，不会搬运已有曲库。")]:
             ttk.Label(self.intro, text=headline, font=("PingFang SC", 11, "bold")).pack(
                 anchor="w", pady=px(14, 4))
-            ttk.Label(self.intro, text=detail, style="Muted.TLabel").pack(anchor="w", padx=px(33, 0))
+            ttk.Label(self.intro, text=detail, style="Muted.TLabel").pack(anchor="w", padx=px(15, 0))
         self.panel = ttk.Frame(page)
         self.build_panel()
         self.render()
@@ -107,7 +98,7 @@ class ExtensionCenter:
 
     def note(self, text, error=False):
         self.notice.set(text)
-        self.message.configure(foreground=ALERT if error else MUTED)
+        self.message.configure(style="Error.Muted.TLabel" if error else "Muted.TLabel")
 
     def render(self):
         for w in self.actions.winfo_children():
@@ -119,9 +110,9 @@ class ExtensionCenter:
         version = "v"+NAVIDROME["version"]
         self.state.set((version+"  ·  已启用") if active else
                        ("未安装" if not installed else ("未运行" if self.store.enabled.exists() else "已安装 · 未启用")))
-        self.indicator.configure(foreground=GOOD if active else MUTED)
+        self.indicator.configure(style="Success.Card.TLabel" if active else "Muted.Card.TLabel")
         if self.installing:
-            ttk.Label(self.actions, text="正在核验扩展包…", style="ExtCard.TLabel").pack(side="right")
+            ttk.Label(self.actions, text="正在核验扩展包…", style="Card.TLabel").pack(side="right")
         elif not installed:
             button(self.actions, "从本地 ZIP 安装", self.install_local)
             button(self.actions, "从 GitHub 下载并安装", self.install_online, accent=True, pad=self.px(6))
@@ -178,7 +169,7 @@ class ExtensionCenter:
             self.note("扩展校验失败，请卸载组件后重新安装配套 ZIP。", True)
 
     def start(self):
-        if self.closed or self.worker:
+        if self.closed or self.worker or self.app.closing:
             return
         try:
             self.worker = Worker(self.store)
@@ -409,7 +400,7 @@ class ExtensionCenter:
             note = (" · ".join(f"{NAMES.get(k,k)} {n}" for k,n in counts.items()) + "    双击查看详情" if counts
                     else "从「我的音乐库」右键发送曲目或专辑。自动入库只处理之后下载的 FLAC。")
         self.alert.set(note)
-        self.hint.configure(foreground=ALERT if p["blocked"] or p["warning"] else MUTED)
+        self.hint.configure(style="Error.Muted.TLabel" if p["blocked"] or p["warning"] else "Muted.TLabel")
         self.details.set(
             f"{p['url']}   ·   Navidrome {p['version']}\n"
             f"{p['user']}   ·   {role}   ·   {'API 密钥' if p['kind']=='apiKey' else '密码'}\n"
@@ -548,7 +539,7 @@ class ExtensionCenter:
         if not paths:
             return self.note("请先在音乐库选择曲目或专辑。")
         if not self.worker or not self.current:
-            return self.note("请先安装、启用组件并添加一条已验证的连接。")
+            return self.note("请先安装并启用扩展，再添加已验证的连接。")
         self.tabs.select(0)
         local = local or self.app.vars["output"].get()
         writable = [p for p in self.profiles.values() if p["verified"]]
@@ -673,7 +664,7 @@ class ConnectionDialog:
 
     def set_busy(self, busy, text):
         self.busy = busy
-        self.message.configure(text=text, foreground=MUTED if busy else ALERT)
+        self.message.configure(text=text, style="Muted.TLabel" if busy else "Error.Muted.TLabel")
         self.next.configure(state="disabled" if busy else "normal")
         self.cancel.configure(state="disabled" if busy else "normal")
 
@@ -725,7 +716,7 @@ class ConnectionDialog:
                     + ("" if info["admin"] else "普通账号需要服务器在 35 秒内自动扫描。"))
         self.next.configure(text="验证并保存连接", command=self.add)
         self.set_busy(False, "")
-        self.message.configure(foreground=MUTED, text=f"{info['user']}   ·   Navidrome {info['version']}   ·   "+
+        self.message.configure(style="Muted.TLabel", text=f"{info['user']}   ·   Navidrome {info['version']}   ·   "+
                                ("管理员" if info["admin"] else "普通账号"))
 
     def browse(self):

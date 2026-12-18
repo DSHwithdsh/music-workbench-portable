@@ -29,12 +29,14 @@ class TagFolderTests(unittest.TestCase):
             panel.stop.is_set.return_value = False
             with patch("music_tags_ui.read_track", side_effect=lambda p: p) as read:
                 TagPanel.load_paths(panel, [], folder=folder)
-                kind, (paths, errors, _) = panel.events.get(timeout=10)
+                kind, (paths, errors, auto_match, scan_root) = panel.events.get(timeout=10)
                 self.assertEqual((kind, paths, errors), ("loaded", [song], []))
+                self.assertEqual((auto_match, scan_root), (False, folder))
                 read.assert_called_once_with(song)
                 TagPanel.load_paths(panel, [sidecar])
-                kind, (paths, errors, _) = panel.events.get(timeout=10)
+                kind, (paths, errors, auto_match, scan_root) = panel.events.get(timeout=10)
                 self.assertEqual((kind, paths, errors), ("loaded", [sidecar], []))
+                self.assertEqual((auto_match, scan_root), (False, None))
 
 
 class MacWindowTests(unittest.TestCase):
