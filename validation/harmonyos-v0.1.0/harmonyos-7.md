@@ -70,3 +70,5 @@ API 26 商用 2in1 模拟器上，系统选择器两行高亮后实际回调仍�
 [华为 Share Kit 接口定义](https://developer.huawei.com/consumer/cn/doc/HarmonyOS-references/share-harmony-share/)和 SDK 26.0.0.105 的 `@hms.collaboration.harmonyShare.d.ts` 将该枚举标为自 6.0.0(20) 可用、拒绝码为 1。现向 `target.reject` 传入具有 `harmonyShare.ReceivableErrorCode` 类型的值 1，避免读取旧系统缺失的运行时对象。发送端仍使用其公开枚举。测试模拟对端同时核实收、发拒绝值。
 
 修复版验证端 `8db45719f523daf8b3ba85822225f9c25387e1e6329835d755cec653ccb34910` 在 API 20 完成 7 个接收场景和 2 个发送场景，记录 `PASS complete API 20`。API 20 不测试 26 才提供的屏幕触点位置。这里验证了真实窗口登记、合成回调与文件检查，实际手机碰传仍需真机。
+
+同一修复版验证端随后在 HarmonyOS 7.0.0.107 SP8 模拟器上输出 `PASS complete API 26`。接收场景有取消、越界、截断、额外文件、重复、扩展名不符与有效文件共 7 项。发送场景有触点在外、触点在内、位置未知和来源变化共 4 项。测试完成后卸载独立验证端。产品包的摘要与验证端不同，见[调试包复测](candidate.md)。

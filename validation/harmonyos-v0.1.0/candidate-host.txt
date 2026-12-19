@@ -1,0 +1,27 @@
+macOS ARM64 / d4f49b0 / selected passing checks from tools/test.sh
+libFLAC 1.5.0  ·  TagLib 2.3.2  ·  FFmpeg 8.1.4
+MP3 framing: mono/stereo, 44.1/48 kHz, partial padding and damaged headers passed
+PCM roundtrip (1, 1, 22051, 22051) 897b78765edbd03df3667560c8d3b4bfe797b1b2bad3e34158c1c78e9393fbd8
+PCM roundtrip (2, 2, 44100, 44100) a7a142a4047316325479e14247cade817d9d4d250f0645674dcd4a798f8d8588
+PCM roundtrip (1, 3, 96000, 96000) 9b37f0576cab8e2e39e46440a5ac83afcb26376d9de4d9ad7ad5a7e038630614
+PCM roundtrip (2, 4, 48000, 48000) cfdcd7c8da0f81d65b2bb215f945ccb9582cc74adedba7c0a7813643d85c4ff0
+80 CUE segments, both input and output formats, 16 sample-exact reassemblies passed
+ALAC: 6 anonymous PCM previews, cancellation and stale inputs, 18 exact round trips, 8/32-bit rejection passed
+Archive: exact copy, occupied and lyric collisions, invalid names and both symlink levels passed
+WAV, FLAC, ALAC pictures: byte preservation, stale / invalid / existing cover checks passed
+TagLib multi-value, title, artwork, lyrics, PCM preservation and no-clobber passed
+Pause, resume, cancel, stale input, invalid paths, bad parameters, damaged data passed
+DSP: 59 conversions, timing, channel tones, tails, metadata and artwork, exact promotion and invalid settings passed
+Storage: insufficient cache, kill, root/album/source replacement, racing destination and staging replacement, 12 concurrent exclusive copies (direct and renamed) passed
+AAC: 13 exact ADTS/M4A decode comparisons and 39 bad frame or duration rejections passed
+PASS base: 20 text pairs, minimum 4.71:1 (on_action/action)
+PASS dark: 20 text pairs, minimum 4.69:1 (on_action/action)
+PASS external staging · symlink and overlap rejection · signing exclusion · dedicated repeat build
+PASS default library identity · different media at the same URI · damaged settings
+PASS interrupted conversions · stored fields · stale source · wrong library · codec availability
+PASS library · albums · statistics · quality · names · lyrics · links · platform tags
+PASS macos-0.4.1 5 archive names, 29 filenames, 63 format badges, 8 TTML timestamps
+PASS windows-0.4.1 5 archive names, 26 filenames, 63 format badges, 8 TTML timestamps
+PASS single-file CUE · INDEX 01 · gap boundaries · metadata and path checks
+PASS local audio share types · window, time, point, media and source checks · one use
+Drag dispatch, Cue selection, local tag suggestions and sidecar conflicts passed

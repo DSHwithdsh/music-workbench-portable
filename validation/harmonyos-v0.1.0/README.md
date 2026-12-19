@@ -1,16 +1,28 @@
-# 0.1.0 开发验收
+# Music 工作台 · HarmonyOS PC 0.1.0 开发验收
 
-本目录仅记录鸿蒙 PC 工作。初始基线为 `origin/main@0f78ed2`，无正式发行或签名声明。[技术报告](../../harmonyos/docs/feasibility.md) · [三端功能对照](../../harmonyos/docs/parity.md) · [交叉编译记录](toolchain.md)
+2026-12-19 UTC，开发分支 `dev/harmonyos-0.1.0`，起点 `origin/main@0f78ed2`。最新一轮使用[候选包及复测记录](candidate.md)中固定的应用源码、HAP 和合成素材。可从[七页双主题实拍](screenshots.md)开始，或查阅[技术评估](../../harmonyos/docs/feasibility.md)、[三端对照](../../harmonyos/docs/parity.md)与[构建说明](../../harmonyos/README.md)。
 
-| 验收层 | 起始状态 |
-| --- | --- |
-| 宿主与工具 | macOS 27.2.1、M4、16 GiB，RC20 上的 DevEco Studio 26.0.0.865 与 SDK 26.0.0.105 可执行 |
-| 依赖探测 | libFLAC、TagLib、精简 FFmpeg 交叉编译通过 |
-| PC 实例 | 官方 2in1 镜像 7.0.0.107（SP8），API 26，MateBook Pro 模拟器已创建 |
-| 真机 | 初次 hdc list targets 为 [Empty]，未提供本应用调试签名、匹配设备或发布身份。真机安装、启动、硬件、外置盘及发布均待验 |
+| 证据层级 | 已执行 | 边界 |
+| --- | --- | --- |
+| 源码与宿主 | 检查 Windows `95dc59f` 和 macOS `964782a` 正式版，移植并对照 207 项规则。C++ 与 TypeScript 回归通过 | 不代表鸿蒙设备性能 |
+| 工程与交叉编译 | DevEco Studio 26.0.0.865，HarmonyOS SDK 26.0.0.105，Hvigor 调试构建与 HAP 检查通过 | `2in1`、`arm64-v8a`，最低 API 20，编译和目标 API 26。无签名 |
+| 官方 2in1 模拟器 | HarmonyOS 6.0.0.48 API 20 与 7.0.0.107 API 26 安装、启动和处理合成音频。最终包复测范围见[同包记录](candidate.md) | 21 至 25 未逐版运行，两台均为虚拟设备 |
+| 真机 | **未验收** | 尚缺授权开发者身份、匹配应用和设备的调试证书与 Profile、可调试的鸿蒙 PC。手机碰传、硬盘热插拔、折叠屏与锁屏等需另配实物 |
+| 分发 | 仅供本地开发与模拟器复现 | 未签发、未发布、未改变任何平台的 Latest。首发需项目所有者确认 |
 
-### 主窗口首次启动
+## 分项记录
 
-2026-12-19 的第一轮工程构建中，SDK Clang 的未使用 --gcc-toolchain 参数被项目的 -Werror 提升为错误。仅针对目标端关闭该参数警告后重建，Hvigor assembleHap 成功，初版调试 HAP 为 1,403,685 字节，SHA-256 为 `69b68500621242d6c9d5d086d6a8d293d8ce60d0e7b83928c909a89d8cb67cf5`。这是早期工程探针，后续包另记。
+- [工具链与三方库交叉编译](toolchain.md) · [API 20 分轮测试](emulator-20.md) · [API 26 分轮测试](emulator-26.md)
+- [无损编解码与 CUE](audio-core.md) · [ALAC](alac.md) · [采样率与位深](dsp.md) · [系统 AAC 和 MP3](system-codecs.md)
+- [标签、歌词和封面副本](tag-copies.md) · [查重与归档](organize.md) · [跨窗口拖放与标签建议](desktop-input.md)
+- [存储与输出保护](storage.md) · [窗口、后台和恢复](lifecycle.md) · [音乐库与后台设计](../../harmonyos/docs/power-storage.md)
+- [沉浸光感、分享和碰传](harmonyos-7.md) · [独立 HTTPS 验证包](loopback.md) · [AMDL 与融合开发引擎评估](../../harmonyos/docs/amdl-local.md)
 
-模拟器冷启动，首次打开时桌面仍在初始化，aa 返回 10106102。待系统桌面就绪并处理桌面快捷方式提示后，hdc install -r 和 aa start 均成功。设备属性返回 2in1、emulator、26。检查主窗口 2090 × 1394，ArkUI 侧栏七个入口可见，Node-API 返回 libFLAC 1.5.0 和 TagLib 2.3.2 版本。此时没有验证文件读取或编解码。
+各分项保留开发中的中间版本、失败及修复记录。早期主窗口包为 1,403,685 字节，修复交叉编译器的未使用参数告警后构建成功。首轮桌面尚未就绪，`aa start` 返回 10106102，等待桌面就绪后启动正常。历次调试包及独立探针的 SHA-256 各不相同，复测以[候选包](candidate.md)为准。
+
+## 真机验收清单
+
+1. 在开发者本机配置调试签名，复核实际应用身份、设备授权、系统补丁、CPU、SDK 和签名后的包摘要。确认应用按系统默认存储安装，首次启动、正常退出、重启、窗口最小化及恢复、缩放、触控与折叠状态符合预期。
+2. 使用合成曲库分别验证内置盘和用户授权的外置盘。测试冷启动离线、播放和导出时移除、错误同名目录、撤权、仅本次换库、重新设默认和原盘恢复。核实无误写或静默转存，保留原件和有效的已完成副本。
+3. 实听输出，检查硬件编解码、文件管理器拖入、锁屏与休眠、低存储下的恢复。分别记录长任务用时、峰值内存、缓存与目标盘占用。
+4. 用兼容手机测试真实近场传输与拒收。融合开发引擎与联网实验单独验收，不使用真实账号、私有音乐或生产服务。仅记录去标识化结果，不提交设备标识、凭据或签名材料。

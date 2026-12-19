@@ -30,8 +30,8 @@ hvigorw --mode module -p module=entry@default -p product=default -p buildMode=de
 | 标签页，独立发送端拖 WAV + LRC + PNG 至艺术家输入框 | 首轮返回 DRAG_FAILED。按[拖放事件文档](https://developer.huawei.com/consumer/cn/doc/harmonyos-references/ts-universal-events-drag-drop/)为搜索框、文本框与多行框显式转交文件，复测进入预览。采用后 5 项含歌名、艺术家、专辑、同步歌词、192 × 192 封面。未执行写入前原件不变 | [来源及建议](screenshots/drag-tags.png) |
 | 两首 WAV、两个歌词文件和一张封面乱序拖入 | 本批下拉框逐首查看，秋日只显示自己的 TTML，另一首显示 LRC 和 PNG。切换文件前出现放弃确认，选继续编辑后修改和封面均保留 | [TTML](screenshots/drag-ttml.png) |
 | 同一首歌附同名 LRC 和 TTML | 不默认选歌词，指定第二项才解析出 00:01.20。采纳后再拖 LRC 至歌词编辑区，提示保留编辑稿，返回仍为原 TTML 的内容 | [冲突](screenshots/drag-conflict.png) · [选定 TTML](screenshots/drag-choice.png) |
-| 从模拟器桌面拖入有封面、多值艺术家的合成 FLAC，再拖入 PNG | 提示已有封面并保留，不能用匹配覆盖。未申请额外系统文件权限 | [保留封面](screenshots/drag-preserve.png) |
-| 桌面目录 MWB-Drag 拖至标签页与转码页 | 选择仅本次，授权目录内识别 2 首和同名 LRC。已有歌词保留。默认库仍为 MWB-Audio，输出仍为 MWB-Guard。转码页显示两首，当前 FLAC 预设跳过相同规格的一首 | [默认位置](screenshots/drag-folder.png) · [目录转码](screenshots/drag-folder-transcode.png) |
+| 从模拟器桌面拖入有封面的合成 FLAC，再拖入 PNG | 提示已有封面并保留，不能用匹配覆盖。未申请额外系统文件权限 | [保留封面](screenshots/drag-preserve.png) |
+| 桌面目录 MWB-Drag 拖至标签页与转码页 | 选择仅本次，授权目录内识别 2 首和同名 LRC。含两位艺术家的“潮汐”保留了已有歌词。默认库仍为 MWB-Audio，输出仍为 MWB-Guard。转码页显示两首，当前 FLAC 预设跳过相同规格的一首 | [默认位置](screenshots/drag-folder.png) · [目录转码](screenshots/drag-folder-transcode.png) |
 | 转码页独立发送端一次拖两首 WAV | 保留 FLAC 预设，未点击开始时无新任务。仅勾选本批 2 首，显示全部后选中 2 / 7。发现虚拟列表曾沿用旧标题，修复为读取每次重绑定的 RepeatItem，复测标题、勾选与试听目标均正确 | [本次拖入](screenshots/drag-transcode.png) |
 | 整轨与 CUE 一起拖入，或对选中的整轨单拖 CUE | 两种方式均得到两轨预览，用户确认后分轨。另拖引用上级路径的 CUE，提示不匹配，未执行读取或写入该路径 | [分轨预览](screenshots/drag-cue.png) |
 

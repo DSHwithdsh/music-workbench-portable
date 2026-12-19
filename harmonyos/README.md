@@ -4,6 +4,20 @@
 
 [技术可行性](docs/feasibility.md) · [三端对照](docs/parity.md) · [验收记录](../validation/harmonyos-v0.1.0/README.md)
 
+## 当前可用
+
+- 原生窗口有七页，支持跟随系统、红白浅色和红黑深色。Ctrl+1 到 Ctrl+7 切换页面，Ctrl+O 添加文件，Ctrl+Shift+O 扫描目录，Ctrl+P 播放或暂停。[两套主题实拍](../validation/harmonyos-v0.1.0/screenshots.md)
+- 通过系统选择器或桌面拖放打开音频和文件夹。应用按系统方式安装，音乐库和输出目录各自授权。新目录可仅本次使用，也可指定一个默认库。断开后提示重连或选择其他目录，保留原有默认值，绝不静默切换输出路径。[存储与后台实测边界](docs/power-storage.md)
+- **本地转码**接收一首、多首、目录，拖入时保留预设，只选本批，点击开始后才入队。WAV、FLAC、ALAC 互转，系统编码器可用时可导出 AAC-LC 和 MP3。支持重采样、位深、命名预设和整轨分轨。将一个 CUE 与明确授权的 WAV 或 FLAC 整轨一起拖入，先预览再开始。
+- **标签与歌词**可把音频、LRC、TTML、PNG 或 JPEG 一同拖入。优先核对同目录和同名，冲突需手选。建议值来自歌词头、文件名或本地库的唯一对应版本，人工决定是否填入编辑稿。可以逐首核对并另存副本。已有封面、多值和手工修改受保护。[拖放验收](../validation/harmonyos-v0.1.0/desktop-input.md)
+- 音乐库支持目录扫描、专辑、排序、筛选、试听、查重和复制归档。可启停曲库统计。支持系统分享，7.0 上按设备能力启用沉浸光感和碰一碰的触点验证。[跨设备实测条件](../validation/harmonyos-v0.1.0/harmonyos-7.md)
+
+## 已知边界
+
+搜索与发现可检索本地曲库和离线解析 Apple Music 链接。产品包未请求网络权限，未接通 AMDL、账号登录、在线匹配、Navidrome、SFTP、SMB 或更新下载。[同机融合开发引擎方案和单独的合成 HTTPS 实验](docs/amdl-local.md)有独立验证程序，不随产品安装。当前不提供响度标准化、无人值守批量改签或原位写回。仅对可承载原始元数据的组合导出，失败会中止任务。
+
+两代 PC 模拟器仅使用合成数据。真机签名、扬声器实际听感、USB 热插拔、折叠形态、锁屏长任务和手机实际碰传仍需实体设备。大文件需要预留内置临时空间和目标目录空间。输出复制被强行中止后，请按任务记录检查未完成副本。
+
 ## 构建
 
 在本目录执行。已验证 macOS ARM64 上的 DevEco Studio 26.0.0.865 及随附 HarmonyOS SDK 26.0.0.105。宿主还需 Python 3、curl、tar。还需可用的 make 和 C/C++ 命令行工具。首次联网准备约 14 MiB 的[开源依赖](docs/media.md)。已缓存源包可传 `--offline`，同时把 `MWB_SOURCE_CACHE` 设为三个原始压缩包所在目录。
@@ -16,3 +30,26 @@ bash tools/build.sh
 若源码存放在 exFAT 卷，可将环境变量 `MWB_BUILD_ROOT` 设为同一外置盘上一个**专用空 APFS 目录**（可以是已挂载的 APFS 稀疏映像内目录），脚本将在那里隔离镜像源码、缓存、临时目录和构建输出。`project/` 是可重新生成的副本，每次构建同步源文件。不要指向用户原有项目。开发环境路径不写入版本库。
 
 使用 DevEco Studio 时依次运行 `python3 tools/prepare.py`、`python3 tools/build_media.py`，再打开 `harmonyos/` 文件夹同步项目。设备管理器选择 HarmonyOS PC/2in1。调试包路径为 `entry/build/default/outputs/default/entry-default-unsigned.hap`。真机在本地为本应用配置签名，禁止提交证书、Profile、私钥、口令和带签名配置的 build-profile。没有项目所有者确认不打正式标签、不发行安装包。
+
+## 宿主回归
+
+建议在支持符号链接的专用源码副本运行。先设置上文的 `DEVECO_HOME` 和 `MWB_SOURCE_CACHE`，再设置构建输出位置。首次运行工具链可能单独准备包管理器。`--offline` 作用于已校验的三份媒体源包。
+
+```sh
+export MWB_TEST_ROOT="$PWD/build/host-tests"
+export MWB_REFERENCE_ROOT="$(git rev-parse --show-toplevel)"
+export MWB_TEST_FFMPEG="$(command -v ffmpeg)"
+MWB_LONG_TEST=1 bash tools/test.sh --offline
+```
+
+使用 Git 完整历史时，参考测试从两个固定发行提交提取纯函数。源码归档内没有 Git 历史时，请省略 `MWB_REFERENCE_ROOT`。独立 FFmpeg 只用于宿主回归，设备包不启动命令行程序。见[媒体构建及源包许可](docs/media.md)和[全套验证记录](../validation/harmonyos-v0.1.0/README.md)。
+
+## 目录
+
+| 目录 | 内容 |
+| --- | --- |
+| `entry/src/main/ets/core` | 领域模型、命名、预设、匹配、CUE、安全恢复、工作台状态 |
+| `entry/src/main/ets/adapters` | 文件授权、播放、分享、窗口、偏好设置、任务队列和日志 |
+| `entry/src/main/ets/pages` 与 `ui` | 桌面导航与 ArkUI 交互 |
+| `entry/src/main/cpp` | C++17 媒体处理、平台编码器与 Node-API 边界 |
+| `tools` 与 `tests` | 构建、包检查、宿主回归以及独立的模拟器验证程序 |
