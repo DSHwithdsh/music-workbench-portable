@@ -4,6 +4,16 @@ Music 工作台把 AMDL 下载、fre:ac 本地转码、标签与歌词编辑放�
 
 接手开发请从 [维护交接](HANDOVER.md) 开始。这里列有两套源码的模块入口、可运行的测试、构建依赖和仍需真机复核的问题。[AI 协作入口](AGENTS.md) · [发布与校验](docs/releasing.md)
 
+## macOS 0.4.1 开发分支
+
+当前公开的 Mac 正式版是下方的 **0.4.0**。本分支在准备 0.4.1，尚未向用户推送更新。普通使用只需 DMG。要试用 Navidrome，请先从「扩展中心」选择配套的 1.1.0 ZIP，核对新权限后再启用。候选组件尚未开放在线安装。
+
+- 可以连接已有的 Navidrome，或在这台 Mac 上单独部署服务器。
+- 新增歌单、收藏、评分和统计。同步文件前先预览，支持本机、SMB 和 SFTP。
+- 服务器助手是可选附件，须单独安装、配对并授权。
+
+[Mac 更新内容](CHANGELOG-v0.4.1.md#apple-silicon-mac) · [使用说明](macos-v0.3/Mac使用说明.txt) · [独立助手](macos-v0.3/tools/navidrome_assistant/README.md) · [候选版验收](validation/macos-v0.4.1/README.md)
+
 ## macOS 0.4.0 正式版
 
 [下载 Apple Silicon DMG](https://github.com/DSHwithdsh/music-workbench-portable/releases/download/v0.4.0%2Bmacos/MusicWorkbench-0.4.0-arm64.dmg) · [Mac 发布页](https://github.com/DSHwithdsh/music-workbench-portable/releases/tag/v0.4.0%2Bmacos) · [文件大小与 SHA-256](validation/releases/v0.4.0+macos.json)
@@ -12,7 +22,7 @@ Music 工作台把 AMDL 下载、fre:ac 本地转码、标签与歌词编辑放�
 - 拖入音乐或 CUE 预览，按歌名转码，支持单独的歌词目录和批量内嵌 LRC。
 - 普通使用只需 DMG。要连接已有的 Navidrome 服务器，请在「扩展中心」下载并启用组件，也可选择[配套的 ZIP](https://github.com/DSHwithdsh/music-workbench-portable/releases/download/v0.4.0%2Bmacos/mw-ext-navidrome-1.0.0-macos-arm64.zip)。自动发送 FLAC 默认关闭。
 
-[Mac 更新内容](CHANGELOG-v0.4.0.md#apple-silicon-mac) · [安装说明](macos-v0.3/Mac安装说明.txt) · [使用说明](macos-v0.3/Mac使用说明.txt) · [版本对照与验收](validation/macos-v0.4.0/README.md)
+[Mac 更新内容](CHANGELOG-v0.4.0.md#apple-silicon-mac) · [安装说明](https://github.com/DSHwithdsh/music-workbench-portable/blob/cf75efc8c2ad00f9d109e027a859b8a2ef5e58b2/macos-v0.3/Mac安装说明.txt) · [使用说明](https://github.com/DSHwithdsh/music-workbench-portable/blob/cf75efc8c2ad00f9d109e027a859b8a2ef5e58b2/macos-v0.3/Mac使用说明.txt) · [版本对照与验收](validation/macos-v0.4.0/README.md)
 
 ## 历史双端版 0.3.4
 

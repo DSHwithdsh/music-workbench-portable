@@ -4,7 +4,7 @@
 
 ## 两端的源码有多少相同
 
-对照 [Windows 正式版](https://github.com/DSHwithdsh/music-workbench-portable/tree/95dc59f41551221fd5b7d5ae0a5c0f763698c027/extensions/navidrome) 与 [Mac 候选版](../../macos-v0.3/extensions/navidrome)，12 个同名 Python 模块中有 2 个逐字节相同。[Windows 分支后续提交](https://github.com/DSHwithdsh/music-workbench-portable/commit/5070ae5ae26c22251f62721caaff1c4d0edc6dbc)只补充交接和验收资料。
+对照 [Windows 正式版](https://github.com/DSHwithdsh/music-workbench-portable/tree/95dc59f41551221fd5b7d5ae0a5c0f763698c027/extensions/navidrome) 与 [Mac 候选版](https://github.com/DSHwithdsh/music-workbench-portable/tree/336cd336ac5aa1c69937dba2c16ee8f60ec33331/macos-v0.3/extensions/navidrome)，12 个同名 Python 模块中有 2 个逐字节相同。[Windows 分支后续提交](https://github.com/DSHwithdsh/music-workbench-portable/commit/5070ae5ae26c22251f62721caaff1c4d0edc6dbc)只补充交接和验收资料。
 
 | 模块 | 主要差异 |
 | --- | --- |
