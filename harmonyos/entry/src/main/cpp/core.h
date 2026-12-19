@@ -1,6 +1,63 @@
 #pragma once
+
+#include <array>
+#include <atomic>
+#include <condition_variable>
+#include <cstdint>
+#include <mutex>
 #include <string>
+#include <vector>
 
 namespace mw {
+constexpr size_t FieldCount = 9;
+// The order is part of the local Node-API contract. Empty edit means keep, never clear.
+constexpr std::array<const char*, FieldCount> Fields = {
+    "TITLE", "ARTIST", "ALBUM", "ALBUMARTIST", "TRACKNUMBER",
+    "DISCNUMBER", "DATE", "GENRE", "LYRICS"
+};
+using Edits = std::array<std::string, FieldCount>;
+
+struct Info {
+    std::string stamp;
+    std::string format;
+    int sampleRate = 0;
+    int bits = 0;
+    int channels = 0;
+    int bitrate = 0;
+    int64_t durationMs = 0;
+    int64_t size = 0;
+    int covers = 0;
+    std::array<std::vector<std::string>, FieldCount> fields;
+};
+
+class Control {
+public:
+    void checkpoint(int percent);
+    void cancel();
+    void pause(bool enabled);
+    int percent() const { return progress.load(); }
+private:
+    std::mutex mutex;
+    std::condition_variable changed;
+    std::atomic<int> progress{0};
+    bool paused = false;
+    bool cancelled = false;
+};
+
+struct Request {
+    int source;
+    int scratchDir;
+    int destinationDir;
+    std::string stamp;
+    std::string mode; // flac, wav, tags or lrc
+    std::string stem;
+    int compression = 5;
+    Edits edits{};
+};
+
 std::string versions();
-}
+std::string stamp(int fd);
+Info inspect(int fd);
+std::vector<uint8_t> cover(int fd);
+std::string process(const Request& request, Control& control);
+} // namespace mw

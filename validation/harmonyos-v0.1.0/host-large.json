@@ -1,0 +1,15 @@
+{
+  "seconds": 600,
+  "source_bytes": 345600044,
+  "stereo_pcm_s24le_sha256": "e1a6e88fb6e300ff9e347739b3ade7ecf877595fce907ff24046d64e4bd2c555",
+  "flac": {
+    "elapsed_seconds": 3.448,
+    "size_bytes": 54653956
+  },
+  "wav": {
+    "elapsed_seconds": 3.366,
+    "size_bytes": 345600044
+  },
+  "verified": true,
+  "peak_child_rss_bytes": 3309568
+}

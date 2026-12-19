@@ -1,0 +1,166 @@
+#include "internal.h"
+#include <fileref.h>
+#include <flacproperties.h>
+#include <mp4properties.h>
+#include <mpegproperties.h>
+#include <opusproperties.h>
+#include <tfilestream.h>
+#include <tpropertymap.h>
+#include <tvariant.h>
+#include <wavpackproperties.h>
+#include <wavproperties.h>
+#include <algorithm>
+
+namespace mw {
+namespace {
+int duplicate(int fd)
+{
+    OwnedFd copy(dup(fd));
+    require(copy.get() >= 0 && lseek(copy.get(), 0, SEEK_SET) == 0, "无法定位音频数据");
+    return copy.release();
+}
+
+// FileStream closes the duplicate. ArkTS keeps ownership of the original descriptor.
+class AudioFile {
+public:
+    explicit AudioFile(int fd, bool writable = false)
+        : stream(duplicate(fd), !writable), file(&stream, true, TagLib::AudioProperties::Fast)
+    {
+        require(stream.isOpen() && !file.isNull() && file.audioProperties(), "无法识别音频格式或标签");
+    }
+    TagLib::FileStream stream;
+    TagLib::FileRef file;
+};
+
+using Pictures = TagLib::List<TagLib::VariantMap>;
+Pictures artwork(TagLib::FileRef& file)
+{
+    if (!file.complexPropertyKeys().contains("PICTURE")) return {};
+    return file.complexProperties("PICTURE");
+}
+
+std::string identify(TagLib::AudioProperties* audio, int& bits)
+{
+    if (auto f = dynamic_cast<TagLib::FLAC::Properties*>(audio)) {
+        bits = f->bitsPerSample();
+        return "FLAC";
+    }
+    if (auto w = dynamic_cast<TagLib::RIFF::WAV::Properties*>(audio)) {
+        bits = w->bitsPerSample();
+        return "WAV";
+    }
+    if (auto m = dynamic_cast<TagLib::MP4::Properties*>(audio)) {
+        if (m->codec() == TagLib::MP4::Properties::ALAC) {
+            bits = m->bitsPerSample();
+            return "ALAC";
+        }
+        return m->codec() == TagLib::MP4::Properties::AAC ? "AAC" : "M4A";
+    }
+    if (auto wv = dynamic_cast<TagLib::WavPack::Properties*>(audio)) {
+        bits = wv->bitsPerSample();
+        return "WavPack";
+    }
+    if (dynamic_cast<TagLib::Ogg::Opus::Properties*>(audio)) return "Opus";
+    if (dynamic_cast<TagLib::MPEG::Properties*>(audio)) return "MP3";
+    throw std::runtime_error("暂不支持此音频格式");
+}
+
+void verifyTags(int output, const TagLib::PropertyMap& desired, const Pictures& covers)
+{
+    AudioFile result(output);
+    const auto props = result.file.properties();
+    for (const auto* key : Fields) {
+        // A container may add a DATE tag or normalize a blank field, but no requested value may disappear.
+        if (!desired.value(key).isEmpty()) {
+            require(props.value(key) == desired.value(key), "目标格式无法完整保留标签，已停止输出");
+        }
+    }
+    const auto after = artwork(result.file);
+    require(after.size() == covers.size(), "封面数量发生变化，已停止输出");
+    auto cursor = after.begin();
+    for (const auto& picture : covers) {
+        require(picture.value("data").toByteVector() == cursor->value("data").toByteVector(),
+            "封面校验失败，已停止输出");
+        ++cursor;
+    }
+}
+} // namespace
+
+Info inspect(int fd)
+{
+    Info info{};
+    info.stamp = stamp(fd);
+    info.size = fileStatus(fd).st_size;
+    AudioFile source(fd);
+    auto* audio = source.file.audioProperties();
+    info.format = identify(audio, info.bits);
+    info.sampleRate = audio->sampleRate();
+    info.channels = audio->channels();
+    info.durationMs = audio->lengthInMilliseconds();
+    info.bitrate = audio->bitrate();
+    require(info.channels > 0 && info.sampleRate > 0 && info.durationMs > 0, "音频流为空或已损坏");
+    const auto props = source.file.properties();
+    for (size_t i = 0; i < FieldCount; ++i) {
+        size_t length = 0;
+        for (const auto& value : props.value(Fields[i])) {
+            auto utf8 = value.to8Bit(true);
+            length += utf8.size();
+            require(length <= (i == FieldCount - 1 ? 1024u * 1024 : 65536u) &&
+                    info.fields[i].size() < 256, "标签长度超出限制");
+            if (!utf8.empty()) info.fields[i].push_back(std::move(utf8));
+        }
+    }
+    info.covers = static_cast<int>(artwork(source.file).size());
+    require(stamp(fd) == info.stamp, "读取时文件已变化，请重新导入");
+    return info;
+}
+
+std::vector<uint8_t> cover(int fd)
+{
+    AudioFile source(fd);
+    const auto pictures = artwork(source.file);
+    for (const auto& picture : pictures) {
+        const auto data = picture.value("data").toByteVector();
+        if (data.size() > 0 && data.size() <= 12 * 1024 * 1024) {
+            return {data.data(), data.data() + data.size()};
+        }
+    }
+    return {};
+}
+
+void copyTags(int source, int output, const Edits& edits, bool editing)
+{
+    AudioFile original(source);
+    const auto before = original.file.properties();
+    const auto covers = artwork(original.file);
+    TagLib::PropertyMap desired;
+    if (editing) {
+        desired = before;
+    } else {
+        for (const char* field : Fields) {
+            if (before.contains(field)) desired.replace(field, before.value(field));
+        }
+    }
+    for (size_t i = 0; i < edits.size(); ++i) {
+        if (edits[i].empty()) continue;
+        require(editing && edits[i].find('\0') == std::string::npos &&
+                edits[i].size() <= (i == FieldCount - 1 ? 1024u * 1024 : 4096u), "修改的标签无效");
+        require(before.value(Fields[i]).size() <= 1, "多值字段受保护，请保留原值");
+        desired.replace(Fields[i], TagLib::StringList(TagLib::String(edits[i], TagLib::String::UTF8)));
+    }
+    if (desired.isEmpty() && covers.isEmpty()) return;
+    {
+        AudioFile target(output, true);
+        require(!target.stream.readOnly(), "暂存文件不可写");
+        const auto rejected = target.file.setProperties(desired);
+        for (const char* field : Fields) {
+            require(!rejected.contains(field), "目标容器不支持此标签，已停止输出");
+        }
+        if (!editing && !covers.isEmpty()) {
+            require(target.file.setComplexProperties("PICTURE", covers), "目标容器无法保存封面");
+        }
+        require(target.file.save(), "无法写入副本标签");
+    }
+    verifyTags(output, desired, covers);
+}
+} // namespace mw

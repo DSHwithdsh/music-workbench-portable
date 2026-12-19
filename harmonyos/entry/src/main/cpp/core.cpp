@@ -1,6 +1,9 @@
-#include "core.h"
+#include "internal.h"
 #include <FLAC/format.h>
 #include <taglib.h>
+#include <algorithm>
+#include <cerrno>
+#include <fcntl.h>
 
 namespace mw {
 std::string versions()
@@ -9,4 +12,185 @@ std::string versions()
         std::to_string(TAGLIB_MAJOR_VERSION) + "." + std::to_string(TAGLIB_MINOR_VERSION) +
         "." + std::to_string(TAGLIB_PATCH_VERSION);
 }
+
+void Control::checkpoint(int percent)
+{
+    std::unique_lock<std::mutex> lock(mutex);
+    changed.wait(lock, [this] { return !paused || cancelled; });
+    require(!cancelled, "任务已取消");
+    progress.store(std::clamp(percent, 0, 100));
 }
+
+void Control::pause(bool enabled)
+{
+    std::lock_guard<std::mutex> lock(mutex);
+    paused = enabled;
+    changed.notify_all();
+}
+
+void Control::cancel()
+{
+    std::lock_guard<std::mutex> lock(mutex);
+    cancelled = true;
+    changed.notify_all();
+}
+
+struct stat fileStatus(int fd)
+{
+    struct stat status{};
+    require(fstat(fd, &status) == 0, "无法检查文件，请重新授权");
+    return status;
+}
+
+std::string stamp(int fd)
+{
+    const auto status = fileStatus(fd);
+    require(S_ISREG(status.st_mode) && status.st_size > 0, "请选择非空的普通音乐文件");
+#ifdef __APPLE__
+    const auto modified = status.st_mtimespec;
+#else
+    const auto modified = status.st_mtim;
+#endif
+    return std::to_string(status.st_dev) + "/" + std::to_string(status.st_ino) + "/" +
+        std::to_string(status.st_size) + "/" + std::to_string(modified.tv_sec) + "/" +
+        std::to_string(modified.tv_nsec);
+}
+
+void readAt(int fd, void* target, size_t count, int64_t offset)
+{
+    auto bytes = static_cast<uint8_t*>(target);
+    while (count > 0) {
+        const ssize_t n = pread(fd, bytes, count, offset);
+        if (n < 0 && errno == EINTR) continue;
+        require(n > 0, "读取中断或文件已截断");
+        count -= n;
+        bytes += n;
+        offset += n;
+    }
+}
+
+void writeAt(int fd, const void* source, size_t count, int64_t offset)
+{
+    auto bytes = static_cast<const uint8_t*>(source);
+    while (count > 0) {
+        const ssize_t n = pwrite(fd, bytes, count, offset);
+        if (n < 0 && errno == EINTR) continue;
+        require(n > 0, "写入中断，请检查剩余空间和访问权限");
+        count -= n;
+        bytes += n;
+        offset += n;
+    }
+}
+
+namespace {
+void copyFile(int from, int to, Control& control, int start, int end)
+{
+    const int64_t size = fileStatus(from).st_size;
+    require(size > 0, "文件为空");
+    std::vector<uint8_t> buffer(256 * 1024);
+    for (int64_t offset = 0; offset < size;) {
+        control.checkpoint(start + static_cast<int>(double(offset) / size * (end - start)));
+        const size_t bytes = std::min<int64_t>(size - offset, buffer.size());
+        readAt(from, buffer.data(), bytes, offset);
+        writeAt(to, buffer.data(), bytes, offset);
+        offset += bytes;
+    }
+    require(fileStatus(to).st_size == size, "输出文件大小校验失败");
+}
+
+int scratch(int directory)
+{
+    static std::atomic<uint64_t> next{0};
+    for (int attempt = 0; attempt < 64; ++attempt) {
+        const auto name = ".mwb-" + std::to_string(getpid()) + "-" + std::to_string(next++);
+        OwnedFd file(openat(directory, name.c_str(), O_RDWR | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0600));
+        if (file.get() < 0 && errno == EEXIST) continue;
+        require(file.get() >= 0, "暂存空间不可用");
+        // A private, unnamed staging file also disappears if the process is terminated.
+        require(unlinkat(directory, name.c_str(), 0) == 0, "无法保护暂存文件");
+        return file.release();
+    }
+    throw std::runtime_error("无法创建独立暂存文件");
+}
+
+void ensureUnchanged(const Request& req)
+{
+    require(stamp(req.source) == req.stamp, "源文件已变化，请重新导入");
+}
+
+void rollbackOwned(int dir, const std::string& name, int fd)
+{
+    struct stat current{}, owned{};
+    if (fstat(fd, &owned) == 0 && fstatat(dir, name.c_str(), &current, AT_SYMLINK_NOFOLLOW) == 0 &&
+        current.st_dev == owned.st_dev && current.st_ino == owned.st_ino && S_ISREG(current.st_mode)) {
+        require(unlinkat(dir, name.c_str(), 0) == 0, "未能移除未完成的副本，请检查输出目录");
+    }
+}
+
+std::string publish(const Request& req, int staged, const std::string& extension, Control& control)
+{
+    require(!req.stem.empty() && req.stem.size() <= 180 && req.stem.front() != '.' &&
+        req.stem.find_first_of("/\\:*?\"<>|") == std::string::npos &&
+        std::none_of(req.stem.begin(), req.stem.end(), [](unsigned char c) { return c < 32; }),
+        "输出文件名无效");
+    for (int i = 0; i < 1000; ++i) {
+        const auto name = req.stem + (i == 0 ? "" : " (" + std::to_string(i + 1) + ")") + extension;
+        const int dir = req.destinationDir;
+        OwnedFd out(openat(dir, name.c_str(), O_CREAT | O_EXCL | O_WRONLY | O_CLOEXEC | O_NOFOLLOW, 0600));
+        if (out.get() < 0 && errno == EEXIST) continue;
+        require(out.get() >= 0, "输出目录不可写，请重新选择目录");
+        try {
+            copyFile(staged, out.get(), control, 85, 99);
+            require(fsync(out.get()) == 0, "输出文件同步失败");
+            ensureUnchanged(req);
+            control.checkpoint(100);
+            return name;
+        } catch (...) {
+            rollbackOwned(dir, name, out.get());
+            throw;
+        }
+    }
+    throw std::runtime_error("同名文件过多，请更换输出目录");
+}
+} // namespace
+
+std::string process(const Request& req, Control& control)
+{
+    control.checkpoint(0);
+    ensureUnchanged(req);
+    require(S_ISDIR(fileStatus(req.destinationDir).st_mode), "请选择输出目录");
+    require(S_ISDIR(fileStatus(req.scratchDir).st_mode), "暂存目录不可用");
+    const Info input = inspect(req.source);
+    OwnedFd stage(scratch(req.scratchDir));
+    const int out = stage.get();
+    std::string extension;
+    if (req.mode == "lrc") {
+        const auto& text = req.edits.back();
+        require(!text.empty() && text.size() <= 1024 * 1024 && text.find('\0') == std::string::npos,
+                "歌词为空、过长或包含无效字符");
+        writeAt(out, text.data(), text.size(), 0);
+        extension = ".lrc";
+    } else if (req.mode == "tags") {
+        require(input.format == "WAV" || input.format == "FLAC", "当前仅支持写入 WAV 或 FLAC 副本");
+        require(std::any_of(req.edits.begin(), req.edits.end(),
+            [](const std::string& value) { return !value.empty(); }), "请先填写要修改的标签");
+        extension = input.format == "FLAC" ? ".flac" : ".wav";
+        copyFile(req.source, out, control, 1, 50);
+        copyTags(req.source, out, req.edits, true);
+        verifyAudioCopy(req.source, out, input.format == "FLAC", control);
+    } else {
+        const bool toFlac = req.mode == "flac";
+        require((toFlac && input.format == "WAV") || (req.mode == "wav" && input.format == "FLAC"),
+            "无损转码支持 WAV 转 FLAC 或 FLAC 转 WAV");
+        require(req.compression >= 0 && req.compression <= 8, "FLAC 压缩等级应为 0 到 8");
+        extension = toFlac ? ".flac" : ".wav";
+        transcode(req.source, out, toFlac, req.compression, control);
+        control.checkpoint(55);
+        copyTags(req.source, out, Edits{}, false);
+        verifyPcm(toFlac ? req.source : out, toFlac ? out : req.source, control);
+    }
+    control.checkpoint(85);
+    ensureUnchanged(req);
+    return publish(req, out, extension, control);
+}
+} // namespace mw

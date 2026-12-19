@@ -1,1 +1,19 @@
+export interface AudioInfo {
+  stamp: string;
+  format: string;
+  sampleRate: number;
+  bits: number;
+  channels: number;
+  bitrate: number;
+  durationMs: number;
+  size: number;
+  covers: number;
+  fields: string[][];
+}
+
 export const versions: () => string;
+export const inspect: (source: number) => Promise<AudioInfo>;
+export const cover: (source: number) => Promise<ArrayBuffer>;
+export const run: (source: number, cache: number, directory: number, id: number, stamp: string, mode: string,
+  stem: string, compression: number, edits: string[]) => Promise<string>;
+export const control: (id: number, action: string) => number;

@@ -1,0 +1,7 @@
+libFLAC 1.5.0  ·  TagLib 2.3.2
+PCM roundtrip (1, 1, 22051, 22051) 897b78765edbd03df3667560c8d3b4bfe797b1b2bad3e34158c1c78e9393fbd8
+PCM roundtrip (2, 2, 44100, 44100) a7a142a4047316325479e14247cade817d9d4d250f0645674dcd4a798f8d8588
+PCM roundtrip (1, 3, 96000, 96000) 9b37f0576cab8e2e39e46440a5ac83afcb26376d9de4d9ad7ad5a7e038630614
+PCM roundtrip (2, 4, 48000, 48000) cfdcd7c8da0f81d65b2bb215f945ccb9582cc74adedba7c0a7813643d85c4ff0
+TagLib multi-value, title, artwork, lyrics, PCM preservation and no-clobber passed
+Pause, resume, cancel, stale input, invalid paths, bad parameters, damaged data passed
