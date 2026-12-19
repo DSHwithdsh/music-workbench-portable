@@ -1,16 +1,17 @@
 # Music 工作台维护交接
 
-## macOS 0.4.1 候选版
+## macOS 0.4.1 已发布
 
-- **发布前需在 GitHub Actions 重新构建并复验独立助手。** 构建 50418615802 中的助手在 macOS 27.2.1 无法启动。本地已修复启动和部分 exFAT 卷上传失败，主程序和扩展无需调整。见 [实机复验](validation/macos-v0.4.1/LOCAL.md)。两种盘上的窗口焦点检查均通过，主程序与曲库的四种组合各通过 313/313。尚未发布。
-- 当前开发分支为 [dev/macos-0.4.1](https://github.com/DSHwithdsh/music-workbench-portable/tree/dev/macos-0.4.1)。基于已发布的 Mac 0.4.0 和主线 `4e061c1`，对照 [Windows 0.4.1](https://github.com/DSHwithdsh/music-workbench-portable/tree/95dc59f41551221fd5b7d5ae0a5c0f763698c027)。Windows 和 Mac 各自打包。Mac 0.4.1 尚未正式发布。
-- [成品源码 336cd33](https://github.com/DSHwithdsh/music-workbench-portable/tree/336cd336ac5aa1c69937dba2c16ee8f60ec33331) 对应 [原候选构建 50418615802](https://github.com/DSHwithdsh/music-workbench-portable/actions/runs/50418615802)。[后续验收脚本](https://github.com/DSHwithdsh/music-workbench-portable/commit/d826e6bfc7df37a1607355c11754b1a0ea434eb3)为临时 Mac 弹出镜像增加等待，[空搜索页补测](https://github.com/DSHwithdsh/music-workbench-portable/commit/3161fe6f10cbbf34bf8e62c560db6adb8ec3d063)核对实际窗口。
-- 主程序 0.4.1（401.1）、可选 Navidrome 扩展 1.1.0、独立服务器助手 1.0.0。对应 [Mac 使用说明](macos-v0.3/Mac使用说明.txt)、[独立助手文档](macos-v0.3/tools/navidrome_assistant/README.md)、[验收详情及复验方法](validation/macos-v0.4.1/README.md)、[候选文件摘要](validation/macos-v0.4.1/candidate.json) 和[发布说明草稿](validation/macos-v0.4.1/RELEASE-NOTES.md)。
+[正式版](https://github.com/DSHwithdsh/music-workbench-portable/releases/tag/v0.4.1%2Bmacos) · [源码 964782a](https://github.com/DSHwithdsh/music-workbench-portable/tree/964782ae665806cb0dba174110fcabdf634b3483) · [六个附件及 SHA-256](validation/releases/v0.4.1+macos.json) · [验收记录](validation/macos-v0.4.1/README.md)
+
+- Apple Silicon，构建号 401.1。仅发布主程序 DMG、可选的 Navidrome 扩展 1.1.0、服务器助手 1.0.0 和三个校验文件。Windows 发布和全局 Latest 未变。
+- [正式构建](https://github.com/DSHwithdsh/music-workbench-portable/actions/runs/50498238030)修复了助手无法启动和部分 exFAT 卷上传失败。请勿使用构建 50418615802 的旧助手。助手单独下载，不随主程序安装。
+- [公开版复验](https://github.com/DSHwithdsh/music-workbench-portable/actions/runs/50501524540)使用 0.4.0 原版更新器在 exFAT 上升级并重启。原设置、音乐、备份、扩展连接及暂停队列保留。新组件安装后需重新启用，必要时由用户确认钥匙串授权。
+- 后续开发从 [dev/macos-0.4.1](https://github.com/DSHwithdsh/music-workbench-portable/tree/dev/macos-0.4.1) 接手。[使用说明](https://github.com/DSHwithdsh/music-workbench-portable/blob/964782ae665806cb0dba174110fcabdf634b3483/macos-v0.3/Mac使用说明.txt) · [服务器助手](https://github.com/DSHwithdsh/music-workbench-portable/blob/964782ae665806cb0dba174110fcabdf634b3483/macos-v0.3/tools/navidrome_assistant/README.md) · [Windows 复验清单](https://github.com/DSHwithdsh/music-workbench-portable/blob/964782ae665806cb0dba174110fcabdf634b3483/validation/macos-v0.4.1/WINDOWS-FOLLOWUP.md)
+
 - `macos-v0.3/src/extension_host.py` 固定扩展摘要。组件变更须先复核并计算新摘要，再构建主程序。`extension_tools_ui.py` 负责本机部署、歌单、同步、回收和配对界面。升级到新组件时不沿用旧权限，需重新启用，连接、队列及原自动目标保留。
 - 更新后，若系统需要重新授权，扩展中心会显示「授权钥匙串」。用户确认前保留原连接和队列，暂停自动入库。请保留原 Mac 用户、钥匙串和工作台数据目录。
 - `macos-v0.3/extensions/navidrome` 下的 `nd_release`、`nd_deploy`、`nd_service` 管理 Apple Silicon 版官方服务和当前用户的 LaunchAgent。`nd_manage` 处理歌单等曲库操作，`nd_sync`、`nd_trees`、`nd_sftp` 处理双向同步，`nd_remote` 连接独立助手。助手由 `build_assistant.py` 单独打包。不要把安装包、助手或用户运行记录放进 DMG。
-- [给 Windows 维护者的复验清单](validation/macos-v0.4.1/WINDOWS-FOLLOWUP.md)列出两套源码的差异。重点是助手发送 FLAC 时传入的取消对象，以及点击同步前复查大量文件消失。此分支没有修改 Windows 代码或发行附件。
-- 正式发布前先取得用户确认。使用 `v0.4.1+macos` 标签，仅附 Mac 的 DMG、两个 ZIP 和三个同名校验文件。保留 Windows 标签与全局 Latest。公开后再用 `storage_probe=true`、`published_probe=true` 与原始构建号复核六个真实附件和旧客户端升级路径。
 
 ## macOS 0.4.0 已发布
 

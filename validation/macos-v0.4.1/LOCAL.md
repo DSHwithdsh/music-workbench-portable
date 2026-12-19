@@ -1,6 +1,6 @@
 # macOS 0.4.1 实机复验
 
-2026 年 12 月 19 日，在 Apple Silicon Mac、macOS 27.2.1 上测试了系统盘 APFS 和 USB 外置盘 exFAT。主程序为 0.4.1（401.1），Navidrome 扩展为 1.1.0，独立助手为 1.0.0。**候选版尚未发布。**
+2026 年 12 月 19 日，在 Apple Silicon Mac、macOS 27.2.1 上测试了系统盘 APFS 和 USB 外置盘 exFAT。主程序为 0.4.1（401.1），Navidrome 扩展为 1.1.0，独立助手为 1.0.0。此页保留发布前的候选版复验。正式包和后续实机结果见[正式版验收](README.md)。
 
 ## 发现并修复的两个问题
 
@@ -36,4 +36,4 @@ python3 -B evidence/test_assistant_upload.py
 python3 -I build_assistant.py --verify build/assistant/mw-nd-assistant-1.0.0-macos-arm64.zip
 ```
 
-系统自带的 Python 3.9.6 已在本机运行工作流中的助手验证命令，启动和初始化均通过。改错临时副本的校验值后，验证程序在解压前拒绝了该副本。正式发布前仍需在 GitHub Actions 运行修改后的工作流，重新构建并复验最终附件。
+系统自带的 Python 3.9.6 已在本机运行工作流中的助手验证命令，启动和初始化均通过。改错临时副本的校验值后，验证程序在解压前拒绝了该副本。已通过[正式构建](https://github.com/DSHwithdsh/music-workbench-portable/actions/runs/50498238030)和[公开版复验](https://github.com/DSHwithdsh/music-workbench-portable/actions/runs/50501524540)。正式版 DMG 和助手与本地候选文件的摘要不同，扩展未变，下载请认准[正式版清单](../releases/v0.4.1+macos.json)。
