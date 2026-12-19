@@ -393,6 +393,13 @@ jobs:
           run-id: ${{ inputs.launcher_runtime_run }}
           name: MusicWorkbench-0.4.1-macOS-arm64
           path: macos-v0.3/build/upgrade-replay
+      - uses: actions/download-artifact@v4
+        if: inputs.storage_probe && inputs.launcher_runtime_run != ''
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.launcher_runtime_run }}
+          name: Navidrome-1.1.0-Mac-features
+          path: macos-v0.3/build/features-replay
       - name: Use the actual Mac 0.4.0 release updater
         if: inputs.storage_probe && inputs.launcher_runtime_run != ''
         uses: actions/checkout@v4
@@ -407,6 +414,9 @@ jobs:
         run: |
           set -euo pipefail
           mv build/upgrade-replay/dist dist
+          cp build/features-replay/assistant/mw-nd-*.zip* dist/
+          (cd dist && shasum -a 256 -c mw-nd-*.zip.sha256 mw-ext-*.zip.sha256)
+          cmp build/features-replay/extension/mw-ext-*.zip.sha256 dist/mw-ext-*.zip.sha256
           export MW_VERIFY_PUBLISHED=${{ inputs.published_probe }}
           if [[ $MW_VERIFY_PUBLISHED == true ]]; then
             PYTHONPATH=src python evidence/verify_public_artifacts.py

@@ -33,7 +33,9 @@ class Tools:
         if section == "deploy":
             self.deployment(shell)
         else:
-            self.tabs = ttk.Notebook(shell, style="Studio.TNotebook")
+            # Keep the selected tab at the same height as its neighbours.
+            ttk.Style(top).map("Tools.Studio.TNotebook.Tab", padding=[("selected", self.px(14, 6))])
+            self.tabs = ttk.Notebook(shell, style="Tools.Studio.TNotebook")
             self.tabs.pack(fill="both", expand=True)
             for label, build in (
                 ("曲库与歌单", self.library),
@@ -112,6 +114,8 @@ class Tools:
     def progress(self, data):
         stage = data.get("stage")
         if stage == "download":
+            if not self.meter.winfo_manager():
+                self.meter.pack(fill="x", before=self.primary)
             self.meter["value"] = data["percent"]
             self.correspond("正在下载官方 Mac 安装包   " + str(data["percent"]) + "%", True)
         elif stage == "verify":
@@ -132,6 +136,8 @@ class Tools:
 
         def finish():
             self.applying = self.busy = False
+            if op == "deploy":
+                self.meter.pack_forget()
             self.cancel.configure(state="disabled")
 
         def succeeded(data):
@@ -166,7 +172,6 @@ class Tools:
         self.detail = ttk.Label(page, style="Muted.TLabel", justify="left", wraplength=self.px(800))
         self.detail.pack(anchor="w", pady=self.px(6, 10))
         self.meter = ttk.Progressbar(page, maximum=100)
-        self.meter.pack(fill="x")
         self.primary = self.line(page, 12)
         self.secondary = self.line(page, 9)
         self.foot = ttk.Label(page, style="Muted.TLabel", wraplength=self.px(790))
@@ -268,9 +273,12 @@ class Tools:
                       else "先在本机网页创建管理员，再添加连接。只有此向导部署的实例支持升级，导入和远程连接不受影响。")
             )
         else:
-            if not self.fields.winfo_manager():
+            if data["mode"] in ("existing", "blocked"):
+                self.fields.pack_forget()
+            elif not self.fields.winfo_manager():
                 self.fields.pack(fill="x", before=self.detail)
-            self.subtitle.configure(text="当前未托管本机服务器", style="Muted.TLabel")
+            label = {"existing": "发现已有服务器", "blocked": "请先核对旧数据", "busy": "请更换监听端口"}
+            self.subtitle.configure(text=label.get(data["mode"], "在这台 Mac 上安装"), style="Muted.TLabel")
             self.detail.configure(text=data["detail"])
             if data["mode"] == "new":
                 button(self.primary, "一键部署", lambda: self.deploy("install"), accent=True)
@@ -280,10 +288,11 @@ class Tools:
                     "使用端口 " + str(data["alternate"]),
                     lambda: (self.port.set(str(data["alternate"])), self.deploy("probe")),
                 )
-            button(self.primary, "连接已有服务器", self.connect_existing, pad=self.px(6))
+            existing = data["mode"] == "existing"
+            button(self.primary, "连接已有服务器", self.connect_existing, accent=existing, pad=0 if existing else self.px(6))
             self.foot.configure(text="已有服务器只需添加连接。组件不会接管、卸载或升级由其他方式安装的实例。")
-        button(self.secondary, "刷新状态", lambda: self.deploy("probe"), side="right")
-        self.status(data.get("detail") or "已核对本机部署记录。")
+        button(self.secondary if owned else self.primary, "刷新状态", lambda: self.deploy("probe"), side="right")
+        self.status((data.get("detail") or "已核对本机部署记录。") if owned else "")
 
     def connect_owned(self):
         if not self.busy:
@@ -550,6 +559,15 @@ class Tools:
         )
         self.diff.configure(selectmode="extended")
         self.diff.bind("<Double-1>", self.detail_diff)
+        self.diff.bind("<Command-ButtonPress-1>", self.toggle_diff)
+
+    def toggle_diff(self, event):
+        item = self.diff.identify_row(event.y)
+        if item:
+            self.diff.focus_set()
+            self.diff.focus(item)
+            self.diff.selection_toggle(item)
+            return "break"
 
     def read_binding(self):
         self.request("sync", self.binding_info, action="status")
@@ -638,7 +656,7 @@ class Tools:
                 f"其中新增 {data['safe']}    可记录相同项 {data['equal']}    {data['elapsed']} 秒"
             )
         self.notice.configure(text=text, style="Error.Muted.TLabel" if data["blocked"] else "Success.Muted.TLabel")
-        self.status(f"第 {data['offset'] // 200 + 1} 页，最多显示 200 项。按 Ctrl 或 Shift 可多选。")
+        self.status(f"第 {data['offset'] // 200 + 1} 页，最多显示 200 项。按住 ⌘ 点选多项，按住 Shift 连选。")
 
     def detail_diff(self, event):
         item = self.diff.identify_row(event.y)

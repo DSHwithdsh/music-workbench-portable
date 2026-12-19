@@ -154,6 +154,7 @@ def exercise(work, server, package, output):
             assert tools.server["mode"] == "existing" and not tools.server["owned"]
             assert not any(w.cget("text") in ("一键部署","卸载…","检查服务器更新")
                            for w in widgets(tools.top) if isinstance(w, ttk.Button))
+            assert not tools.fields.winfo_manager() and not tools.meter.winfo_manager()
             screenshot("server")
             tools.close()
             click(c.panel, "曲库管理与同步")
@@ -190,6 +191,17 @@ def exercise(work, server, package, output):
                     click(view, "比较差异")
                     wait("comparison", lambda: not tools.busy and tools.plan.get("token"))
                     assert tools.plan["safe"] >= 1 and not list(source.rglob("*.flac"))
+                    root.update()
+                    first = tools.diff.get_children()[0]
+                    box = tools.diff.bbox(first)
+                    assert box
+                    from types import SimpleNamespace
+                    event = SimpleNamespace(y=box[1]+box[3]//2)
+                    assert tools.diff.bind("<Command-ButtonPress-1>")
+                    tools.toggle_diff(event)
+                    assert tools.diff.selection() == (first,)
+                    tools.toggle_diff(event)
+                    assert not tools.diff.selection()
                     screenshot("sync")
                     click(view, "解除绑定")
                     wait("unbind", lambda: not tools.busy and not tools.binding["bound"])
@@ -203,6 +215,12 @@ def exercise(work, server, package, output):
                     wait("unpaired", lambda: not tools.busy)
                     assert "尚未配对" in tools.output.get("1.0","end")
                     screenshot("assistant")
+                    if app.native_glass:
+                        assert app.native_glass.set_appearance("dark")
+                        root.update()
+                        app.native_glass.sync()
+                        screenshot("assistant-dark")
+                        assert app.native_glass.set_appearance("system")
             tools.close()
             assert c.tools_window is None
             c.pause_button.invoke()
@@ -238,7 +256,7 @@ def exercise(work, server, package, output):
     return dict(install_enable=True, verified_login=True, track_cancel=True, album_send=True,
                 confirmed_search=True, automatic_off_by_default=True, paused_queue_restored=True,
                 external_instance_not_managed=True, library_and_playlists=True, preview_without_copy=True,
-                stale_zip_reauthorization=True, recycle_sftp_assistant_tabs=True, native_album=native_album, worker_exit=True, picker_and_confirmation_prompts="mocked")
+                stale_zip_reauthorization=True, command_multi_select=True, recycle_sftp_assistant_tabs=True, native_album=native_album, worker_exit=True, picker_and_confirmation_prompts="mocked")
 
 
 def main():

@@ -26,7 +26,7 @@ from mac_vault import ScopedVault
 from music_core import ROOT, Settings, atomic_json
 
 
-NAVIDROME_SHA256 = "b379cbfd0ee008fef903cbc2e35c5d8bd3af8eb23e4dad5b8121b6d9bb4c0b60"
+NAVIDROME_SHA256 = "918e77a72152c21e3b09dd9f319da2d9e88120e601f35e645bf39730cc15bf2e"
 NAVIDROME = dict(id="navidrome", version="1.1.0", platform="macos-arm64", api=1,
                   modules=["nd_api", "nd_files", "nd_release", "nd_service", "nd_deploy", "nd_manage",
                            "nd_trees", "nd_sftp", "nd_remote", "nd_sync", "nd_engine", "nd_worker"],
