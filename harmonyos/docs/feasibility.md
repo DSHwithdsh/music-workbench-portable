@@ -1,0 +1,42 @@
+# HarmonyOS PC 可行性与架构决策
+
+调研日期 2026-12-19。目标为 MateBook Pro、MateBook Fold 等运行原生 HarmonyOS 的电脑。平台文档说明可用接口，交叉编译说明目标文件可生成，模拟器和实体机器分别记录。某台设备能否访问某个目录、支持某种音频编码，最终都要在该设备上确认。
+
+## 版本与开发机
+
+- 华为[模块配置](https://developer.huawei.com/consumer/cn/doc/harmonyos-guides/module-configuration-file/)和[电脑适配指南](https://developer.huawei.com/consumer/cn/doc/best-practices/bpta-pc-guide/)将 PC/2in1 对应到 `deviceTypes: ["2in1"]`。仅声明该设备类型，使用 Stage、UIAbility、ArkUI 和系统自由窗口。适配选择见[自由窗口布局](https://developer.huawei.com/consumer/cn/doc/harmonyos-guides/application-adaptation-freeform-window/)。
+- [26.0.1 概览](https://developer.huawei.com/consumer/cn/doc/harmonyos-releases/overview-2601/)将 26.0.1 列为用于新增特性的增量版。[26.0.0 配套表](https://developer.huawei.com/consumer/cn/doc/harmonyos-releases/deveco-studio-new-features-2600/)与当前实际安装相符。[升级指导](https://developer.huawei.com/consumer/cn/doc/doccenter-release-notes/upgrade-adaptation)给出 HarmonyOS 7.0 对应 API 26.0.0。使用现有 Release 工具，避免依赖增量版专有接口。
+- macOS 27.2.1、Apple M4、16 GiB，已找到 DevEco Studio 26.0.0.865、SDK 26.0.0.105、Hvigor 6.26.9、ohpm 26.0.0.630、Node 24.14.1、JBR 25.0.2、CMake 3.28.2、SDK Clang 15.0.4 与 hdc 3.2.0f。可在本机使用配套命令行工具。构建、解压、测试及新增模拟器磁盘均放外置卷。exFAT 会生成 AppleDouble 并影响 Git 索引及符号链接，使用外置卷上的 APFS 稀疏映像构建。
+- 目标 API 26.0.0，拟定兼容下限 HarmonyOS 6.0.0（API 20），首个 ABI `arm64-v8a`。这是工程配置。华为[模拟器 CLI](https://developer.huawei.com/consumer/cn/doc/harmonyos-guides/ide-emulator-command-line/)在本机列出了 6.0.0 至 7.0.0 的 2in1 镜像，MateBook Pro 的默认规格为 3120 × 2080、304 dpi。具体覆盖以[验收](../../validation/harmonyos-v0.1.0/README.md)为准。
+
+## 依赖选择
+
+| 项目 | 证据与结论 | 0.1.0 决策 |
+| --- | --- | --- |
+| Python | [官方开发语言](https://developer.huawei.com/consumer/cn/doc/guidebook/programming-language1-0000002593254720/)列出 ArkTS 与 C/C++ 互操作。本机 SDK arm64 sysroot 无 libpython。[CPython 交叉构建](https://docs.python.org/3/using/configure.html#cross-compiling-options)还需构建机 Python、目标配置和各扩展模块。仓库 `music_app.py`、`music_tags.py`、`music_core.py` 分别依赖 Tk、Mutagen、外部进程 | 未验证可内嵌 CPython，不能假设系统 Python、Tk 或既有可执行文件可用。Python 只用于开发机生成合成媒体和对照测试 |
+| Native | [华为 Node-API](https://developer.huawei.com/consumer/cn/doc/harmonyos-references/napi/)与 SDK 的 `native/build/cmake/ohos.toolchain.cmake`、`napi/native_api.h`、`libace_napi.z.so` | CMake 构建随 HAP 发布的共享库。ArkTS 创建授权文件描述符，工作线程处理音频，结果返回 UI 线程。工作线程不访问 ArkUI 或 JS 对象 |
+| FLAC | [Xiph 官方源码及摘要](https://www.xiph.org/downloads/) 1.5.0，SHA-256 `f2c1c76592a82ffff8413ba3c4a1299b6c7ab06c734dee03fd88630485c2b920`。本机 SDK arm64 工具链编出 libFLAC.a | 使用 libFLAC 的流式 API，关闭 Ogg、命令行程序、示例和测试。只链接库目标。保留 COPYING.Xiph |
+| TagLib | [上游 API](https://taglib.org/api/)提供 C++ 多格式标签读写，双许可证。官方 2.3.2 源包自带 utf8cpp，SDK CMake 编出 AArch64 libtag.so，依赖 SDK 的 libz、libc++_shared、libc。`tfilestream.cpp` 的文件描述符构造收尾会 fclose | 在授权 fd 的副本上读取，不依赖传统绝对路径。写入仅在独立副本尝试，需逐格式验证多值、封面、歌词和音频完整性。保留许可和对应源包定位信息 |
+| FFmpeg | [上游发行](https://www.ffmpeg.org/download.html)与[链接及分发说明](https://www.ffmpeg.org/legal.html)。现有两端调用不同平台的可执行文件。SDK sysroot 无预装 FFmpeg | 单独验证精简库的交叉构建，关闭网络和外部自动探测。未完成装载、逐编解码器回归和许可交付前，不打入主程序。构建参数中的目标系统分支不能证明通用 Linux 二进制兼容 |
+| fre:ac | 两标签的 `freac_engine.FORMATS`、`_boca_args`、`render` 与 [BoCA 组件开发套件](https://freac.org/downloads-mainmenu-33/361-component-development-kit)。现有实现依赖工作进程、BoCA 组件及外部编码器。Mac 包含 freac-1.1.7、fdk-aac-2.0.3 许可资料 | 复用预设标识与校验；移植整套程序还涉及 smooth、BoCA、插件查找、每个编码器的 ABI 和分发条款，未证明在 PC 可运行 |
+| 编解码 | [AVCodec 官方格式表](https://developer.huawei.com/consumer/cn/doc/harmonyOS-guides/avcodec-support-formats/)列出 AAC、FLAC、MP3 编解码，ALAC 解码自 API 22 起，未列 ALAC 编码。容器和编解码器是不同能力，M4A 后缀不能判定为 AAC | 系统能力依机型而变。先通过 WAV 整数 PCM 与 libFLAC 独立工作。系统转码用 [AVTranscoder](https://developer.huawei.com/consumer/cn/doc/harmonyOS-guides/using-avtranscoder-for-transcodering/) 的真实回调验收，失败明示。ALAC 编码另评估 |
+| 播放、元数据 | [AVPlayer](https://developer.huawei.com/consumer/cn/doc/HarmonyOS-guides/using-avplayer-for-playback/)提供 fdSrc、prepare/play/pause/seek/setVolume、状态与进度事件。[AVMetadataExtractor](https://developer.huawei.com/consumer/cn/doc/HarmonyOS-guides/avmetadataextractor/)提供标题、专辑、时长等 | 以状态机驱动操作，释放播放器后关闭描述符。媒体库读取不足的多值和碟号从标签库补充。解码失败要独立于转码和其他曲目处理 |
+
+## 系统边界
+
+| 项目 | 依据与实施边界 |
+| --- | --- |
+| 文件和外置盘 | [PC 指南](https://developer.huawei.com/consumer/cn/doc/doccenter-multi-device/bpta-pc-guide/)与[选择用户文件](https://developer.huawei.com/consumer/cn/doc/harmonyos-guides/select-user-file/)允许 DocumentViewPicker 选文件和目录。读写仅限用户授权范围。[持久权限](https://developer.huawei.com/consumer/cn/doc/harmonyOS-guides/file-persistpermission/)涉及 persist、activate、校验、撤销；保存 URI 字符串本身不等于持续授权。[外部存储说明](https://developer.huawei.com/consumer/cn/doc/harmonyOS-faqs/faqs-local-file-manager-66/)仅用作文件类型参考。分别实测 PC 文件管理器、U 盘、跨卷、断开和重新授权，宿主机的 RC20 测试不能替代 |
+| 后台处理 | [长时任务](https://developer.huawei.com/consumer/cn/doc/harmonyOS-guides/continuous-task/)为 PC/2in1 开放 TASK_KEEPING，API 21 起 PC 无需对应系统 ACL。API 22 起另有特殊场景。仍需符合场景、权限、通知和生命周期要求。普通异步队列只承诺前台进度，不冒用播放或下载保活。退后台、休眠及强制终止单列验证 |
+| 网络 | [Network Kit HTTP](https://developer.huawei.com/consumer/cn/doc/harmonyOS-guides/http-request/)和 [TCP/TLS](https://developer.huawei.com/consumer/cn/doc/harmonyOS-guides/socket-connection/)给出网络接口与 INTERNET 申请方式。局域网可达性、发现授权和证书校验需在目标设备复测。协议层不会因此自动得到 SFTP 或 SMB。先尝试用户挂载并授权的共享目录，再评估带主机密钥校验的 SFTP 库及 SMB 客户端 |
+| 安全存储 | [Asset Store Kit](https://developer.huawei.com/consumer/cn/doc/harmonyOS-guides/asset-store-kit-overview/)适用于短凭据和令牌。连接配置只存别名；密钥类需求使用系统密钥管理接口。首版不收集账号、密码、订阅凭据、共享密钥。日志不写完整 URI、查询参数或外部错误原文 |
+| AMDL | 对照两端 `music_core.parse_links/download_command`、Windows `service_manager` 和 Mac `mac_service`。现有程序调用本地下载器并依赖各端服务环境，未找到可直接当作跨机任务服务的统一 HTTPS 契约。后续仅对接用户自有且有权使用的服务，定义认证、查询、取消、幂等重试、成品校验和授权状态。没有服务时只解析链接，不提交下载或请求凭据。不处理 DRM、会话抽取或权限绕过 |
+| Navidrome | 1.1.0 manifest 以及 `nd_api/manage/engine/sync/remote` 定义客户端边界。优先编译期 ArkTS 模块，关停时清理连接、定时器和队列。OpenSubsonic 与助手分别授权。先测试合成曲库与接收端，再开放写操作。Windows 服务、Mac LaunchAgent 和下载的 Python 插件不能直接移植 |
+| 更新 | [AppGallery Kit 更新接口](https://developer.huawei.com/consumer/cn/doc/harmonyOS-references/store-updatemanager/)用于上架后的检测和系统更新提示。GitHub 只能作为独立版本说明来源，严格筛选鸿蒙后缀、稳定版本与官方仓库，排除草稿及预发布。首次日志按平台和版本记录，与关闭后续自动提醒分开。禁止静默替换 HAP |
+| 调试、签名和分发 | [调试概述](https://developer.huawei.com/consumer/cn/doc/app/agc-help-debug-overview-0000001955332054/)区分免签调试环境与真机。[自动签名](https://developer.huawei.com/consumer/cn/doc/harmonyos-guides/ide-signing-auto/)需开发者身份和设备，手工方式需证书、调试 Profile、匹配的包名和设备。[Stage 包结构](https://developer.huawei.com/consumer/cn/doc/harmonyOS-guides/application-package-structure-stage/)和[正式上架](https://developer.huawei.com/consumer/cn/doc/HarmonyOS-Guides/ide-hmos-publish-app/)区分 HAP 和 App Pack（.app）。首发前确认正式身份、签名、隐私及许可、AGC 的 PC/2in1 类型，必须经项目所有者确认 |
+
+## 架构和验收顺序
+
+`entry/src/main/ets` 负责工作台以及能力生命周期。业务规则放入可单测的核心层。文件授权、播放器、配置、日志和系统服务放入适配层。`entry/src/main/cpp` 只传递数据、文件描述符和任务控制标识。媒体核心独立于 UI 和全局路径，可以在宿主上用相同 C++ 源码做合成回归。不要把宿主测试或 .so 编译成功记作鸿蒙设备验证。
+
+第一关为官方工具编出可检查的 HAP。第二关在 PC/2in1 镜像上验证选取、读标签、试听、新文件输出、重启、窗口和资源释放。第三关用实体电脑复核音频硬件、外置存储、签名、折叠屏窗口与长期稳定性。任何缺项均记录环境及复现步骤。详细业务差异见[三平台对照](parity.md)。
