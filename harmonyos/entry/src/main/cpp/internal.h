@@ -26,13 +26,15 @@ public:
     OwnedFd& operator=(const OwnedFd&) = delete;
     int get() const { return fd; }
     int release() { int result = fd; fd = -1; return result; }
+    void reset() { if (fd >= 0) close(release()); }
 private:
     int fd;
 };
 
 struct stat fileStatus(int fd);
-void readAt(int fd, void* target, size_t count, int64_t offset);
-void writeAt(int fd, const void* source, size_t count, int64_t offset);
+void requireScratchSpace(int fd, uint64_t bytes);
+void readAt(int fd, void* target, size_t count, int64_t offset, bool output = false);
+void writeAt(int fd, const void* source, size_t count, int64_t offset, bool output = false);
 void encodeFlac(int source, int output, int compression, Control& control, int start);
 int availableEncoders();
 struct PcmSource {

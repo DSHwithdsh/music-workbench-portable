@@ -63,6 +63,7 @@ struct Request {
     int bitDepth = 0;
     std::string libraryPath{};
     std::string libraryKey{};
+    std::string sourcePath{}; // only for a scanned, authorized directory
     std::string destinationPath{}; // check path identity, never use it for file creation
 };
 

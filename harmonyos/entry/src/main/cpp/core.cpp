@@ -63,14 +63,28 @@ std::string stamp(int fd)
         std::to_string(modified.tv_nsec);
 }
 
-void readAt(int fd, void* target, size_t count, int64_t offset)
+static bool fits(int fd, uint64_t bytes)
+{
+    struct statvfs space{};
+    // Some providers cannot report capacity. Always check actual writes too.
+    if (!bytes || fstatvfs(fd, &space) != 0 || !space.f_frsize || !space.f_blocks) return true;
+    return space.f_bavail >= 1 + (bytes - 1) / space.f_frsize;
+}
+
+void requireScratchSpace(int fd, uint64_t bytes)
+{
+    require(fits(fd, bytes), "应用暂存空间不足，请释放内置存储后重试");
+}
+
+void readAt(int fd, void* target, size_t count, int64_t offset, bool output)
 {
     auto bytes = static_cast<uint8_t*>(target);
     while (count > 0) {
         const ssize_t n = pread(fd, bytes, count, offset);
         if (n < 0 && errno == EINTR) continue;
+        if (output) storageCheck(n > 0, "输出读取中断，请检查设备和访问权限");
         if (n < 0 && (errno == EIO || errno == ENODEV || errno == EACCES))
-            throw StorageError("存储读取中断，请检查设备和访问权限");
+            throw std::runtime_error("读取中断，请检查音乐库和访问权限");
         require(n > 0, "读取中断或文件已截断");
         count -= n;
         bytes += n;
@@ -78,13 +92,14 @@ void readAt(int fd, void* target, size_t count, int64_t offset)
     }
 }
 
-void writeAt(int fd, const void* source, size_t count, int64_t offset)
+void writeAt(int fd, const void* source, size_t count, int64_t offset, bool output)
 {
     auto bytes = static_cast<const uint8_t*>(source);
     while (count > 0) {
         const ssize_t n = pwrite(fd, bytes, count, offset);
         if (n < 0 && errno == EINTR) continue;
-        storageCheck(n > 0, "写入中断，请检查剩余空间和访问权限");
+        if (output) storageCheck(n > 0, "输出写入中断，请检查剩余空间和访问权限");
+        require(n > 0, "暂存写入中断，请检查内置存储空间");
         count -= n;
         bytes += n;
         offset += n;
@@ -92,19 +107,22 @@ void writeAt(int fd, const void* source, size_t count, int64_t offset)
 }
 
 namespace {
-void copyFile(int from, int to, Control& control, int start, int end)
+void copyFile(int from, int to, Control& control, int start, int end, bool output = false)
 {
     const int64_t size = fileStatus(from).st_size;
     require(size > 0, "文件为空");
+    if (!output) requireScratchSpace(to, size);
     std::vector<uint8_t> buffer(256 * 1024);
     for (int64_t offset = 0; offset < size;) {
         control.checkpoint(start + static_cast<int>(double(offset) / size * (end - start)));
         const size_t bytes = std::min<int64_t>(size - offset, buffer.size());
         readAt(from, buffer.data(), bytes, offset);
-        writeAt(to, buffer.data(), bytes, offset);
+        writeAt(to, buffer.data(), bytes, offset, output);
         offset += bytes;
     }
-    storageCheck(fileStatus(to).st_size == size, "输出文件大小校验失败");
+    const bool complete = fileStatus(to).st_size == size;
+    if (output) storageCheck(complete, "输出文件大小校验失败");
+    require(complete, "暂存文件大小校验失败");
 }
 
 int scratch(int directory)
@@ -114,7 +132,7 @@ int scratch(int directory)
         const auto name = ".mwb-" + std::to_string(getpid()) + "-" + std::to_string(next++);
         OwnedFd file(openat(directory, name.c_str(), O_RDWR | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0600));
         if (file.get() < 0 && errno == EEXIST) continue;
-        storageCheck(file.get() >= 0, "暂存空间不可用");
+        require(file.get() >= 0, "暂存空间不可用，请检查内置存储");
         // A private, unnamed staging file also disappears if the process is terminated.
         require(unlinkat(directory, name.c_str(), 0) == 0, "无法保护暂存文件");
         return file.release();
@@ -132,6 +150,14 @@ void ensureUnchanged(const Request& req)
             "音乐库已断开或发生变化，请重新连接");
     }
     require(stamp(req.source) == req.stamp, "源文件已变化，请重新导入");
+    if (!req.sourcePath.empty()) {
+        struct stat current{};
+        const auto opened = fileStatus(req.source);
+        require(req.sourcePath.find('\0') == std::string::npos &&
+            lstat(req.sourcePath.c_str(), &current) == 0 && S_ISREG(current.st_mode) &&
+            opened.st_dev == current.st_dev && opened.st_ino == current.st_ino,
+            "原位置的曲目已被移走或替换，请重新扫描");
+    }
     if (req.picture >= 0) {
         require(req.mode == "tags" && stamp(req.picture) == req.pictureStamp,
                 "封面文件已变化，请重新选择");
@@ -235,11 +261,7 @@ std::string copyAndCommit(const Request& req, int dir, int source, const std::st
     const int64_t size = fileStatus(source).st_size;
     require(size > 0, "处理结果为空");
     checkDestination(req);
-    struct statvfs space{};
-    if (fstatvfs(dir, &space) == 0 && space.f_frsize > 0 && space.f_blocks > 0) {
-        const uint64_t blocks = 1 + (static_cast<uint64_t>(size) - 1) / space.f_frsize;
-        storageCheck(space.f_bavail >= blocks, "输出空间不足，请更换目录");
-    }
+    storageCheck(fits(dir, size), "输出空间不足，请更换目录");
     const bool atomic = supportsExclusiveMove(dir);
     const int limit = archive ? 1 : 1000;
     for (int i = 0; i < limit; ++i) {
@@ -256,7 +278,7 @@ std::string copyAndCommit(const Request& req, int dir, int source, const std::st
         if (out.get() < 0 && errno == EEXIST) continue;
         storageCheck(out.get() >= 0, "无法创建副本，请检查设备和输出权限");
         try {
-            copyFile(source, out.get(), control, archive ? 1 : 85, archive ? 64 : 93);
+            copyFile(source, out.get(), control, archive ? 1 : 85, archive ? 64 : 93, true);
             struct stat status{};
             storageCheck(fsync(out.get()) == 0 && fstat(out.get(), &status) == 0 && status.st_size == size,
                 "输出同步或长度校验失败，请检查剩余空间和设备");
@@ -267,7 +289,7 @@ std::string copyAndCommit(const Request& req, int dir, int source, const std::st
                 control.checkpoint(start + static_cast<int>((98 - start) * pos / size));
                 const auto bytes = std::min<int64_t>(size - pos, before.size());
                 readAt(source, before.data(), bytes, pos);
-                readAt(out.get(), after.data(), bytes, pos);
+                readAt(out.get(), after.data(), bytes, pos, true);
                 storageCheck(std::equal(before.begin(), before.begin() + bytes, after.begin()), "副本校验失败");
                 pos += bytes;
             }
@@ -284,6 +306,7 @@ std::string copyAndCommit(const Request& req, int dir, int source, const std::st
                 created = name;
             }
             checkDestination(req);
+            check();
             storageCheck(stillOwned(dir, created, out.get()), "输出文件已移走或被替换，请检查目录");
             control.committed();
             return name;
@@ -377,7 +400,10 @@ std::string convertAudio(const Request& req, const Info& input, int out, Control
     require(int(pcm.rate) == input.sampleRate && int(pcm.bits) == input.bits && int(pcm.channels) == input.channels,
         "解码规格与源文件头不符");
     OwnedFd adjusted(change ? scratch(req.scratchDir) : -1);
-    if (change) convertPcm(pcm, adjusted.get(), rate, bits, control);
+    if (change) {
+        convertPcm(pcm, adjusted.get(), rate, bits, control);
+        decoded.reset(); // Release the old PCM before encoding the transformed track.
+    }
     const int reference = change ? adjusted.get() : source;
     if (toWave) {
         if (!direct) copyFile(reference, out, control, 35, 54);

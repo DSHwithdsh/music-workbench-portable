@@ -53,6 +53,10 @@ def simulate(binary, source, directory, kind):
             elif kind == 'subfolder':
                 album.rename(album.with_name('旧专辑'))
                 album.mkdir()
+            elif kind == 'source':
+                previous = source.with_suffix('.original')
+                source.rename(previous)
+                source.write_bytes(b'replacement')
             elif kind == 'occupied':
                 result.write_bytes(b'other writer')
             elif kind == 'swapped':
@@ -67,6 +71,10 @@ def simulate(binary, source, directory, kind):
                 assert [p.name for p in directory.iterdir()] == ['其他介质']
             elif kind == 'subfolder':
                 assert '归档目录已变化' in error and not list(directory.rglob('*.wav'))
+            elif kind == 'source':
+                assert '移走或替换' in error and not result.exists() and source.read_bytes() == b'replacement'
+                source.unlink()
+                previous.rename(source)
             elif kind == 'occupied':
                 assert '目标已存在' in error and result.read_bytes() == b'other writer'
             else:
@@ -82,7 +90,11 @@ def simulate(binary, source, directory, kind):
 def run(binary, base):
     source = base / '合成 # % &.wav'
     tone(source, seconds=60, rate=96000, channels=2, width=3)
-    for kind in ('kill', 'volume', 'subfolder', 'occupied', 'swapped'):
+    # Exercise the capacity check without ever filling the volume.
+    subprocess.run([binary, 'check-space', base, '1'], check=True)
+    full = subprocess.run([binary, 'check-space', base, str(2**64 - 1)], capture_output=True, text=True)
+    assert full.returncode == 1 and '暂存空间不足' in full.stderr
+    for kind in ('kill', 'volume', 'subfolder', 'occupied', 'swapped', 'source'):
         simulate(binary, source, base / kind, kind)
     short = base / '短音.wav'
     tone(short)
@@ -97,7 +109,7 @@ def run(binary, base):
     assert names == {f'同名 ({i}).flac' for i in range(2, 14)}
     assert sentinel.read_bytes() == b'preserve'
     assert not list(output.glob('.mwb-*'))
-    print('Storage: kill, root/album replacement, racing destination and staging replacement, 12 concurrent copies passed')
+    print('Storage: insufficient cache, kill, root/album/source replacement, racing destination and staging replacement, 12 concurrent copies passed')
 
 
 if __name__ == '__main__':

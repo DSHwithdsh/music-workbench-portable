@@ -68,6 +68,7 @@ void convertPcm(const PcmSource& input, int fd, uint32_t rate, uint32_t bits, Co
     const int64_t expected = (frames * rate + input.rate - 1) / input.rate;
     require(expected > 0 && expected * outStride + 37 <= UINT32_MAX,
         "重采样后的标准 WAV 超过 4 GiB");
+    requireScratchSpace(fd, 44 + expected * outStride + ((expected * outStride) & 1));
     constexpr int chunk = 8192;
     std::vector<uint8_t> source(chunk * input.channels * 4);
     std::vector<uint8_t> target;

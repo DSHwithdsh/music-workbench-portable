@@ -184,6 +184,7 @@ export class Workspace {
     };
     Lifecycle.cleanup = () => this.close();
     this.locations.lost = (root: LibraryRoot) => this.onLibraryLost(root);
+    this.queue.refreshSources = () => this.locations.probe();
     this.queue.sourceAvailable = (item: Track) => this.locations.connected(item);
     this.queue.cache = context.cacheDir;
     this.queue.saved = (edits: string[], source: Track, picture?: PictureRef) => {

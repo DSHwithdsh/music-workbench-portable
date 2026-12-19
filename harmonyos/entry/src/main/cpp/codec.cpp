@@ -92,6 +92,7 @@ void waveHeader(int fd, const Wave& wave)
 {
     require(wave.size > 0 && wave.size + 36 + (wave.size & 1) <= UINT32_MAX,
         "标准 WAV 超过 4 GiB，请使用较短音频");
+    if (fileStatus(fd).st_size == 0) requireScratchSpace(fd, 44 + wave.size + (wave.size & 1));
     Byte header[44]{};
     std::memcpy(header, "RIFF", 4);
     store(header + 4, wave.size + 36 + (wave.size & 1));

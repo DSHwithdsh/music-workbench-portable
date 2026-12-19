@@ -122,7 +122,13 @@ export async function recheckOutput(uri: string, key: string, remembered: boolea
       throw new Error('无法确认输出目录授权，请重新选择');
     }
   }
-  if (!await fs.access(filePath(uri), fs.AccessModeType.WRITE)) throw new Error('输出目录不可写或已断开');
+  let writable = false;
+  try {
+    writable = await fs.access(filePath(uri), fs.AccessModeType.WRITE);
+  } catch (_) {
+    throw new Error('无法访问输出目录，请检查设备和权限');
+  }
+  if (!writable) throw new Error('输出目录不可写或已断开');
   if ((await directoryKey(uri)) !== key) throw new Error('输出目录已变化，请重新选择');
 }
 
@@ -214,8 +220,8 @@ export async function walk(uri: string, cancelled: () => boolean,
 async function systemInfo(file: fs.File): Promise<Details> {
   let reader: media.AVMetadataExtractor | undefined = undefined;
   try {
-    if (!canIUse('SystemCapability.Multimedia.Media.AVMetadataExtractor')) throw new Error('元数据不可用');
-    if (canIUse('SystemCapability.Multimedia.Media.Core')) {
+    if (canIUse('SystemCapability.Multimedia.Media.Core') &&
+      canIUse('SystemCapability.Multimedia.Media.AVMetadataExtractor')) {
       reader = await media.createAVMetadataExtractor();
     } else {
       throw new Error('元数据不可用');
@@ -309,6 +315,10 @@ export async function pickPicture(uri: string): Promise<PictureDraft> {
     const ref: PictureRef = { uri: uri, stamp: stamp, size: '' };
     const preview = await thumbnail(data, ref);
     return { ref: ref, preview: preview };
+  } catch (error) {
+    const code = (error as BusinessError).code;
+    if (code) throw new Error('无法读取图片，请检查文件和权限');
+    throw error as Error;
   } finally {
     await releaseFile(file);
   }
@@ -318,6 +328,9 @@ export async function readCover(track: Track): Promise<image.PixelMap | undefine
   if (!track.info.covers) return undefined;
   const file = await openTrack(track.uri);
   try {
+    if (track.info.stamp && nativeAudio.fileStamp(file.fd) !== track.info.stamp) {
+      throw new Error('曲目已经变化，请重新扫描');
+    }
     const bytes = await nativeAudio.cover(file.fd);
     if (!bytes.byteLength) return undefined;
     return await thumbnail(bytes);

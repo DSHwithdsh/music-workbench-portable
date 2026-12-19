@@ -1,6 +1,7 @@
 import { fileIo as fs } from '@kit.CoreFileKit';
 import { media } from '@kit.MediaKit';
 import { BusinessError } from '@kit.BasicServicesKit';
+import nativeAudio from 'libworkbench.so';
 import { Track } from '../core/Library';
 import { errorCode, openTrack } from './Files';
 import { Settings } from './Settings';
@@ -47,9 +48,19 @@ export class Playback {
     let file: fs.File | undefined = undefined;
     try {
       file = await openTrack(track.uri);
+      if (track.info.stamp && nativeAudio.fileStamp(file.fd) !== track.info.stamp) {
+        await fs.close(file).catch(() => {});
+        if (this.generation === token) {
+          this.track = undefined;
+          this.state = 'idle';
+          this.duration = 0;
+          this.failure = '曲目文件已变化，请重新扫描';
+          this.settings.log(this.failure);
+        }
+        return;
+      }
       let player: media.AVPlayer;
-      if (!canIUse('SystemCapability.Multimedia.Media.AVPlayer')) throw new Error('无法使用播放器');
-      if (canIUse('SystemCapability.Multimedia.Media.Core')) {
+      if (canIUse('SystemCapability.Multimedia.Media.Core') && canIUse('SystemCapability.Multimedia.Media.AVPlayer')) {
         player = await media.createAVPlayer();
       } else {
         throw new Error('无法使用播放器');

@@ -20,6 +20,9 @@ async function checksum(track: Track, stopped: () => boolean): Promise<string> {
     }
     if (nativeAudio.fileStamp(file.fd) !== track.info.stamp) return '';
     return stream.digest();
+  } catch (_) {
+    // A failed read is a skipped item, never a duplicate.
+    return '';
   } finally {
     await releaseFile(file);
   }

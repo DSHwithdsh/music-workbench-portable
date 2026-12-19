@@ -187,6 +187,7 @@ void readRequest(napi_env env, const napi_value* argv, Work& work)
         mw::require(napi_get_element(env, edits, i, &value) == napi_ok, "修改字段缺失");
         work.request.edits[i] = readText(env, value, i == mw::FieldCount - 1 ? 1024 * 1024 : 4096);
     }
+    work.request.sourcePath = readText(env, option("sourcePath"), 4096);
     work.request.libraryPath = readText(env, option("libraryPath"), 4096);
     work.request.libraryKey = readText(env, option("libraryKey"), 128);
     work.request.destinationPath = readText(env, option("destinationPath"), 4096);

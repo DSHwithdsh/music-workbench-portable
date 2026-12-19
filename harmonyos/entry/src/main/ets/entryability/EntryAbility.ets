@@ -31,13 +31,23 @@ export default class EntryAbility extends UIAbility {
   }
 
   onWindowStageDestroy(): void {
-    this.stage?.off('windowStageEvent', this.visibility);
-    this.stage = undefined;
+    try {
+      this.stage?.off('windowStageEvent', this.visibility);
+    } catch (_) {
+      hilog.warn(0x0000, 'MusicWorkbench', '主窗口监听已不可用');
+    } finally {
+      this.stage = undefined;
+    }
   }
 
   onWindowStageCreate(stage: window.WindowStage): void {
     this.stage = stage;
-    stage.on('windowStageEvent', this.visibility);
+    try {
+      stage.on('windowStageEvent', this.visibility);
+    } catch (_) {
+      // Foreground notifications and per-operation checks still apply.
+      hilog.warn(0x0000, 'MusicWorkbench', '主窗口可见性监听不可用');
+    }
     stage.loadContent('pages/Index').catch(() => {
       hilog.error(0x0000, 'MusicWorkbench', '主窗口内容加载失败');
     });

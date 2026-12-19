@@ -76,6 +76,7 @@ export class Queue {
   @Trace jobs: Job[] = [];
   @Trace current?: Job;
   cache: string = '';
+  refreshSources?: () => Promise<void>;
   sourceAvailable?: (item: Track) => boolean;
   saved?: (edits: string[], source: Track, picture?: PictureRef) => void;
   private settings: Settings;
@@ -288,6 +289,7 @@ export class Queue {
       if (this.closed || this.current?.state === '取消中') throw new Error('任务已取消');
       const stem = job.part?.stem ?? transcodeStem(job.edits[0] || job.source.field(0), job.source.name);
       const options: JobOptions = {
+        sourcePath: job.source.libraryUri ? filePath(job.source.uri) : '',
         libraryPath: filePath(job.source.libraryUri), libraryKey: job.source.libraryKey,
         stamp: job.source.info.stamp, mode: job.mode, stem: job.archive?.stem ?? stem,
         sampleRate: job.sampleRate, bitDepth: job.bitDepth,
@@ -307,6 +309,9 @@ export class Queue {
       if (job.mode === 'tags' && !this.closed) this.saved?.(job.edits, job.source, job.picture);
       this.settings.log(job.title + ' · 已完成');
     } catch (error) {
+      // A source error can arrive before the periodic directory check. Keep a
+      // separate, healthy output grant when the music library goes offline.
+      if (!this.closed && !job.sourceInterrupted && job.source.libraryUri) await this.refreshSources?.();
       if (this.closed || this.current?.state === '取消中') {
         job.state = '已取消';
         job.message = '原件保留';

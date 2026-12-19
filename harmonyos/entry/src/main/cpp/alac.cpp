@@ -140,6 +140,7 @@ void decodeAlac(int input, int wave, bool compare, int first, int last, Control&
     const int64_t samples = av_rescale_q(audio->duration, audio->time_base, {1, rate});
     require(samples > 0 && samples <= (UINT32_MAX - 37) / stride, "ALAC 采样数无效或超过 WAV 长度限制");
     const int64_t length = samples * stride;
+    if (!compare) requireScratchSpace(wave, length + 44);
     PcmSource pcm{wave, static_cast<uint32_t>(rate), static_cast<uint32_t>(channels),
         static_cast<uint32_t>(bits), 44, length};
     if (compare) {

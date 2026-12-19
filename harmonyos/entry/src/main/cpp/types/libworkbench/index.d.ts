@@ -31,6 +31,7 @@ export interface JobOptions {
   pictureStamp: string;
   artistFolder: string;
   albumFolder: string;
+  sourcePath: string;
   destinationPath: string;
   libraryPath: string;
   libraryKey: string;

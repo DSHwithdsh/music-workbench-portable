@@ -19,6 +19,11 @@ int run(int argc, char** argv)
     const std::string operation = argv[1];
     const int source = open(argv[2], O_RDONLY | O_NOFOLLOW);
     if (source < 0) throw std::runtime_error("cannot open source");
+    if (operation == "check-space" && argc == 4) {
+        mw::requireScratchSpace(source, std::stoull(argv[3]));
+        close(source);
+        return 0;
+    }
     if (operation == "mp3-frames") {
         if (argc != 6) return 2;
         std::unique_ptr<FILE, decltype(&fclose)> temp(tmpfile(), fclose);
@@ -50,6 +55,7 @@ int run(int argc, char** argv)
     if (dir < 0) throw std::runtime_error("cannot open test directory");
     mw::Control control;
     mw::Request request{source, dir, dir, info.stamp, operation, argv[4]};
+    request.sourcePath = argv[2];
     request.destinationPath = argv[3];
     if (operation == "archive") {
         if (argc != 7) return 2;
