@@ -50,6 +50,8 @@ def build(host=False):
             raise SystemExit("The HarmonyOS native toolchain was not found. Set DEVECO_HOME.")
         env["PATH"] = str(tools) + os.pathsep + env["PATH"]
         identity = (sdk / "sdk-pkg.json").read_bytes()
+        # Use the environment to keep the local prefix out of avcodec_configuration().
+        env["CFLAGS"] = env.get("CFLAGS", "") + " -ffile-prefix-map=" + str(ROOT) + "=."
         config = COMMON + TARGET
     fingerprint = hashlib.sha256(Path(__file__).read_bytes() + (SOURCE / ".verified").read_bytes()
                                  + identity + repr(config).encode()).hexdigest()

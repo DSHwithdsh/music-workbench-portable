@@ -5,7 +5,10 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 if(OHOS)
   # The bundled SDK toolchain also passes --gcc-toolchain to its Clang driver.
-  add_compile_options(-Wno-unused-command-line-argument)
+  get_filename_component(WORKBENCH_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../../../.." ABSOLUTE)
+  add_compile_options(-Wno-unused-command-line-argument "-ffile-prefix-map=${WORKBENCH_ROOT}=.")
+  # HarmonyOS resolves the other .so files from this HAP. Never record a build-host RUNPATH.
+  set(CMAKE_SKIP_RPATH TRUE)
 endif()
 set(VENDOR "${CMAKE_CURRENT_SOURCE_DIR}/../../../../.deps")
 if(NOT EXISTS "${VENDOR}/flac-1.5.0/.verified" OR NOT EXISTS "${VENDOR}/taglib-2.3.2/.verified")

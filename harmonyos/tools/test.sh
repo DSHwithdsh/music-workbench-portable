@@ -20,6 +20,7 @@ python3 tests/test_core.py "$out/native/core_test"
 python3 tests/test_dsp.py "$out/native/core_test"
 python3 tests/test_storage.py "$out/native/core_test"
 python3 tests/theme.py
+python3 tests/test_staging.py
 node "$tsc" --strict --skipLibCheck --target ES2020 --module commonjs --outDir "$out/rules" entry/src/main/ets/core/*.ts
 if [[ -n "${MWB_REFERENCE_ROOT:-}" ]]; then
   python3 "$MWB_REFERENCE_ROOT/harmonyos/tests/reference_rules.py" > "$out/reference.json"
