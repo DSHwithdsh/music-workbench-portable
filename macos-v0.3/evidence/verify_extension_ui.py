@@ -32,7 +32,11 @@ def exercise(work, server, package, output):
     capture_lib = work/"capture.dylib"
     subprocess.run(["xcrun", "clang", "-framework", "AppKit", "-dynamiclib", "-fobjc-arc",
                     Path(__file__).with_name("capture_navidrome_window.m"), "-o", capture_lib], check=True)
-    native_capture = ctypes.CDLL(str(capture_lib)).capture_tools
+    capture_api = ctypes.CDLL(str(capture_lib))
+    appearance = capture_api.fixture_appearance
+    appearance.argtypes = [ctypes.c_int]
+    appearance.restype = ctypes.c_int
+    native_capture = capture_api.capture_tools
     native_capture.argtypes = [ctypes.c_char_p, ctypes.c_char_p]
     native_capture.restype = ctypes.c_int
     root = tk.Tk()
@@ -55,12 +59,30 @@ def exercise(work, server, package, output):
                 return
             time.sleep(.04)
         raise AssertionError((label, c.notice.get(), c.dialog.message.cget("text") if c.dialog else ""))
+    contrast = {}
     def screenshot(label):
         assert not c.dialog and not tools.busy
         root.update()
         root.update_idletasks()
         dest = output.with_name("extension-tools-"+label+".png")
         assert native_capture(tools.top.title().encode(), os.fsencode(dest)) and dest.stat().st_size > 4096
+        return dest
+
+    def check_button(path, page, label):
+        # Sample the interior only. A bright outer bezel or focus ring cannot
+        # count as a visible label. Test the actual AppKit bitmap at its scale.
+        image = tk.PhotoImage(master=root, file=str(path))
+        item, = [w for w in widgets(page) if isinstance(w, ttk.Button) and w.cget("text")==label]
+        sx = image.width()/tools.top.winfo_width()
+        sy = image.height()/tools.top.winfo_height()
+        x = item.winfo_rootx()-tools.top.winfo_rootx()
+        y = item.winfo_rooty()-tools.top.winfo_rooty()
+        w, h = item.winfo_width(), item.winfo_height()
+        levels = [sum(image.get(i,j))//3 for i in range(round((x+w*.25)*sx),round((x+w*.75)*sx))
+                  for j in range(round((y+h*.33)*sy),round((y+h*.67)*sy))]
+        contrast[path.stem] = max(levels)-min(levels)
+        assert contrast[path.stem] >= 65, (path.name, label, min(levels), max(levels))
+
     def preview():
         view = root.grab_current()
         return isinstance(view, tk.Toplevel) and view.title() == "发送到 Navidrome"
@@ -214,13 +236,24 @@ def exercise(work, server, package, output):
                     click(view, "配对状态")
                     wait("unpaired", lambda: not tools.busy)
                     assert "尚未配对" in tools.output.get("1.0","end")
-                    screenshot("assistant")
-                    if app.native_glass:
-                        assert app.native_glass.set_appearance("dark")
-                        root.update()
-                        app.native_glass.sync()
-                        screenshot("assistant-dark")
-                        assert app.native_glass.set_appearance("system")
+                    try:
+                        for dark, name in ((False, "assistant"), (True, "assistant-dark")):
+                            assert appearance(int(dark))
+                            root.update()
+                            if app.native_glass:
+                                app.native_glass.sync()
+                                assert app._content_appearance[0] == dark
+                            else:
+                                # The compatibility UI uses its own light theme.
+                                assert appearance(0)
+                                if dark:
+                                    break
+                            path = screenshot(name)
+                            check_button(path, view, "配对状态")
+                    finally:
+                        assert appearance(-1)
+                        if app.native_glass:
+                            app.native_glass.sync()
             tools.close()
             assert c.tools_window is None
             c.pause_button.invoke()
@@ -253,7 +286,7 @@ def exercise(work, server, package, output):
     finally:
         if not c.closed:
             root.destroy()
-    return dict(install_enable=True, verified_login=True, track_cancel=True, album_send=True,
+    return dict(button_contrast=contrast, install_enable=True, verified_login=True, track_cancel=True, album_send=True,
                 confirmed_search=True, automatic_off_by_default=True, paused_queue_restored=True,
                 external_instance_not_managed=True, library_and_playlists=True, preview_without_copy=True,
                 stale_zip_reauthorization=True, command_multi_select=True, recycle_sftp_assistant_tabs=True, native_album=native_album, worker_exit=True, picker_and_confirmation_prompts="mocked")

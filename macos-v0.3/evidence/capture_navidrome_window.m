@@ -2,6 +2,15 @@
 // Never enumerate the desktop, read another application's pixels or capture credentials.
 #import <AppKit/AppKit.h>
 
+// Simulate the system appearance for the whole test process. Overriding only
+// the owner window changes ttk's palette but leaves Aqua child bezels unchanged.
+int fixture_appearance(int dark) {
+    if (!NSThread.isMainThread) return 0;
+    NSApp.appearance = dark < 0 ? nil : [NSAppearance appearanceNamed:
+                          (dark ? NSAppearanceNameDarkAqua : NSAppearanceNameAqua)];
+    return 1;
+}
+
 int capture_tools(const char *title, const char *path) {
     if (!NSThread.isMainThread || !title || !path) return 0;
     @autoreleasepool {
