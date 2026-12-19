@@ -1,0 +1,8 @@
+cmake_minimum_required(VERSION 3.18)
+project(probe_io LANGUAGES CXX)
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_SKIP_RPATH TRUE)
+get_filename_component(PROJECT_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../../../.." ABSOLUTE)
+add_library(probe_io SHARED output.cpp)
+target_compile_options(probe_io PRIVATE -Wall -Wextra -Werror -Wno-unused-command-line-argument "-ffile-prefix-map=${PROJECT_DIR}=.")
+target_link_libraries(probe_io PRIVATE libace_napi.z.so)
