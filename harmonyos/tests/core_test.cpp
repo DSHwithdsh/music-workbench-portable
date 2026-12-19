@@ -50,6 +50,13 @@ int run(int argc, char** argv)
     if (dir < 0) throw std::runtime_error("cannot open test directory");
     mw::Control control;
     mw::Request request{source, dir, dir, info.stamp, operation, argv[4]};
+    if (operation == "picture" || operation == "stale-picture") {
+        if (argc != 6) return 2;
+        request.mode = "tags";
+        request.picture = open(argv[5], O_RDONLY | O_NOFOLLOW);
+        request.pictureStamp = mw::stamp(request.picture);
+        if (operation == "stale-picture") request.pictureStamp += "-stale";
+    }
     if (operation == "tags" || operation == "lrc") {
         if (argc != 7) return 2;
         request.edits.at(std::stoul(argv[5])) = argv[6];
@@ -80,6 +87,7 @@ int run(int argc, char** argv)
     }
     close(source);
     close(dir);
+    if (request.picture >= 0) close(request.picture);
     return control.percent() == 100 ? 0 : 1;
 }
 

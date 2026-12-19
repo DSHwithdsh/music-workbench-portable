@@ -10,6 +10,7 @@
 #include <wavpackproperties.h>
 #include <wavproperties.h>
 #include <algorithm>
+#include <cstring>
 
 namespace mw {
 namespace {
@@ -63,6 +64,27 @@ std::string identify(TagLib::AudioProperties* audio, int& bits)
     if (dynamic_cast<TagLib::Ogg::Opus::Properties*>(audio)) return "Opus";
     if (dynamic_cast<TagLib::MPEG::Properties*>(audio)) return "MP3";
     throw std::runtime_error("暂不支持此音频格式");
+}
+
+TagLib::VariantMap loadPicture(int fd)
+{
+    const auto size = fileStatus(fd).st_size;
+    require(size >= 24 && size <= 8 * 1024 * 1024, "请选择 8 MiB 内的 PNG 或 JPEG 图片");
+    std::vector<uint8_t> data(size);
+    readAt(fd, data.data(), data.size(), 0);
+    const uint8_t pngSignature[8] = {137,80,78,71,13,10,26,10};
+    const bool png = std::memcmp(data.data(), pngSignature, 8) == 0 &&
+        std::memcmp(data.data() + size - 8, "IEND", 4) == 0;
+    const bool jpeg = data[0] == 255 && data[1] == 216 && data[2] == 255 &&
+        data[size - 2] == 255 && data[size - 1] == 217;
+    require(png || jpeg, "请选择完整的 PNG 或 JPEG 图片");
+    TagLib::VariantMap result;
+    result.insert("pictureType", TagLib::String("Front Cover"));
+    result.insert("description", TagLib::String(""));
+    result.insert("mimeType", TagLib::String(png ? "image/png" : "image/jpeg"));
+    result.insert("data", TagLib::ByteVector(reinterpret_cast<const char*>(data.data()),
+        static_cast<unsigned int>(data.size())));
+    return result;
 }
 
 void verifyTags(int output, const TagLib::PropertyMap& desired, const Pictures& covers)
@@ -128,12 +150,16 @@ std::vector<uint8_t> cover(int fd)
     return {};
 }
 
-void copyTags(int source, int output, const Edits& edits, TagMode mode)
+void copyTags(int source, int output, const Edits& edits, TagMode mode, int picture)
 {
     const bool editing = mode == TagMode::Edit;
     AudioFile original(source);
     const auto before = original.file.properties();
-    const auto covers = artwork(original.file);
+    auto covers = artwork(original.file);
+    if (picture >= 0) {
+        require(editing && covers.isEmpty(), "已有封面受保护，请保留原图");
+        covers.append(loadPicture(picture));
+    }
     TagLib::PropertyMap desired;
     if (editing) {
         desired = before;
@@ -157,7 +183,7 @@ void copyTags(int source, int output, const Edits& edits, TagMode mode)
         for (const char* field : Fields) {
             require(!rejected.contains(field), "目标容器不支持此标签，已停止输出");
         }
-        if (!editing && !covers.isEmpty()) {
+        if ((!editing || picture >= 0) && !covers.isEmpty()) {
             require(target.file.setComplexProperties("PICTURE", covers), "目标容器无法保存封面");
         }
         require(target.file.save(), "无法写入副本标签");

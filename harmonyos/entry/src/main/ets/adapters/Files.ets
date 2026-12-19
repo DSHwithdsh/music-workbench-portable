@@ -20,7 +20,7 @@ export async function choose(context: common.UIAbilityContext, folder: boolean,
   options.maxSelectNumber = folder || sidecar.length > 0 ? 1 : 500;
   options.selectMode = folder ? picker.DocumentSelectMode.FOLDER : picker.DocumentSelectMode.FILE;
   if (!folder) {
-    options.fileSuffixFilters = sidecar === 'cue' ? ['分轨表|.cue'] : sidecar === 'lyrics' ? ['歌词|.lrc,.ttml'] :
+    options.fileSuffixFilters = sidecar === 'picture' ? ['封面|.png,.jpg,.jpeg'] : sidecar === 'cue' ? ['分轨表|.cue'] : sidecar === 'lyrics' ? ['歌词|.lrc,.ttml'] :
       ['音频|.wav,.flac,.m4a,.mp4,.mp3,.aac,.opus,.wv', '所有文件|.*'];
   }
   return dialog.select(options);
@@ -231,18 +231,63 @@ export async function readTrack(uri: string): Promise<Track> {
   }
 }
 
+export interface PictureRef {
+  uri: string;
+  stamp: string;
+  size: string;
+}
+
+export interface PictureDraft {
+  ref: PictureRef;
+  preview: image.PixelMap;
+}
+
+async function thumbnail(bytes: ArrayBuffer, ref?: PictureRef): Promise<image.PixelMap> {
+  const source = image.createImageSource(bytes);
+  try {
+    const info = await source.getImageInfo(0);
+    const w = info.size.width;
+    const h = info.size.height;
+    if (w < 1 || h < 1 || w * h > 24000000 || w > 8192 || h > 8192) throw new Error('图片尺寸超限');
+    if (ref) ref.size = w.toString() + ' × ' + h.toString();
+    const scale = Math.min(1, 240 / Math.max(w, h));
+    return await source.createPixelMap({ desiredSize: {
+      width: Math.max(1, Math.round(w * scale)), height: Math.max(1, Math.round(h * scale))
+    } });
+  } finally {
+    await source.release();
+  }
+}
+
+export async function pickPicture(uri: string): Promise<PictureDraft> {
+  const file = await openTrack(uri);
+  try {
+    const stamp = nativeAudio.fileStamp(file.fd);
+    const length = (await fs.stat(file.fd)).size;
+    if (length < 24 || length > 8388608) throw new Error('图片过大或不完整');
+    const data = new ArrayBuffer(length);
+    if (await fs.read(file.fd, data, { offset: 0, length: length }) !== length ||
+      nativeAudio.fileStamp(file.fd) !== stamp) throw new Error('图片已改变');
+    const bytes = new Uint8Array(data);
+    if (!(bytes[0] === 0xFF && bytes[1] === 0xD8 && bytes[2] === 0xFF) &&
+      !(bytes[0] === 137 && bytes[1] === 80 && bytes[2] === 78 && bytes[3] === 71)) {
+      throw new Error('图片类型不支持');
+    }
+    const ref: PictureRef = { uri: uri, stamp: stamp, size: '' };
+    const preview = await thumbnail(data, ref);
+    return { ref: ref, preview: preview };
+  } finally {
+    await releaseFile(file);
+  }
+}
+
 export async function readCover(track: Track): Promise<image.PixelMap | undefined> {
   if (!track.info.covers) return undefined;
   const file = await openTrack(track.uri);
   try {
     const bytes = await nativeAudio.cover(file.fd);
     if (!bytes.byteLength) return undefined;
-    const source = image.createImageSource(bytes);
-    try {
-      return await source.createPixelMap({ desiredSize: { width: 240, height: 240 } });
-    } finally {
-      await source.release();
-    }
+    return await thumbnail(bytes);
   } finally {
     await releaseFile(file);
   }

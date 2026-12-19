@@ -44,7 +44,8 @@ void finishMp3(int fd, uint32_t rate, uint32_t channels, int64_t samples, Contro
 void encodeSystem(const PcmSource& input, int output, bool aac, int kbps, Control& control);
 void extractWave(int source, int output, bool flac, int firstTick, int endTick, Control& control);
 enum class TagMode { Transcode, Edit, Cue };
-void copyTags(int source, int output, const Edits& edits, TagMode mode);
+void copyTags(int source, int output, const Edits& edits, TagMode mode, int picture = -1);
 void verifyPcm(int wave, int flac, Control& control);
+void verifyPacketCopy(int source, int output, const std::string& format, Control& control);
 void verifyAudioCopy(int source, int output, bool flac, Control& control);
 } // namespace mw

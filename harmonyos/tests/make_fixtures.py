@@ -5,7 +5,7 @@ from pathlib import Path
 import subprocess
 import tempfile
 import wave
-from test_core import tagged_flac
+from test_core import png, tagged_flac
 
 
 CUE = """REM DATE 2026
@@ -60,6 +60,7 @@ def make(binary, out, ffmpeg):
                 subprocess.run([ffmpeg, "-v", "error", "-i", first, "-t", "12", "-c:a", codec,
                                 "-metadata", "album=城市声场", "-metadata", "artist=合成音源",
                                 "-metadata", "title=" + title, out / (title + ".m4a")], check=True)
+    (out / "封面试听.png").write_bytes(png())
     (out / "海岸线.cue").write_text(CUE, encoding="utf-8")
     (out / "示例歌词.lrc").write_text("[00:00.00]第一段合成音\n[00:04.25]第二段合成音\n", encoding="utf-8")
     (out / "示例歌词.ttml").write_text(

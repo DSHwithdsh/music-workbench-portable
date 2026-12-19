@@ -14,6 +14,7 @@ struct Work {
         if (source >= 0) close(source);
         if (cache >= 0) close(cache);
         if (directory >= 0) close(directory);
+        if (request.picture >= 0) close(request.picture);
     }
     Operation operation;
     napi_async_work handle = nullptr;
@@ -172,6 +173,10 @@ void readRequest(napi_env env, const napi_value* argv, Work& work)
     }
     work.request.firstTick = readNumber(env, argv[9]);
     work.request.endTick = readNumber(env, argv[10]);
+    if (readNumber(env, argv[11]) >= 0) {
+        work.request.picture = descriptor(env, argv[11]);
+        work.request.pictureStamp = readText(env, argv[12], 256);
+    }
     work.control = std::make_shared<mw::Control>();
     std::lock_guard<std::mutex> lock(registryMutex);
     mw::require(registry.emplace(work.id, work.control).second, "任务已在执行");
@@ -182,7 +187,7 @@ napi_value start(napi_env env, napi_callback_info info)
 {
     auto work = std::make_unique<Work>(Op);
     try {
-        constexpr size_t expected = Op == Operation::Convert ? 11 : (Op == Operation::Capabilities ? 0 : 1);
+        constexpr size_t expected = Op == Operation::Convert ? 13 : (Op == Operation::Capabilities ? 0 : 1);
         size_t count = expected;
         napi_value argv[expected ? expected : 1]{};
         mw::require(napi_get_cb_info(env, info, &count, argv, nullptr, nullptr) == napi_ok && count == expected,
@@ -230,14 +235,16 @@ napi_value control(napi_env env, napi_callback_info info)
     }
 }
 
-napi_value directoryKey(napi_env env, napi_callback_info info)
+template<bool Directory>
+napi_value fileKey(napi_env env, napi_callback_info info)
 {
     // Keep 64-bit inode and device numbers out of JS floating-point arithmetic.
     size_t count = 1;
     napi_value argv[1]{};
     try {
         mw::require(napi_get_cb_info(env, info, &count, argv, nullptr, nullptr) == napi_ok && count == 1,
-                    "缺少目录句柄");
+                    "缺少文件句柄");
+        if constexpr (!Directory) return text(env, mw::stamp(readNumber(env, argv[0])));
         const auto status = mw::fileStatus(readNumber(env, argv[0]));
         mw::require(S_ISDIR(status.st_mode), "所选路径不是目录");
         return text(env, std::to_string(status.st_dev) + "/" + std::to_string(status.st_ino));
@@ -256,7 +263,8 @@ napi_value init(napi_env env, napi_value exports)
 {
     napi_property_descriptor methods[] = {
         {"versions", nullptr, versions, nullptr, nullptr, nullptr, napi_default, nullptr},
-        {"directoryKey", nullptr, directoryKey, nullptr, nullptr, nullptr, napi_default, nullptr},
+        {"fileStamp", nullptr, fileKey<false>, nullptr, nullptr, nullptr, napi_default, nullptr},
+        {"directoryKey", nullptr, fileKey<true>, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"encoders", nullptr, start<Operation::Capabilities>, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"inspect", nullptr, start<Operation::Inspect>, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"cover", nullptr, start<Operation::Cover>, nullptr, nullptr, nullptr, napi_default, nullptr},

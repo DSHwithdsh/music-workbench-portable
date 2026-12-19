@@ -47,7 +47,9 @@ export struct TagsPage {
   @Builder
   trackInfo() {
     Row({ space: 14 }) {
-      if (this.model.cover) {
+      if (this.model.picture) {
+        Image(this.model.picture.preview).width(68).height(68).objectFit(ImageFit.Contain).borderRadius(10)
+      } else if (this.model.cover) {
         Image(this.model.cover).width(68).height(68).objectFit(ImageFit.Contain).borderRadius(10)
       } else {
         Stack() {
@@ -60,7 +62,9 @@ export struct TagsPage {
         Caption({ value: (this.model.focus?.spec ?? '') + ' · ' + fileSize(this.model.focus?.info.size ?? 0) })
         Caption({ value: this.model.focus?.name ?? '' })
       }.layoutWeight(1).alignItems(HorizontalAlign.Start)
-      if (!this.model.compact && this.model.focus) {
+      if (this.model.picture) {
+        InfoBadge({ text: '新封面 · ' + this.model.picture.ref.size })
+      } else if (!this.model.compact && this.model.focus) {
         InfoBadge({ text: quality(this.model.focus.info) })
         if (this.model.focus.info.covers > 0) {
           InfoBadge({ text: '保留封面 × ' + this.model.focus.info.covers.toString() })
@@ -80,15 +84,21 @@ export struct TagsPage {
     Row({ space: 9 }) {
       Action({ label: '基础标签', run: () => { this.model.lyricTab = false; }, primary: !this.model.lyricTab })
       Action({ label: '歌词', run: () => { this.model.lyricTab = true; }, primary: this.model.lyricTab })
+      if (this.model.writable && this.model.focus?.info.covers === 0) {
+        Action({ label: this.model.picture ? '撤下新图' : '添加封面', run: () => {
+          if (this.model.picture) this.model.clearPicture();
+          else this.model.addPicture();
+        }, available: !this.model.picking })
+      }
       Blank()
       if (!this.model.writable) {
         InfoBadge({ text: '音频只读' })
-      } else if (this.model.changes.length) {
-        Caption({ value: this.model.dirty ? '修改 ' + this.model.changes.length.toString() + ' 项' : '已另存 · 原件保留' })
+      } else if (this.model.changeCount) {
+        Caption({ value: this.model.dirty ? '修改 ' + this.model.changeCount.toString() + ' 项' : '已另存 · 原件保留' })
       } else if (!this.model.narrow) {
         Caption({ value: '只写入副本，留空保留原值' })
       }
-      if (this.model.changes.length) {
+      if (this.model.changeCount) {
         Action({ label: '还原', run: () => { this.model.confirmReset = true; } })
       }
     }.width('100%')
@@ -145,12 +155,23 @@ export struct TagsPage {
     Column({ space: 14 }) {
       Row({ space: 8 }) {
         Heading({ title: '写入预览' })
-        InfoBadge({ text: this.model.changes.length.toString() + ' 项修改' })
+        InfoBadge({ text: this.model.changeCount.toString() + ' 项修改' })
         Blank()
         Caption({ value: '同名自动编号' })
       }.width('100%')
       Text('新文件  /  ' + this.outputName).fontSize(14).fontColor($r('app.color.accent')).maxLines(2)
       List({ space: 12 }) {
+        if (this.model.picture) {
+          ListItem() {
+            Row({ space: 12 }) {
+              Image(this.model.picture.preview).width(76).height(76).objectFit(ImageFit.Contain).borderRadius(9)
+              Column({ space: 6 }) {
+                Heading({ title: '添加专辑封面' })
+                Caption({ value: this.model.picture.ref.size + ' · 保留图片原始数据' })
+              }.alignItems(HorizontalAlign.Start)
+            }.width('100%')
+          }
+        }
         ForEach(this.model.changes, (i: number) => {
           ListItem() {
             Column({ space: 6 }) {
@@ -172,7 +193,7 @@ export struct TagsPage {
     const track = this.model.focus;
     if (!track) return '';
     return transcodeStem(this.model.drafts[0].trim() || track.field(0), track.name) + '.' +
-      track.info.format.toLowerCase();
+      track.tagSuffix;
   }
 
   @Builder
@@ -193,9 +214,9 @@ export struct TagsPage {
         }
         if (this.model.writable) {
           Action({ label: '预览修改', run: () => { this.model.preview = true; }, primary: true,
-            available: !!this.model.changes.length })
+            available: !!this.model.changeCount })
         } else if (!this.model.lyricTab && !this.model.narrow) {
-          Caption({ value: '可写入副本的格式为 WAV、FLAC' })
+          Caption({ value: '支持 WAV、FLAC、MP3 和音频 M4A 副本' })
         }
       }
     }.width('100%')
@@ -224,7 +245,7 @@ export struct TagsPage {
         }
         this.footer()
       } else {
-        EmptyState($r('sys.symbol.label'), '选择一首歌查看标签', '添加文件后可查看封面和歌词，编辑 WAV 或 FLAC 时会生成新副本。')
+        EmptyState($r('sys.symbol.label'), '选择一首歌查看标签', '添加文件后可查看封面和歌词，编辑标签时会生成新副本。')
       }
     }.width('100%').layoutWeight(1)
   }

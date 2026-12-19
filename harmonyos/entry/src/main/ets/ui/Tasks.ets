@@ -28,7 +28,7 @@ export struct ConvertPage {
   @Builder
   cueButton() {
     Action({ label: 'CUE 分轨', run: () => { this.model.loadCue(); },
-      available: this.model.writable && !this.model.picking && !this.model.scanning })
+      available: !!this.model.focus?.canSplit && !this.model.picking && !this.model.scanning })
   }
 
   @Builder

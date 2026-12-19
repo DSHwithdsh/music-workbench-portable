@@ -103,7 +103,15 @@ export class Track {
   get album(): string { return this.field(2) || this.folder || '未知专辑'; }
   get albumArtist(): string { return this.field(3) || this.artist; }
   get albumKey(): string { return this.albumArtist + '\u0000' + this.album; }
-  get canEdit(): boolean { return this.info.format === 'WAV' || this.info.format === 'FLAC'; }
+  get canEdit(): boolean {
+    return ['WAV', 'FLAC', 'ALAC', 'AAC', 'MP3'].includes(this.info.format);
+  }
+  get canSplit(): boolean {
+    return !!this.info.stamp && (this.info.format === 'WAV' || this.info.format === 'FLAC');
+  }
+  get tagSuffix(): string {
+    return ['ALAC', 'AAC'].includes(this.info.format) ? 'm4a' : this.info.format.toLowerCase();
+  }
   get spec(): string {
     const rate = this.info.sampleRate > 0 ? (this.info.sampleRate / 1000).toString() + ' kHz' : '';
     const bits = this.info.bits ? this.info.bits + ' bit' : (this.info.bitrate ? this.info.bitrate + ' kbps' : '');

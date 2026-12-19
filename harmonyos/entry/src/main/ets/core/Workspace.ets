@@ -8,7 +8,7 @@ import { Settings } from '../adapters/Settings';
 import { Playback } from '../adapters/Playback';
 import { Queue } from '../adapters/Queue';
 import { authorizeOutput, choose, directoryKey, dropUris, errorCode, filePath, FolderState, forgetOutput,
-  readCover, readSidecar, readTrack, folderName, walk } from '../adapters/Files';
+  PictureDraft, PictureRef, pickPicture, readCover, readSidecar, readTrack, folderName, walk } from '../adapters/Files';
 import { ttml } from '../adapters/LyricReader';
 import { Album, albums, emptyEdits, filterTracks, MusicLink, parseLinks, Track } from './Library';
 import { CueSheet, parseCue } from './Cue';
@@ -30,6 +30,7 @@ export class Workspace {
   @Trace focus?: Track;
   @Trace selected: string[] = [];
   @Trace cover?: image.PixelMap;
+  @Trace picture?: PictureDraft;
   @Trace scanning: boolean = false;
   @Trace picking: boolean = false;
   @Trace scanned: number = 0;
@@ -110,16 +111,28 @@ export class Workspace {
     return this.drafts[8] || this.focus?.field(8) || '';
   }
 
+  @Computed get changeCount(): number {
+    return this.changes.length + (this.picture ? 1 : 0);
+  }
+
   @Computed get dirty(): boolean {
-    return !!this.changes.length && !this.draftSaved;
+    return this.changeCount > 0 && !this.draftSaved;
   }
 
   @Computed get writable(): boolean {
     return !!this.focus?.canEdit && !!this.focus.info.stamp;
   }
 
-  resetDraft(): void {
+  clearPicture(): void {
+    const old = this.picture;
+    this.picture = undefined;
+    old?.preview.release().catch(() => {});
+    this.draftSaved = false;
     this.preview = false;
+  }
+
+  resetDraft(): void {
+    this.clearPicture();
     this.draftSaved = false;
     const original = emptyEdits();
     const active = this.focus;
@@ -146,8 +159,8 @@ export class Workspace {
     Lifecycle.beforeClose = () => this.beforeClose();
     Lifecycle.cleanup = () => this.close();
     this.queue.cache = context.cacheDir;
-    this.queue.saved = (edits: string[], source: Track) => {
-      if (this.focus !== source) return;
+    this.queue.saved = (edits: string[], source: Track, picture?: PictureRef) => {
+      if (this.focus !== source || this.picture?.ref.stamp !== picture?.stamp) return;
       // A completed copy leaves the source unchanged. Edits made during conversion stay dirty.
       if (this.drafts.every((value: string, i: number) => edits[i] ===
         (this.changes.includes(i) ? value.trim() : ''))) this.draftSaved = true;
@@ -219,6 +232,7 @@ export class Workspace {
     this.playback.stop();
     this.coverRequest++;
     this.cover?.release().catch(() => {});
+    this.clearPicture();
     if (this.statusTimer !== -1) clearTimeout(this.statusTimer);
     this.settings.save(true);
   }
@@ -440,7 +454,7 @@ export class Workspace {
 
   async loadCue(): Promise<void> {
     const source = this.focus;
-    if (this.picking || this.scanning || !this.context || !source || !this.writable) return;
+    if (this.picking || this.scanning || !this.context || !source || !source.canSplit) return;
     this.picking = true;
     try {
       const files = await choose(this.context, false, 'cue');
@@ -479,6 +493,28 @@ export class Workspace {
     this.preview = false;
   }
 
+  async addPicture(): Promise<void> {
+    const track = this.focus;
+    if (this.picking || !this.context || !track || !this.writable || track.info.covers || this.picture) return;
+    this.picking = true;
+    try {
+      const files = await choose(this.context, false, 'picture');
+      if (!files.length) return;
+      const picture = await pickPicture(files[0]);
+      if (this.disposed || this.focus !== track) {
+        await picture.preview.release();
+        return;
+      }
+      this.picture = picture;
+      this.preview = false;
+      this.draftSaved = false;
+    } catch (_) {
+      this.notify('请选择 8 MiB 内、最多 2400 万像素的 PNG 或 JPEG');
+    } finally {
+      this.picking = false;
+    }
+  }
+
   async lyricsFile(): Promise<void> {
     if (this.picking || !this.context || !this.focus) return;
     this.picking = true;
@@ -513,10 +549,10 @@ export class Workspace {
       if (!this.lyrics) return;
       edits[8] = this.lyrics;
     } else {
-      if (!this.writable || !this.changes.length || !this.preview) return;
+      if (!this.writable || !this.changeCount || !this.preview) return;
       this.changes.forEach((i: number) => { edits[i] = this.drafts[i].trim(); });
     }
-    this.queue.enqueue([track], lyricsOnly ? 'lrc' : 'tags', edits);
+    this.queue.enqueue([track], lyricsOnly ? 'lrc' : 'tags', edits, lyricsOnly ? undefined : this.picture?.ref);
     this.preview = false;
     this.go(1);
   }

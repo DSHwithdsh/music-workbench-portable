@@ -1,6 +1,7 @@
 #include "local_media.h"
 #include <algorithm>
 #include <cerrno>
+#include <cstring>
 #include <mutex>
 
 namespace mw::local {
@@ -89,4 +90,75 @@ Demuxer FileIo::open(const char* name) const
     require(result >= 0 && input, "音频容器损坏或格式不受支持");
     return input;
 }
+namespace {
+class PacketStream {
+public:
+    PacketStream(int fd, const char* format, AVCodecID expected)
+        : io(fd, false), input(io.open(format)), packet(av_packet_alloc())
+    {
+        require(input && packet && avformat_find_stream_info(input.get(), nullptr) >= 0,
+            "无法读取原始音频包");
+        for (uint32_t i = 0; i < input->nb_streams; ++i) {
+            auto* stream = input->streams[i];
+            if (stream->disposition & AV_DISPOSITION_ATTACHED_PIC) continue;
+            require(!audio && stream->codecpar->codec_type == AVMEDIA_TYPE_AUDIO &&
+                stream->codecpar->codec_id == expected, "只支持单音轨的本地音频副本");
+            audio = stream;
+        }
+        require(audio, "缺少可核对的音频包");
+    }
+
+    bool next()
+    {
+        for (;;) {
+            av_packet_unref(packet.get());
+            const int result = av_read_frame(input.get(), packet.get());
+            if (result == AVERROR_EOF) {
+                require(input->pb->error >= 0, "读取副本数据失败");
+                return false;
+            }
+            require(result >= 0, "无法读取完整音频包");
+            if (packet->stream_index != audio->index) continue;
+            require(packet->size > 0 && !(packet->flags & AV_PKT_FLAG_CORRUPT) &&
+                !av_packet_get_side_data(packet.get(), AV_PKT_DATA_ENCRYPTION_INFO, nullptr),
+                "仅支持未加密的完整音频流");
+            return true;
+        }
+    }
+
+    FileIo io;
+    Demuxer input;
+    Packet packet;
+    AVStream* audio = nullptr;
+};
+} // namespace
 } // namespace mw::local
+
+namespace mw {
+void verifyPacketCopy(int source, int output, const std::string& format, Control& control)
+{
+    const AVCodecID expected = format == "MP3" ? AV_CODEC_ID_MP3 :
+        (format == "ALAC" ? AV_CODEC_ID_ALAC : AV_CODEC_ID_AAC);
+    const char* container = format == "MP3" ? "mp3" : "mov";
+    local::PacketStream before(source, container, expected);
+    local::PacketStream after(output, container, expected);
+    auto* a = before.audio->codecpar;
+    auto* b = after.audio->codecpar;
+    require(a->sample_rate == b->sample_rate && a->ch_layout.nb_channels == b->ch_layout.nb_channels &&
+        a->extradata_size == b->extradata_size && (a->extradata_size == 0 ||
+        std::memcmp(a->extradata, b->extradata, a->extradata_size) == 0),
+        "音频编码参数发生变化，已停止输出");
+    const int64_t total = fileStatus(source).st_size;
+    int64_t pos = 0;
+    while (before.next()) {
+        control.checkpoint(55 + static_cast<int>(std::min(29.0, 29.0 * pos / total)));
+        const auto& x = before.packet;
+        const auto& y = after.packet;
+        require(after.next() && x->size == y->size && x->pts == y->pts && x->duration == y->duration &&
+            av_cmp_q(before.audio->time_base, after.audio->time_base) == 0 &&
+            std::memcmp(x->data, y->data, x->size) == 0, "音频包或时间戳发生变化，已停止输出");
+        pos += x->size;
+    }
+    require(pos > 0 && !after.next(), "音频包数量不一致，已停止输出");
+}
+} // namespace mw

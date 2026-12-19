@@ -192,6 +192,24 @@ def suite(binary, directory):
     apple = dest / run("alac", tagged, dest, "带封面")
     assert run("inspect", apple) == info.replace("FLAC ", "ALAC ", 1)
     assert png() in apple.read_bytes() and original == digest(tagged)
+    after_apple = dest / run("tags", apple, dest, "新曲", 0, "新曲名")
+    assert run("inspect", after_apple) == run("inspect", apple).replace("TITLE=潮汐", "TITLE=新曲名")
+    assert png() in after_apple.read_bytes()
+    run("tags", apple, dest, "多值", 1, "单值", reject="多值字段")
+    picture = root / "合成图 #1.png"
+    picture.write_bytes(png())
+    clean_flac = dest / run("flac", source, dest, "无图")
+    clean_apple = dest / run("alac", source, dest, "无图")
+    for clean in (source, clean_flac, clean_apple):
+        initial = digest(clean)
+        decorated = dest / run("picture", clean, dest, "新封面", picture)
+        assert png() in decorated.read_bytes()
+        assert run("inspect", decorated).splitlines()[0].endswith(f"1 {len(png())}")
+        run("picture", decorated, dest, "已有图", picture, reject="已有封面")
+        run("stale-picture", clean, dest, "过期图片", picture, reject="封面文件已变化")
+        run("picture", clean, dest, "伪图片", source, reject="完整的 PNG")
+        assert digest(clean) == initial
+    print("WAV, FLAC, ALAC pictures: byte preservation, stale / invalid / existing cover checks passed")
     invalid = root / "坏音轨.m4a"
     invalid.write_bytes(apple.read_bytes()[:64] + b"broken")
     run("wav", invalid, dest, "损坏音轨", reject="无法识别")

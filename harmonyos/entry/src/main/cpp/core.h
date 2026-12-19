@@ -55,6 +55,8 @@ struct Request {
     Edits edits{};
     int firstTick = -1; // CUE time base is 75 ticks per second.
     int endTick = -1;   // exclusive, -1 denotes the end of the original stream
+    int picture = -1;   // optional local cover, never a remote URI
+    std::string pictureStamp{};
 };
 
 std::string versions();

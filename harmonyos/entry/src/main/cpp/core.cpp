@@ -119,6 +119,10 @@ int scratch(int directory)
 void ensureUnchanged(const Request& req)
 {
     require(stamp(req.source) == req.stamp, "源文件已变化，请重新导入");
+    if (req.picture >= 0) {
+        require(req.mode == "tags" && stamp(req.picture) == req.pictureStamp,
+                "封面文件已变化，请重新选择");
+    }
 }
 
 bool stillOwned(int dir, const std::string& name, int fd)
@@ -203,13 +207,16 @@ std::string process(const Request& req, Control& control)
         else decodeAlac(req.source, out, true, 56, 84, control);
         extension = toFlac ? ".flac" : ".wav";
     } else if (req.mode == "tags") {
-        require(input.format == "WAV" || input.format == "FLAC", "当前仅支持写入 WAV 或 FLAC 副本");
-        require(std::any_of(req.edits.begin(), req.edits.end(),
+        const bool mp4 = input.format == "ALAC" || input.format == "AAC";
+        require(mp4 || input.format == "MP3" || input.format == "WAV" || input.format == "FLAC",
+            "当前格式不支持写入标签副本");
+        require(req.picture >= 0 || std::any_of(req.edits.begin(), req.edits.end(),
             [](const std::string& value) { return !value.empty(); }), "请先填写要修改的标签");
-        extension = input.format == "FLAC" ? ".flac" : ".wav";
+        extension = mp4 ? ".m4a" : (input.format == "MP3" ? ".mp3" : (input.format == "FLAC" ? ".flac" : ".wav"));
         copyFile(req.source, out, control, 1, 50);
-        copyTags(req.source, out, req.edits, TagMode::Edit);
-        verifyAudioCopy(req.source, out, input.format == "FLAC", control);
+        copyTags(req.source, out, req.edits, TagMode::Edit, req.picture);
+        if (mp4 || input.format == "MP3") verifyPacketCopy(req.source, out, input.format, control);
+        else verifyAudioCopy(req.source, out, input.format == "FLAC", control);
 #ifdef MW_HARMONY_CODEC
     } else if (req.mode == "aac_128" || req.mode == "aac_256" || req.mode == "aac_320" || req.mode == "mp3_320") {
         const bool aac = req.mode != "mp3_320";
