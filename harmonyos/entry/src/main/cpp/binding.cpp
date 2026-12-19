@@ -1,6 +1,7 @@
 #include <napi/native_api.h>
 #include "internal.h"
 #include <cstring>
+#include <cmath>
 #include <map>
 #include <memory>
 
@@ -304,6 +305,24 @@ napi_value fileKey(napi_env env, napi_callback_info info)
     }
 }
 
+napi_value stage(napi_env env, napi_callback_info info)
+{
+    size_t count = 6;
+    napi_value argv[6]{};
+    double bytes = 0;
+    try {
+        mw::require(napi_get_cb_info(env, info, &count, argv, nullptr, nullptr) == napi_ok && count == 6 &&
+            napi_get_value_double(env, argv[4], &bytes) == napi_ok && bytes >= 0 && bytes <= 8589934592.0 &&
+            std::floor(bytes) == bytes, "下载文件参数错误");
+        const int fd = mw::downloadStage(readNumber(env, argv[0]), readText(env, argv[1], 4096),
+            readText(env, argv[2], 32), readNumber(env, argv[3]), static_cast<int64_t>(bytes), readText(env, argv[5], 10));
+        return integer(env, fd);
+    } catch (const std::exception& error) {
+        napi_throw_error(env, nullptr, error.what());
+        return nullptr;
+    }
+}
+
 napi_value versions(napi_env env, napi_callback_info)
 {
     return text(env, mw::versions());
@@ -313,6 +332,7 @@ napi_value init(napi_env env, napi_value exports)
 {
     napi_property_descriptor methods[] = {
         {"versions", nullptr, versions, nullptr, nullptr, nullptr, napi_default, nullptr},
+        {"downloadStage", nullptr, stage, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"fileStamp", nullptr, fileKey<false>, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"directoryKey", nullptr, fileKey<true>, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"encoders", nullptr, start<Operation::Capabilities>, nullptr, nullptr, nullptr, napi_default, nullptr},

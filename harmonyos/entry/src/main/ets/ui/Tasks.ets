@@ -1,3 +1,5 @@
+import { DownloadPage } from './DownloadPage';
+import { DownloadList } from './DownloadList';
 import { Workspace } from '../core/Workspace';
 import { RecoveryView } from './RecoveryView';
 import { AudioOptions } from './AudioOptions';
@@ -79,7 +81,7 @@ export struct ConvertPage {
           this.audioOptions()
           this.cueButton()
           Blank()
-          Action({ label: this.model.settings.output ? folderName(this.model.settings.output).slice(0, 12) : '选择目录', run: () => { this.model.chooseOutput(); }, primary: false, available: !this.model.queue.current })
+          Action({ label: this.model.settings.output ? folderName(this.model.settings.output).slice(0, 12) : '选择目录', run: () => { this.model.chooseOutput(); }, primary: false, available: !this.model.writing })
         }.width('100%')
       } else {
         this.options()
@@ -158,11 +160,36 @@ export struct TasksPage {
   }
 
   build() {
-    if (this.review && this.model.settings.recovery.length) {
-      RecoveryView({ model: this.model, close: () => { this.review = false; } })
-    } else {
-      this.jobs()
-    }
+    Column({ space: 12 }) {
+      Row({ space: 8 }) {
+        Action({ label: '音乐下载', primary: !this.model.showLocal && !this.model.downloads.showQueue, run: () => {
+          this.model.showLocal = false;
+          this.model.downloads.showQueue = false;
+        } })
+        Action({ label: '下载队列 ' + this.model.downloads.jobs.length.toString(),
+          primary: !this.model.showLocal && this.model.downloads.showQueue, run: () => {
+            this.model.showLocal = false;
+            this.model.downloads.showQueue = true;
+          } })
+        Action({ label: '本地任务 ' + this.model.queue.jobs.length.toString(), primary: this.model.showLocal,
+          run: () => { this.model.showLocal = true; } })
+        Blank()
+        if (!this.model.showLocal && !this.model.compact) {
+          Action({ label: '搜索 Apple 曲库', run: () => { this.model.localSearch = false; this.model.go(0); } })
+        }
+      }.width('100%')
+      if (!this.model.showLocal) {
+        if (this.model.downloads.showQueue) {
+          DownloadList({ model: this.model, downloads: this.model.downloads })
+        } else {
+          DownloadPage({ model: this.model, downloads: this.model.downloads })
+        }
+      } else if (this.review && this.model.settings.recovery.length) {
+        RecoveryView({ model: this.model, close: () => { this.review = false; } })
+      } else {
+        this.jobs()
+      }
+    }.width('100%').layoutWeight(1)
   }
 
   @Builder
@@ -192,7 +219,7 @@ export struct TasksPage {
           Text('写入已停止。检查存储设备并重新选择目录后，可按项重试。').fontSize(14)
             .lineHeight(19).fontColor($r('app.color.warn')).layoutWeight(1)
           Action({ label: '重新选择', run: () => { this.model.chooseOutput(); },
-            available: !this.model.queue.current && !this.model.picking })
+            available: !this.model.writing && !this.model.picking })
         }.width('100%').padding(12).backgroundColor($r('app.color.surface')).borderRadius(12)
       }
       if (this.model.queue.jobs.length) {
@@ -205,8 +232,7 @@ export struct TasksPage {
         EmptyState($r('sys.symbol.list_bullet'), '当前队列为空', '转码、标签副本和歌词导出的进度会显示在这里。')
       }
       Row({ space: 10 }) {
-        InfoBadge({ text: '下载未接入' })
-        Caption({ value: 'AMDL 服务适配中，当前不发起下载或登录。' })
+        Caption({ value: '已完成的副本会保留在各自的输出目录中。' })
         Blank()
         Action({ label: '查看日志', run: () => { this.model.go(6); this.model.showLog = true; } })
       }.width('100%')

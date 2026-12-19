@@ -21,6 +21,41 @@ int run(int argc, char** argv)
     const std::string operation = argv[1];
     const int source = open(argv[2], O_RDONLY | O_NOFOLLOW);
     if (source < 0) throw std::runtime_error("cannot open source");
+    if (operation == "test-part" && argc == 5) {
+        const std::string root = argv[2], id = argv[3], action = argv[4];
+        const std::string path = root + "/MWB-" + id + ".part";
+        mw::OwnedFd dir(source);
+        const int64_t size = action == "large" ? (int64_t{8} << 30) + 1 : 44;
+        const bool anonymous = action.rfind("private", 0) == 0;
+        mw::OwnedFd file(mw::downloadStage(source, root, id, anonymous ? source : -1,
+            size, anonymous ? "scratch" : "open"));
+        const std::string content(44, 't');
+        mw::require(write(file.get(), content.data(), content.size()) == 44, "test write failed");
+        if (anonymous) {
+            mw::require(mw::fileStatus(file.get()).st_nlink == 0, "private scratch must be unlinked");
+        }
+        if (action == "swapped") {
+            mw::require(rename(path.c_str(), (root + "/saved").c_str()) == 0, "test rename failed");
+            mw::OwnedFd other(open(path.c_str(), O_CREAT | O_EXCL | O_WRONLY, 0600));
+            mw::require(write(other.get(), content.data(), content.size()) == 44, "test replace failed");
+        } else if (action == "hardlink") {
+            mw::require(link(path.c_str(), (root + "/link").c_str()) == 0, "test link failed");
+        } else if (action == "volume" || action == "private-volume") {
+            mw::require(rename(root.c_str(), (root + "-old").c_str()) == 0, "test move failed");
+            mw::require(mkdir(root.c_str(), 0700) == 0, "test mkdir failed");
+        } else if (action == "collision") {
+            mw::OwnedFd duplicate(mw::downloadStage(source, root, id, -1, size, "open"));
+            return 0;
+        }
+        mw::downloadStage(source, root, id, file.get(),
+            action == "wrong-size" || action == "private-size" ? 45 : 44,
+            anonymous || action == "named-private" ? "p-check" : "check");
+        mw::downloadStage(source, root, id, file.get(), 44, anonymous ? "p-rewind" : "rewind");
+        std::string readback(44, ' ');
+        mw::require(read(file.get(), readback.data(), 44) == 44 && content == readback, "test rewind failed");
+        if (!anonymous) mw::downloadStage(source, root, id, file.get(), 44, "discard");
+        return 0;
+    }
     if (operation == "check-space" && argc == 4) {
         mw::requireScratchSpace(source, std::stoull(argv[3]));
         close(source);
@@ -125,6 +160,14 @@ int run(int argc, char** argv)
         request.edits[4] = "1";
     }
     if (operation == "flac" && argc > 5) request.compression = std::stoi(argv[5]);
+    if (operation == "deliver") {
+        if (argc != 6) return 2;
+        request.mode = argv[5];
+        request.edits[0] = "来自服务";
+        request.edits[1] = "合成组合";
+        request.edits[2] = "下载测试";
+        request.edits[4] = "1";
+    }
     if (operation == "convert") {
         if (argc != 8) return 2;
         request.mode = argv[5];

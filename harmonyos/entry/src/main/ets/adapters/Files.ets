@@ -28,7 +28,7 @@ export async function choose(context: common.UIAbilityContext, folder: boolean,
     }
   }
   if (!folder) {
-    options.fileSuffixFilters = sidecar === 'picture' ? ['封面|.png,.jpg,.jpeg'] : sidecar === 'cue' ? ['分轨表|.cue'] : sidecar === 'lyrics' ? ['歌词|.lrc,.ttml'] :
+    options.fileSuffixFilters = sidecar === 'amdl' ? ['连接文件|.json'] : sidecar === 'picture' ? ['封面|.png,.jpg,.jpeg'] : sidecar === 'cue' ? ['分轨表|.cue'] : sidecar === 'lyrics' ? ['歌词|.lrc,.ttml'] :
       ['音频|.wav,.flac,.m4a,.mp4,.mp3,.aac,.opus,.wv', '所有文件|.*'];
   }
   const selected = await dialog.select(options);

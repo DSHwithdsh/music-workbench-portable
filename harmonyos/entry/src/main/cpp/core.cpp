@@ -408,7 +408,8 @@ std::string convertAudio(const Request& req, const Info& input, int out, Control
 #endif
     }
     control.checkpoint(lossless ? (toAlac ? 68 : 55) : 81);
-    copyTags(req.source, out, Edits{}, TagMode::Transcode);
+    const bool fill = std::any_of(req.edits.begin(), req.edits.end(), [](const auto& value) { return !value.empty(); });
+    copyTags(req.source, out, req.edits, fill ? TagMode::FillEmpty : TagMode::Transcode);
     if (toFlac) {
         verifyPcm(reference, out, control);
         return ".flac";
@@ -434,6 +435,53 @@ std::string convertAudio(const Request& req, const Info& input, int out, Control
 }
 } // namespace
 
+int downloadStage(int directory, const std::string& path, const std::string& id,
+                  int fd, int64_t bytes, const std::string& action)
+{
+    require(id.size() == 32 && id.find_first_not_of("0123456789abcdef") == std::string::npos &&
+        !path.empty() && path.front() == '/' && bytes >= 0 && bytes <= (int64_t{8} << 30), "暂存文件参数无效");
+    Request dest{};
+    dest.destinationDir = directory;
+    dest.destinationPath = path;
+    checkDestination(dest);
+    // Some document providers permit creating a file but refuse to remove
+    // even our own entry. On these systems the download buffer is an
+    // anonymous private file. The selected output directory is still checked
+    // before every operation and is the only place we publish a result.
+    if (action == "scratch") {
+        require(bytes >= 44 && S_ISDIR(fileStatus(fd).st_mode), "应用暂存目录不可用");
+        requireScratchSpace(fd, uint64_t(bytes) + 1024 * 1024);
+        storageCheck(fits(directory, uint64_t(bytes) + 1024 * 1024), "输出目录空间不足");
+        return scratch(fd);
+    }
+    if (action == "p-check" || action == "p-rewind") {
+        const auto status = fileStatus(fd);
+        require(S_ISREG(status.st_mode) && status.st_nlink == 0 && status.st_size == bytes,
+            "应用暂存文件已变化");
+        if (action == "p-rewind") require(lseek(fd, 0, SEEK_SET) == 0, "无法回读暂存文件");
+        return fd;
+    }
+    const auto name = "MWB-" + id + ".part";
+    if (action == "open") {
+        require(bytes >= 44 && fd == -1, "曲目长度无效");
+        storageCheck(fits(directory, 2 * uint64_t(bytes) + 1024 * 1024), "空间不足，请为下载和成品预留空间");
+        OwnedFd out(openat(directory, name.c_str(), O_CREAT | O_EXCL | O_RDWR | O_CLOEXEC | O_NOFOLLOW, 0600));
+        storageCheck(out.get() >= 0, "无法在所选目录新建下载文件");
+        return out.release();
+    }
+    storageCheck(stillOwned(directory, name, fd), "下载文件已被移走或替换");
+    const auto status = fileStatus(fd);
+    storageCheck(status.st_nlink == 1 && status.st_size == bytes, "下载文件长度或链接发生变化");
+    if (action == "rewind") {
+        storageCheck(lseek(fd, 0, SEEK_SET) == 0, "无法回读下载文件");
+    } else if (action == "discard") {
+        rollbackOwned(directory, name, fd);
+    } else {
+        require(action == "check", "未知的文件操作");
+    }
+    return fd;
+}
+
 int previewAlac(int source, int directory, const std::string& identity, Control& control)
 {
     control.checkpoint(0);
@@ -455,6 +503,14 @@ std::string process(const Request& req, Control& control)
     require(S_ISDIR(fileStatus(req.scratchDir).st_mode), "暂存目录不可用");
     const Info input = inspect(req.source);
     if (req.mode == "archive") return archiveCopy(req, input, control);
+    if (req.mode == "receive") {
+        require(input.durationMs > 0 && input.channels > 0 && input.sampleRate > 0, "无法识别下载的音频");
+        const auto& fmt = input.format;
+        require(fmt == "WAV" || fmt == "FLAC" || fmt == "ALAC" || fmt == "AAC" || fmt == "MP3",
+            "不支持此下载格式");
+        const auto suffix = fmt == "FLAC" ? ".flac" : (fmt == "WAV" ? ".wav" : (fmt == "MP3" ? ".mp3" : ".m4a"));
+        return publish(req, req.source, suffix, control);
+    }
     OwnedFd stage(scratch(req.scratchDir));
     const int out = stage.get();
     std::string extension;

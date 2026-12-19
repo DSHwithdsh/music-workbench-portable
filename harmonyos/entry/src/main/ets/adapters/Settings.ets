@@ -1,3 +1,5 @@
+import { decodeProofs, DownloadProof, encodeProofs } from '../core/DownloadPlan';
+import { STORES } from '../core/Catalog';
 import { Immersive } from './Immersive';
 import { common, ConfigurationConstant } from '@kit.AbilityKit';
 import { preferences } from '@kit.ArkData';
@@ -31,9 +33,13 @@ export class Settings {
   @Trace entries: string[] = [];
   @Trace statistics: boolean = true;
   @Trace showNotes: boolean = false;
+  @Trace storefront: string = 'us';
+  @Trace skipExisting: boolean = true;
+  @Trace guideSeen: boolean = true;
   @Trace writeFailed: boolean = false;
   @Trace recovery: Interrupted[] = [];
   @Trace journalFailed: boolean = false;
+  proofs: DownloadProof[] = [];
   private store?: preferences.Preferences;
   private context?: common.UIAbilityContext;
   private timer: number = -1;
@@ -64,6 +70,13 @@ export class Settings {
       this.needsPicker = p.getSync('harmonyos_output_needs_picker', false) === true;
       this.statistics = p.getSync('local_statistics', true) === true;
       this.showNotes = p.getSync('harmonyos_last_seen', '') !== VERSION;
+      const store = p.getSync('storefront', 'us');
+      if (typeof store === 'string' && STORES.includes(store)) this.storefront = store;
+      this.skipExisting = p.getSync('skip_existing_downloads', true) === true;
+      // Upgrades from builds that predate this guide must not block existing libraries or recovery.
+      this.guideSeen = p.getSync('harmonyos_guide_seen', p.hasSync('theme') || p.hasSync('harmonyos_last_seen')) !== false;
+      const proofs = p.getSync('download_receipts_v1', '');
+      if (typeof proofs === 'string') this.proofs = decodeProofs(proofs);
       const log = p.getSync('recent_events', '');
       if (typeof log === 'string' && log.length) this.entries = log.split('\n').slice(0, 80);
       this.applyTheme(this.theme);
@@ -133,6 +146,10 @@ export class Settings {
     if (!p) return;
     try {
       p.putSync('harmonyos_immersive', this.lightSense);
+      p.putSync('download_receipts_v1', encodeProofs(this.proofs));
+      p.putSync('storefront', this.storefront);
+      p.putSync('skip_existing_downloads', this.skipExisting);
+      p.putSync('harmonyos_guide_seen', this.guideSeen);
       p.putSync('theme', this.theme);
       p.putSync('local_statistics', this.statistics);
       p.putSync('harmonyos_output_needs_picker', this.needsPicker);

@@ -37,7 +37,7 @@ export struct OrganizerPage {
       }
       Action({ label: this.model.settings.output ? '更换目录' : '选择归档目录', run: () => {
         this.model.previewArchive(true);
-      }, available: !this.model.picking && !this.model.queue.current })
+      }, available: !this.model.picking && !this.model.writing })
     }.width('100%')
     List({ space: 9 }) {
       Repeat<ArchiveItem>(this.model.organizer.plan)

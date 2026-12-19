@@ -68,6 +68,10 @@ struct Request {
     bool directCreate = false; // exercise the PC publication path in host tests too
 };
 
+// All download bytes stay in a new file under a verified, user-selected directory.
+// The open operation returns a caller-owned FD. Other operations check its identity.
+int downloadStage(int directory, const std::string& path, const std::string& id,
+                  int fd, int64_t bytes, const std::string& action);
 std::string versions();
 std::string stamp(int fd);
 Info inspect(int fd);

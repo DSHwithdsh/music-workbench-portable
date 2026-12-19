@@ -1,18 +1,19 @@
 # Music 工作台 · HarmonyOS PC 0.1.0 开发验收
 
-2026-12-19 UTC，开发分支 `dev/harmonyos-0.1.0`，起点 `origin/main@0f78ed2`。最新一轮使用[候选包及复测记录](candidate.md)中固定的应用源码、HAP 和合成素材。可从[七页双主题实拍](screenshots.md)开始，或查阅[技术评估](../../harmonyos/docs/feasibility.md)、[三端对照](../../harmonyos/docs/parity.md)与[构建说明](../../harmonyos/README.md)。
+2026-12-19 UTC，开发分支 `dev/harmonyos-0.1.0`，起点 `origin/main@0f78ed2`。当前主应用的[Apple 检索和 AMDL 下载验收](amdl.md)包含双系统测试、音频校验和已知限制。[早期本地功能候选包](candidate.md)使用另一份离线 HAP。可从[七页双主题实拍](screenshots.md)开始，或查阅[技术评估](../../harmonyos/docs/feasibility.md)、[三端对照](../../harmonyos/docs/parity.md)与[构建说明](../../harmonyos/README.md)。
 
 | 证据层级 | 已执行 | 边界 |
 | --- | --- | --- |
-| 源码与宿主 | 检查 Windows `95dc59f` 和 macOS `964782a` 正式版，移植并对照 207 项规则。C++ 与 TypeScript 回归通过 | 不代表鸿蒙设备性能 |
+| 源码与宿主 | 检查 Windows `95dc59f` 和 macOS `964782a` 正式版，移植并对照 207 项原有规则和 66 项下载样例。C++ 与 TypeScript 回归通过 | 不代表鸿蒙设备性能 |
 | 工程与交叉编译 | DevEco Studio 26.0.0.865，HarmonyOS SDK 26.0.0.105，Hvigor 调试构建与 HAP 检查通过 | `2in1`、`arm64-v8a`，最低 API 20，编译和目标 API 26。无签名 |
-| 官方 2in1 模拟器 | HarmonyOS 6.0.0.48 API 20 与 7.0.0.107 API 26 安装、启动和处理合成音频。最终包复测范围见[同包记录](candidate.md) | 21 至 25 未逐版运行，两台均为虚拟设备 |
+| 官方 2in1 模拟器 | HarmonyOS 6.0.0.48 API 20 与 7.0.0.107 API 26 安装、启动和处理合成音频。分别查阅[主应用下载记录](amdl.md)与[离线同包记录](candidate.md) | 21 至 25 未逐版运行，两台均为虚拟设备 |
 | 真机 | **未验收** | 尚缺授权开发者身份、匹配应用和设备的调试证书与 Profile、可调试的鸿蒙 PC。手机碰传、硬盘热插拔、折叠屏与锁屏等需另配实物 |
 | 分发 | 仅供本地开发与模拟器复现 | 未签发、未发布、未改变任何平台的 Latest。首发需项目所有者确认 |
 
 ## 分项记录
 
-- [独立 openEuler 服务与 API 26 模拟器联合验证](companion.md) · [真机复测步骤](../../harmonyos/tests/companion/README.md)
+- [当前主应用 · 引导、Apple 曲库、批量下载、续传、取消和本地处理](amdl.md) · [音频摘要](amdl-media.json)
+- [早期独立 openEuler 服务与 API 26 模拟器联合验证](companion.md) · [真机复测步骤](../../harmonyos/tests/companion/README.md)
 - [两个正式版的 35 个 Python 函数与 openEuler ARM64 原版离线测试](reuse.md)
 - [工具链与三方库交叉编译](toolchain.md) · [API 20 分轮测试](emulator-20.md) · [API 26 分轮测试](emulator-26.md)
 - [无损编解码与 CUE](audio-core.md) · [ALAC](alac.md) · [采样率与位深](dsp.md) · [系统 AAC 和 MP3](system-codecs.md)
@@ -20,7 +21,7 @@
 - [存储与输出保护](storage.md) · [窗口、后台和恢复](lifecycle.md) · [音乐库与后台设计](../../harmonyos/docs/power-storage.md)
 - [沉浸光感、分享和碰传](harmonyos-7.md) · [独立 HTTPS 验证包](loopback.md) · [AMDL 与融合开发引擎评估](../../harmonyos/docs/amdl-local.md)
 
-各分项保留开发中的中间版本、失败及修复记录。早期主窗口包为 1,403,685 字节，修复交叉编译器的未使用参数告警后构建成功。首轮桌面尚未就绪，`aa start` 返回 10106102，等待桌面就绪后启动正常。历次调试包及独立探针的 SHA-256 各不相同，复测以[候选包](candidate.md)为准。
+各分项保留开发中的中间版本、失败及修复记录。早期主窗口包为 1,403,685 字节，修复交叉编译器的未使用参数告警后构建成功。首轮桌面尚未就绪，`aa start` 返回 10106102，等待桌面就绪后启动正常。历次调试包及独立探针的 SHA-256 各不相同，请按各轮具体摘要复测。
 
 ## 真机验收清单
 

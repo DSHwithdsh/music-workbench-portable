@@ -111,11 +111,12 @@ export struct SettingsPage {
           Heading({ title: 'Music 工作台  ' + VERSION })
           Caption({ value: 'HarmonyOS PC  ·  ' + this.mediaVersions })
         }.layoutWeight(1).alignItems(HorizontalAlign.Start)
+        Action({ label: '使用指南', run: () => { this.model.guide = 0; } })
         Action({ label: this.notes ? '收起说明' : '版本说明', run: () => { this.notes = !this.notes; } })
       }.width('100%')
       if (this.notes) {
         Divider().color($r('app.color.line'))
-        Text('0.1.0 开发版支持本地扫描、专辑浏览、试听、WAV、FLAC 与 ALAC 互转、CUE 分轨、标签副本及 LRC 导出。可用时提供系统 AAC 和 MP3 编码。设置默认音乐库后，下次启动会重新检查并扫描。')
+        Text('0.1.0 开发版支持 Apple 曲库搜索、配对下载服务、下载队列、本地扫描、专辑浏览、试听、WAV、FLAC 与 ALAC 互转、CUE 分轨、标签副本及 LRC 导出。可用时提供系统 AAC 和 MP3 编码。设置默认音乐库后，下次启动会重新检查并扫描。')
           .fontSize(14).lineHeight(23).fontColor($r('app.color.ink'))
         Text('本软件使用 FFmpeg 项目提供的库，遵循 LGPL v2.1 或更高版本。源码与构建说明见项目的 HarmonyOS 目录。')
           .fontSize(14).lineHeight(23).fontColor($r('app.color.muted'))
@@ -144,7 +145,7 @@ export struct SettingsPage {
             }.alignItems(HorizontalAlign.Start).layoutWeight(1)
             if (this.model.settings.library) {
               Action({ label: '取消默认', run: () => { this.model.locations.forget(); },
-                available: !this.model.picking && !this.model.scanning && !this.model.queue.current })
+                available: !this.model.picking && !this.model.scanning && !this.model.writing })
             }
             Action({ label: '选择音乐库', run: () => { this.model.browse(true); },
               available: !this.model.picking && !this.model.scanning })
@@ -155,7 +156,7 @@ export struct SettingsPage {
               Blank()
               Caption({ value: '移除授权不会删除已有文件' })
               Action({ label: '忘记目录', run: () => { this.model.clearOutput(); },
-                available: !this.model.queue.current && !this.model.picking })
+                available: !this.model.writing && !this.model.picking })
             }.width('100%')
           }
           Row({ space: 12 }) {

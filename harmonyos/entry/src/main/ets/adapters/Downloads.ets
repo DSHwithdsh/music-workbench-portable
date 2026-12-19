@@ -1,0 +1,370 @@
+import { BusinessError } from '@kit.BasicServicesKit';
+import { appendDraft, canonical, Reference, references, ServiceItem } from '../core/Catalog';
+import { defaultChoice, plans, trackOrder } from '../core/DownloadPlan';
+import { AMDLClient } from './AMDLClient';
+import { delay } from './DownloadFile';
+import { DownloadJob } from './DownloadJob';
+import { Settings } from './Settings';
+
+function readable(error: Error): string {
+  if ((error as BusinessError).code || !error.message || !/^[\u3400-\u9fff]/.test(error.message)) {
+    return '未能读取服务信息，请检查连接';
+  }
+  return error.message;
+}
+
+@ObservedV2
+export class Downloads {
+  @Trace fingerprint: string = '';
+  @Trace endpoint: string = '';
+  @Trace connected: boolean = false;
+  @Trace count: number = 0;
+  @Trace pairing: boolean = false;
+  @Trace busy: boolean = false;
+  @Trace message: string = '';
+  @Trace failure: boolean = false;
+  @Trace draft: string = '';
+  @Trace term: string = '';
+  @Trace source: string = '';
+  @Trace category: number = 0;
+  @Trace modes: string[] = ['original'];
+  @Trace rows: ServiceItem[] = [];
+  @Trace total: number = 0;
+  @Trace omitted: number = 0;
+  @Trace selected: string[] = [];
+  @Trace jobs: DownloadJob[] = [];
+  @Trace current?: DownloadJob;
+  @Trace showQueue: boolean = false;
+  @Trace links: boolean = false;
+  @Trace actions: boolean = false;
+  @Trace pendingSelection: number = 0;
+  private targets: Reference[] = [];
+  private queryText: string = '';
+  private querySource: string = '';
+  private queryKind: string = '';
+  private client?: AMDLClient;
+  private generation: number = 0;
+  private closed: boolean = false;
+  private config: Settings;
+  cache: string = '';
+  checkAfterFailure?: () => Promise<void>;
+
+  constructor(settings: Settings) {
+    this.config = settings;
+  }
+
+  @Computed get chosen(): ServiceItem[] {
+    const ids = new Set<string>(this.selected);
+    return this.rows.filter((row: ServiceItem) => ids.has(row.asset_id));
+  }
+
+  @Computed get unfinished(): boolean {
+    return !!this.current || this.jobs.some((j: DownloadJob) => j.remaining);
+  }
+
+  @Computed get retryable(): number {
+    return this.jobs.filter((j: DownloadJob) => j.canRetry).length;
+  }
+
+  @Computed get done(): number {
+    return this.jobs.filter((j: DownloadJob) => j.state === '已完成' || j.state === '已跳过').length;
+  }
+
+  status(text: string, failure: boolean = false): void {
+    this.message = text;
+    this.failure = failure;
+  }
+
+  identify(data: ArrayBuffer): void {
+    if (this.connected || this.pairing || this.actions) return;
+    const next = new AMDLClient(data);
+    this.client?.close();
+    this.client = next;
+    this.fingerprint = next.fingerprint;
+    this.endpoint = next.endpoint;
+    this.status('请核对服务窗口显示的指纹，再输入配对码');
+  }
+
+  async pair(pin: string): Promise<void> {
+    const client = this.client;
+    if (!client || this.pairing || this.connected || this.closed) return;
+    this.pairing = true;
+    this.status('正在连接…');
+    try {
+      const count = await client.pair(pin.trim());
+      if (this.closed || this.client !== client) return;
+      this.connected = true;
+      this.count = count;
+      this.status('已连接 · ' + count.toString() + ' 首');
+      this.config.log('下载服务已连接');
+      if (this.pendingSelection) await this.search(false, this.targets);
+      else if (!this.links) await this.search();
+    } catch (error) {
+      if (!this.closed) this.status(readable(error as Error), true);
+    } finally {
+      this.pairing = false;
+    }
+  }
+
+  private clearRows(): void {
+    this.rows = [];
+    this.total = 0;
+    this.omitted = 0;
+    this.selected = [];
+  }
+
+  invalidate(): void {
+    ++this.generation;
+    this.busy = false;
+    this.clearRows();
+    this.targets = [];
+    this.pendingSelection = 0;
+    this.status('');
+  }
+
+  setLinks(links: boolean): void {
+    this.links = links;
+    this.invalidate();
+  }
+
+  // Windows appends the selected links to the visible draft, but starts only the
+  // current selection. An unrelated draft is never silently searched or run.
+  prepare(refs: Reference[]): void {
+    if (!refs.length || refs.length > 50) throw new Error('一次请选择 1 到 50 项，整张专辑可以直接选专辑');
+    this.draft = appendDraft(this.draft, refs);
+    this.setLinks(true);
+    this.showQueue = false;
+    this.source = '';
+    this.targets = refs.slice();
+    this.pendingSelection = refs.length;
+    if (this.connected) this.search(false, this.targets);
+    else this.status('已保留所选链接，连接后只查询本次选择的内容');
+  }
+
+  async search(more: boolean = false, selection?: Reference[]): Promise<void> {
+    const client = this.client;
+    if (this.busy || this.actions || this.closed) return;
+    const request = ++this.generation;
+    if (!more) {
+      this.clearRows();
+      this.pendingSelection = 0;
+      this.queryText = this.links ? '' : this.term.trim();
+      this.queryKind = this.links ? '' : ['', 'song', 'album', 'artist'][this.category];
+      this.querySource = this.source;
+      try {
+        this.targets = selection ?? (this.links ? references(this.draft) : []);
+        if (this.links && !this.targets.length) throw new Error('请先粘贴 Apple Music 链接');
+        if (this.queryText.length > 160 || /https?:\/\//i.test(this.queryText)) throw new Error('请使用链接框，或输入较短的关键词');
+      } catch (error) {
+        this.status(readable(error as Error), true);
+        return;
+      }
+    }
+    if (!client?.active) {
+      this.pendingSelection = this.targets.length;
+      if (this.connected) await this.expired();
+      else this.status('请先连接下载服务', true);
+      return;
+    }
+    this.busy = true;
+    this.status('正在查询可下载的歌曲…');
+    const refs = this.targets;
+    const list = this.rows.slice();
+    const start = list.length;
+    let total = 0;
+    let omitted = 0;
+    try {
+      do {
+        const page = await client.query(this.queryText, refs, this.queryKind, this.querySource, list.length);
+        if (this.closed || request !== this.generation) return;
+        if (list.length && (total || this.total) !== page.total) throw new Error('曲库已变化，请重新检索');
+        total = page.total;
+        omitted = page.unmatched;
+        for (const row of page.items) {
+          if (list.some((old: ServiceItem) => old.asset_id === row.asset_id)) throw new Error('曲目重复，请重新查询');
+          list.push(row);
+        }
+      } while (refs.length && list.length < total && list.length - start < 500);
+      const ordered = trackOrder(list, refs);
+      this.rows = ordered;
+      this.total = total;
+      this.omitted = omitted;
+      if (refs.length) {
+        const previous = new Set<string>(list.slice(0, start).map((i: ServiceItem) => i.asset_id));
+        this.selected = this.selected.concat(defaultChoice(ordered).filter((id: string) => !previous.has(id)));
+      }
+      this.status(!total ? '未找到可下载的歌曲' : (selection ? '仅查询了本次选择的 ' + refs.length.toString() + ' 项' :
+        (omitted ? omitted.toString() + ' 条链接没有匹配的歌曲' : '')));
+    } catch (error) {
+      if (this.closed || request !== this.generation) return;
+      if (!client.active) await this.expired();
+      else this.status(readable(error as Error), true);
+    } finally {
+      if (request === this.generation) this.busy = false;
+    }
+  }
+
+  async available(refs: Reference[], current: () => boolean): Promise<string[]> {
+    const client = this.client;
+    if (!client?.active) throw new Error('请先连接下载服务');
+    const hits: string[] = [];
+    for (let i = 0; i < refs.length; i += 50) {
+      if (client !== this.client || !current()) throw new Error('查询已取消');
+      const group = refs.slice(i, i + 50);
+      const counts = await client.availability(group);
+      counts.forEach((count: number, index: number) => {
+        if (count > 0) hits.push(canonical(group[index]));
+      });
+    }
+    if (client !== this.client || !client.active) throw new Error('下载服务已断开');
+    return hits;
+  }
+
+  toggle(row: ServiceItem): void {
+    const id = row.asset_id;
+    this.selected = this.selected.includes(id) ? this.selected.filter((k: string) => k !== id) : this.selected.concat([id]);
+  }
+
+  selectAll(): void {
+    this.selected = this.selected.length === this.rows.length ? [] : this.rows.map((item: ServiceItem) => item.asset_id);
+  }
+
+  toggleMode(id: string): void {
+    const ids = this.modes.filter((mode: string) => mode !== id);
+    if (this.modes.length === ids.length) {
+      // Only one AAC bitrate is useful in the same batch.
+      this.modes = (id.startsWith('aac_') ? ids.filter((mode: string) => !mode.startsWith('aac_')) : ids).concat([id]);
+    } else this.modes = ids;
+  }
+
+  enqueue(): void {
+    const client = this.client;
+    if (this.closed || this.actions || this.busy || !client?.active) {
+      if (client && !client.active) this.expired();
+      return;
+    }
+    const items = this.chosen;
+    if (!this.config.output || !items.length || !this.modes.length) return;
+    if (items.length + this.jobs.length > 1000) {
+      this.status('一次最多保留 1000 首任务，请清理已结束的任务或缩小选择范围', true);
+      return;
+    }
+    const batch: DownloadJob[] = [];
+    let duplicates = 0;
+    let unsupported = 0;
+    for (const item of items) {
+      if (this.jobs.some((j: DownloadJob) => j.remaining && j.file.asset_id === item.asset_id)) {
+        duplicates++;
+        continue;
+      }
+      try {
+        plans(item, this.modes);
+        batch.push(new DownloadJob(client, item, this.modes, this.config));
+      } catch (_) {
+        unsupported++;
+      }
+    }
+    if (unsupported) {
+      this.status(unsupported.toString() + ' 首无法按所选格式转码，请选择原文件或只选无损音源', true);
+      return;
+    }
+    if (!batch.length) {
+      this.status('所选歌曲已在队列中');
+      return;
+    }
+    this.jobs = this.jobs.concat(batch);
+    this.config.log('加入下载队列 · ' + batch.length.toString() + ' 首');
+    this.selected = [];
+    this.showQueue = true;
+    this.status(duplicates ? '已略过队列中重复的 ' + duplicates.toString() + ' 首' : '');
+    this.next();
+  }
+
+  private async next(): Promise<void> {
+    if (this.current || this.closed || this.actions || !this.connected) return;
+    const job = this.jobs.find((j: DownloadJob) => j.state === '等待中');
+    if (!job) return;
+    this.current = job;
+    try {
+      await job.execute(this.cache);
+      if (job.canRetry && !this.closed) await this.checkAfterFailure?.();
+    } finally {
+      this.current = undefined;
+    }
+    if (this.closed || this.actions) return;
+    if (this.client && !this.client.active) await this.expired();
+    else this.next();
+  }
+
+  retry(job?: DownloadJob): void {
+    if (!this.connected || this.closed || this.actions) return;
+    if (!this.client?.active) {
+      this.expired();
+      return;
+    }
+    let moved = false;
+    for (const item of this.jobs) {
+      if ((job && item !== job) || !item.canRetry) continue;
+      if (item.output.identity !== this.config.outputKey || item.output.destination !== this.config.output) {
+        moved = true;
+        continue;
+      }
+      item.reset();
+    }
+    this.status(moved ? '请选择原输出目录，或重新查询后新建任务' : '', moved);
+    this.next();
+  }
+
+  async cancel(job: DownloadJob): Promise<void> {
+    if (this.actions || !job.remaining) return;
+    job.cancel();
+    if (job !== this.current) await job.dispose();
+  }
+
+  clearFinished(): void {
+    this.jobs = this.jobs.filter((job: DownloadJob) => job.remaining);
+  }
+
+  private async expired(): Promise<void> {
+    if (this.actions || this.closed) return;
+    await this.disconnect();
+    this.status('连接已过期，请重新配对并检索', true);
+  }
+
+  async cancelAndWait(): Promise<void> {
+    const jobs = this.jobs.filter((item: DownloadJob) => item.remaining);
+    for (const job of jobs) job.cancel();
+    while (this.current) await delay(60);
+    for (const job of jobs) {
+      if (job.remaining) await job.dispose();
+    }
+  }
+
+  async disconnect(): Promise<void> {
+    if (this.actions) return;
+    this.actions = true;
+    this.connected = false;
+    ++this.generation;
+    this.busy = false;
+    this.clearRows();
+    const client = this.client;
+    this.client = undefined;
+    this.count = 0;
+    this.fingerprint = '';
+    this.endpoint = '';
+    this.status('');
+    try {
+      await this.cancelAndWait();
+      if (client) await client.disconnect();
+    } finally {
+      this.actions = false;
+      this.config.log('下载服务已断开');
+    }
+  }
+
+  close(): void {
+    this.closed = true;
+    this.client?.close();
+    this.cancelAndWait();
+  }
+}

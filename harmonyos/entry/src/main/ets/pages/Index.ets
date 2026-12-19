@@ -11,6 +11,7 @@ import { SearchPage } from '../ui/SearchPage';
 import { SettingsPage } from '../ui/SettingsPage';
 import { TagsPage } from '../ui/Tags';
 import { ReceiveSong } from '../ui/ReceiveSong';
+import { Guide } from '../ui/Guide';
 import { PlayerBar } from '../ui/PlayerBar';
 
 @Entry
@@ -23,6 +24,14 @@ struct Index {
 
   aboutToAppear(): void {
     this.model.start(this.getUIContext().getHostContext() as common.UIAbilityContext);
+  }
+
+  onBackPress(): boolean {
+    if (this.model.guide >= 0 && !this.model.confirmExit) {
+      this.model.endGuide();
+      return true;
+    }
+    return false;
   }
 
   aboutToDisappear(): void {
@@ -39,12 +48,14 @@ struct Index {
           Text(PAGES[index]).fontSize(15).fontWeight(this.model.page === index ? FontWeight.Medium : FontWeight.Normal)
             .fontColor(this.model.page === index ? $r('app.color.accent') : $r('app.color.ink'))
           Blank()
-          if (index === 1 && this.model.queue.current) {
+          if (index === 1 && this.model.downloads.current) {
+            Text(this.model.downloads.current.progress.toString() + '%').fontSize(12).fontColor($r('app.color.accent'))
+          } else if (index === 1 && this.model.queue.current) {
             Text(this.model.queue.current.progress.toString() + '%').fontSize(12).fontColor($r('app.color.accent'))
           }
         }
       }.width('100%').justifyContent(this.model.compact ? FlexAlign.Center : FlexAlign.Start)
-    }.id('page' + index.toString()).height(42).width('100%').borderRadius(10)
+    }.id('page' + index.toString()).height(this.model.height > 545 ? 42 : 38).width('100%').borderRadius(10)
     .padding({ left: this.model.compact ? 0 : 14, right: this.model.compact ? 0 : 10 })
     .accessibilityText(PAGES[index]).keyboardShortcut((index + 1).toString(), [ModifierKey.CTRL])
     .backgroundColor(this.model.page === index ? $r('app.color.tint') : Color.Transparent)
@@ -59,7 +70,7 @@ struct Index {
         if (!this.model.compact) {
           Text('Music 工作台').fontSize(17).fontWeight(FontWeight.Bold).fontColor($r('app.color.ink'))
         }
-      }.height(64).margin({ bottom: 6 })
+      }.height(this.model.height > 545 ? 64 : 40).margin({ bottom: this.model.height > 545 ? 6 : 0 })
       this.tab(0)
       this.tab(1)
       Divider().color($r('app.color.line')).margin({ top: 8, bottom: 8 }).width('85%')
@@ -68,6 +79,16 @@ struct Index {
       this.tab(4)
       this.tab(5)
       Blank()
+      Button({ type: ButtonType.Normal }) {
+        Row({ space: 12 }) {
+          SymbolGlyph($r('sys.symbol.questionmark_circle')).fontSize(19).fontColor([$r('app.color.muted')])
+          if (!this.model.compact) {
+            Text('使用指南').fontSize(15).fontColor($r('app.color.ink'))
+          }
+        }.width('100%').justifyContent(this.model.compact ? FlexAlign.Center : FlexAlign.Start)
+      }.height(38).width('100%').borderRadius(10).backgroundColor(Color.Transparent)
+      .padding({ left: this.model.compact ? 0 : 14 }).keyboardShortcut(FunctionKey.F1, [])
+      .accessibilityText('使用指南').id('openGuide').onClick(() => { this.model.guide = 0; })
       this.tab(6)
       if (!this.model.compact && this.model.height > 580) {
         Row() {
@@ -122,7 +143,7 @@ struct Index {
   notes() {
     Row({ space: 10 }) {
       InfoBadge({ text: '0.1.0 开发版' })
-      Text('支持本地试听、WAV / FLAC / ALAC 互转、分轨与标签副本。网络下载尚未接入。')
+      Text('新增 Apple 曲库检索、下载队列、断点续传和使用指南。')
         .fontSize(13).lineHeight(19).fontColor($r('app.color.ink')).layoutWeight(1)
       IconAction({ icon: $r('sys.symbol.xmark'), label: '关闭本版本更新说明', run: () => {
         this.model.settings.showNotes = false;
@@ -155,11 +176,11 @@ struct Index {
   exitConfirmation() {
     Column() {
       Column({ space: 14 }) {
-        Heading({ title: this.model.exiting ? '正在结束本地任务' : '退出 Music 工作台？' })
+        Heading({ title: this.model.exiting ? '正在结束任务' : '退出 Music 工作台？' })
         if (this.model.exiting) {
           Caption({ value: '等待写入结束或撤销未完成的副本…' })
         } else {
-          if (this.model.queue.current || this.model.scanning) {
+          if (this.model.queue.current || this.model.downloads.unfinished || this.model.scanning) {
             Text('仍有未完成的任务。退出将停止扫描和队列，已经完成的文件会保留。')
               .fontSize(15).lineHeight(24).fontColor($r('app.color.ink'))
           }
@@ -220,7 +241,7 @@ struct Index {
           PlayerBar({ model: this.model })
         }.height('100%').layoutWeight(1)
       }.width('100%').height('100%').backgroundColor($r('app.color.canvas'))
-      .enabled(!this.model.confirmExit && !this.model.confirmFocus && !this.model.confirmReset && !this.model.confirmDrop &&
+      .enabled(this.model.guide < 0 && !this.model.confirmExit && !this.model.confirmFocus && !this.model.confirmReset && !this.model.confirmDrop &&
         !this.model.locations.proposal && !this.model.locations.missing)
       .onDragEnter((event: DragEvent) => { this.model.hover(event); })
       .onDragMove((event: DragEvent) => { this.model.hover(event); })
@@ -236,6 +257,8 @@ struct Index {
         this.editConfirmation()
       } else if (this.model.locations.proposal || this.model.locations.missing) {
         LocationDialogs({ model: this.model })
+      } else if (this.model.guide >= 0) {
+        Guide({ model: this.model })
       } else if (this.model.dragging) {
         Column() {
           Column({ space: 12 }) {

@@ -4,6 +4,12 @@
 
 [技术可行性](docs/feasibility.md) · [三端对照](docs/parity.md) · [验收记录](../validation/harmonyos-v0.1.0/README.md)
 
+## 找歌与下载
+
+首次启动可以跳过五步引导，稍后在设置中打开「使用指南」。在「搜索与发现」按地区检索 Apple 曲库，打开专辑、勾选歌曲或粘贴分享链接。连接[下载服务](service/README.md)后可点「只看可下载」，也可以直接在下载页检索服务中的音乐。选择输出位置和格式后开始，支持多首、单曲多格式、暂停、取消、失败重试、校验查重和加入音乐库。下载操作不依赖扩展中心。
+
+[上游源码核查](docs/amdl-source-analysis.md) · [架构与限制](docs/amdl-architecture.md) · [接口约定](docs/task-api.md) · [本轮测试](../validation/harmonyos-v0.1.0/amdl.md)
+
 ## 当前可用
 
 - 原生窗口有七页，支持跟随系统、红白浅色和红黑深色。Ctrl+1 到 Ctrl+7 切换页面，Ctrl+O 添加文件，Ctrl+Shift+O 扫描目录，Ctrl+P 播放或暂停。[两套主题实拍](../validation/harmonyos-v0.1.0/screenshots.md)
@@ -14,7 +20,7 @@
 
 ## 已知边界
 
-搜索与发现可检索本地曲库和离线解析 Apple Music 链接。产品包未请求网络权限，未接通 AMDL、账号登录、在线匹配、Navidrome、SFTP、SMB 或更新下载。[融合开发引擎方案](docs/amdl-local.md)另有[独立的 Linux ARM64 与鸿蒙传输测试工具](tests/companion/README.md)，只传合成音频，不随产品安装。当前不提供响度标准化、无人值守批量改签或原位写回。仅对可承载原始元数据的组合导出，失败会中止任务。
+目前下载来源是服务提供的已有音频或可交付的 HTTPS 对象。Apple 公共目录能检索和展示曲目，尚未接通账户登录、Wrapper 和从 Apple 取得整首音频。Navidrome、SFTP、SMB 和更新下载单独验收。早期[独立实验](tests/companion/README.md)与本次主应用使用的服务不是同一协议。
 
 两代 PC 模拟器仅使用合成数据。真机签名、扬声器实际听感、USB 热插拔、折叠形态、锁屏长任务和手机实际碰传仍需实体设备。大文件需要预留内置临时空间和目标目录空间。输出复制被强行中止后，请按任务记录检查未完成副本。
 

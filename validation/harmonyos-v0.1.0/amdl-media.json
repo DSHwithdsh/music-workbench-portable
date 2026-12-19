@@ -1,0 +1,253 @@
+{
+  "synthetic": true,
+  "verifier": "FFmpeg 8.1.4, core_test inspect",
+  "input": [
+    {
+      "file": "01 - 晨光 #1 & 100%.wav",
+      "bytes": 5292044,
+      "sha256": "3b736dda089c0d017338ec5f1b259ebcedf234d4844d7e079c2edf4c76e3d092",
+      "codec_name": "pcm_s16le",
+      "sample_rate": "44100",
+      "channels": 2,
+      "duration": "30.000000",
+      "pcm_s16le_sha256": "9b3052e314bdb1b2fee6400a8aafdac02570bdeb7f4d14048749c222c0703474",
+      "artwork_bytes": 0,
+      "fields": []
+    },
+    {
+      "file": "夜行.m4a",
+      "bytes": 195045,
+      "sha256": "c18cd27c1d6d85f55303d5364b31eff801f33d76355ed71de168abbda426d6f4",
+      "codec_name": "aac",
+      "sample_rate": "44100",
+      "channels": 2,
+      "duration": "12.000000",
+      "artwork_bytes": 0,
+      "fields": [
+        "TITLE=夜行",
+        "ARTIST=合成音源",
+        "ALBUM=城市声场"
+      ]
+    },
+    {
+      "file": "潮汐.flac",
+      "bytes": 616203,
+      "sha256": "58e47a29448caa1de2339e729605d20cc5d2e2711285486bf27d14fe92045331",
+      "codec_name": "flac",
+      "sample_rate": "48000",
+      "channels": 2,
+      "duration": "24.000000",
+      "bits_per_raw_sample": "16",
+      "pcm_s16le_sha256": "5793a444a5fc8563fd8f8b9b52881768acafa58e22e2c771f52cb96574f79f90",
+      "artwork_bytes": 1807,
+      "fields": [
+        "TITLE=潮汐",
+        "ARTIST=合成音源",
+        "ARTIST=第二艺人",
+        "ALBUM=海岸线",
+        "TRACKNUMBER=2",
+        "DISCNUMBER=1"
+      ]
+    },
+    {
+      "file": "蓝色时刻.flac",
+      "bytes": 1061931,
+      "sha256": "ed7f2afcc67ef7266513f65c67862204bf6b64f4ee743ebb1b598b6900406a76",
+      "codec_name": "flac",
+      "sample_rate": "96000",
+      "channels": 2,
+      "duration": "16.000000",
+      "bits_per_raw_sample": "24",
+      "pcm_s24le_sha256": "e8433974468a5f081603e4fc6a383a7cd5ca30f411c69e87172c9371f87b980e",
+      "artwork_bytes": 1807,
+      "fields": [
+        "TITLE=蓝色时刻",
+        "ARTIST=合成音源",
+        "ALBUM=海岸线",
+        "TRACKNUMBER=3",
+        "DISCNUMBER=1"
+      ]
+    },
+    {
+      "file": "远山.m4a",
+      "bytes": 325523,
+      "sha256": "27e13e0b72b5c7b494b81140ef2d5c0e2d4a8ea08047480b2ca4894586d99e70",
+      "codec_name": "alac",
+      "sample_rate": "44100",
+      "channels": 2,
+      "duration": "12.000000",
+      "bits_per_raw_sample": "16",
+      "pcm_s16le_sha256": "c0b17ac786a5d7550ccddc71e1b329bf5d31eada7fb0c1bf763ac8cf7f3372ca",
+      "artwork_bytes": 0,
+      "fields": [
+        "TITLE=远山",
+        "ARTIST=合成音源",
+        "ALBUM=城市声场"
+      ]
+    },
+    {
+      "file": "长音频.wav",
+      "bytes": 31752044,
+      "sha256": "ab1b7be641b70671f52248b34b5ea7ae8fabcd9623fd4ddd3695b6ce124e2b3f",
+      "codec_name": "pcm_s16le",
+      "sample_rate": "44100",
+      "channels": 2,
+      "duration": "180.000000",
+      "pcm_s16le_sha256": "d43c31c962834a17c7e2b35132d6d953aadc6e353a5d615b1821c8da56342194",
+      "artwork_bytes": 0,
+      "fields": []
+    }
+  ],
+  "api20_original_sha256_matches_all": true,
+  "api20_api26_retry_long_wave_sha256": "ab1b7be641b70671f52248b34b5ea7ae8fabcd9623fd4ddd3695b6ce124e2b3f",
+  "api20_converted": [
+    {
+      "file": "晨光 #1 & 100%.flac",
+      "bytes": 760743,
+      "sha256": "566963d279000e1d1cacd0fb37244a4539a395df74595446de10e5d58ff92a90",
+      "codec_name": "flac",
+      "sample_rate": "44100",
+      "channels": 2,
+      "duration": "30.000000",
+      "bits_per_raw_sample": "16",
+      "pcm_s16le_sha256": "9b3052e314bdb1b2fee6400a8aafdac02570bdeb7f4d14048749c222c0703474",
+      "artwork_bytes": 0,
+      "fields": [
+        "TITLE=晨光 #1 & 100%",
+        "ARTIST=合成音源",
+        "ALBUM=海岸线",
+        "TRACKNUMBER=1",
+        "DISCNUMBER=1"
+      ]
+    },
+    {
+      "file": "晨光 #1 & 100%.m4a",
+      "bytes": 523510,
+      "sha256": "8e3febbb4f20d4584d35f19d1ec5d3847fbc11a569d144c8a3c3065c84712896",
+      "codec_name": "aac",
+      "sample_rate": "44100",
+      "channels": 2,
+      "duration": "30.023401",
+      "artwork_bytes": 0,
+      "fields": [
+        "TITLE=晨光 #1 & 100%",
+        "ARTIST=合成音源",
+        "ALBUM=海岸线",
+        "TRACKNUMBER=1",
+        "DISCNUMBER=1"
+      ]
+    }
+  ],
+  "api26_converted": [
+    {
+      "file": "晨光 #1 & 100%.flac",
+      "bytes": 760743,
+      "sha256": "566963d279000e1d1cacd0fb37244a4539a395df74595446de10e5d58ff92a90",
+      "codec_name": "flac",
+      "sample_rate": "44100",
+      "channels": 2,
+      "duration": "30.000000",
+      "bits_per_raw_sample": "16",
+      "pcm_s16le_sha256": "9b3052e314bdb1b2fee6400a8aafdac02570bdeb7f4d14048749c222c0703474",
+      "artwork_bytes": 0,
+      "fields": [
+        "TITLE=晨光 #1 & 100%",
+        "ARTIST=合成音源",
+        "ALBUM=海岸线",
+        "TRACKNUMBER=1",
+        "DISCNUMBER=1"
+      ]
+    },
+    {
+      "file": "晨光 #1 & 100%.m4a",
+      "bytes": 523504,
+      "sha256": "0b5d55422ad906bdaa1180fe98c51a11ab5e19f1437b89b4fb36cf36828adb33",
+      "codec_name": "aac",
+      "sample_rate": "44100",
+      "channels": 2,
+      "duration": "30.023401",
+      "artwork_bytes": 0,
+      "fields": [
+        "TITLE=晨光 #1 & 100%",
+        "ARTIST=合成音源",
+        "ALBUM=海岸线",
+        "TRACKNUMBER=1",
+        "DISCNUMBER=1"
+      ]
+    },
+    {
+      "file": "潮汐.flac",
+      "bytes": 616203,
+      "sha256": "58e47a29448caa1de2339e729605d20cc5d2e2711285486bf27d14fe92045331",
+      "codec_name": "flac",
+      "sample_rate": "48000",
+      "channels": 2,
+      "duration": "24.000000",
+      "bits_per_raw_sample": "16",
+      "pcm_s16le_sha256": "5793a444a5fc8563fd8f8b9b52881768acafa58e22e2c771f52cb96574f79f90",
+      "artwork_bytes": 1807,
+      "fields": [
+        "TITLE=潮汐",
+        "ARTIST=合成音源",
+        "ARTIST=第二艺人",
+        "ALBUM=海岸线",
+        "TRACKNUMBER=2",
+        "DISCNUMBER=1"
+      ]
+    },
+    {
+      "file": "潮汐.m4a",
+      "bytes": 297028,
+      "sha256": "297379fce299ed8b604e817e44de0a9e8cee409913400afe0f355683f3f07ff3",
+      "codec_name": "aac",
+      "sample_rate": "48000",
+      "channels": 2,
+      "duration": "24.021333",
+      "artwork_bytes": 1807,
+      "fields": [
+        "TITLE=潮汐",
+        "ARTIST=合成音源",
+        "ARTIST=第二艺人",
+        "ALBUM=海岸线",
+        "TRACKNUMBER=2",
+        "DISCNUMBER=1"
+      ]
+    },
+    {
+      "file": "蓝色时刻.flac",
+      "bytes": 1061931,
+      "sha256": "ed7f2afcc67ef7266513f65c67862204bf6b64f4ee743ebb1b598b6900406a76",
+      "codec_name": "flac",
+      "sample_rate": "96000",
+      "channels": 2,
+      "duration": "16.000000",
+      "bits_per_raw_sample": "24",
+      "pcm_s24le_sha256": "e8433974468a5f081603e4fc6a383a7cd5ca30f411c69e87172c9371f87b980e",
+      "artwork_bytes": 1807,
+      "fields": [
+        "TITLE=蓝色时刻",
+        "ARTIST=合成音源",
+        "ALBUM=海岸线",
+        "TRACKNUMBER=3",
+        "DISCNUMBER=1"
+      ]
+    },
+    {
+      "file": "蓝色时刻.m4a",
+      "bytes": 363380,
+      "sha256": "f0452b72886dfeebfdbdfef2c283df2d88045270952620ea1473d818c7cc3998",
+      "codec_name": "aac",
+      "sample_rate": "44100",
+      "channels": 2,
+      "duration": "16.044989",
+      "artwork_bytes": 1807,
+      "fields": [
+        "TITLE=蓝色时刻",
+        "ARTIST=合成音源",
+        "ALBUM=海岸线",
+        "TRACKNUMBER=3",
+        "DISCNUMBER=1"
+      ]
+    }
+  ]
+}

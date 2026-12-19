@@ -170,6 +170,9 @@ void copyTags(int source, int output, const Edits& edits, TagMode mode, int pict
     }
     for (size_t i = 0; i < edits.size(); ++i) {
         if (edits[i].empty()) continue;
+        // Download metadata can fill a missing field in a newly transcoded copy.
+        // Leave existing values, including empty/multiple user fields, intact.
+        if (mode == TagMode::FillEmpty && before.contains(Fields[i])) continue;
         require(mode != TagMode::Transcode && edits[i].find('\0') == std::string::npos &&
                 edits[i].size() <= (i == FieldCount - 1 ? 1024u * 1024 : 4096u), "修改的标签无效");
         require(before.value(Fields[i]).size() <= 1, "多值字段受保护，请保留原值");

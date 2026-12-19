@@ -51,7 +51,7 @@ def check(path):
         assert module["deviceTypes"] == ["2in1"] and module["installationFree"] is False
         assert module["mainElement"] == "EntryAbility"
         assert {p["name"] for p in module["requestPermissions"]} == {
-            "ohos.permission.FILE_ACCESS_PERSIST", "ohos.permission.PREPARE_APP_TERMINATE"}
+            "ohos.permission.INTERNET", "ohos.permission.FILE_ACCESS_PERSIST", "ohos.permission.PREPARE_APP_TERMINATE"}
         assert len(hap.read("ets/modules.abc")) > 1024
         assert {n for n in names if n.endswith(".so")} == {"libs/arm64-v8a/" + lib for lib in BUNDLED}
         for name in BUNDLED:

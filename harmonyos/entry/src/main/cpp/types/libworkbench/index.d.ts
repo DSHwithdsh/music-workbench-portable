@@ -13,6 +13,8 @@ export interface AudioInfo {
 
 export const versions: () => string;
 export const encoders: () => Promise<number>;
+export const downloadStage: (directory: number, path: string, id: string, fd: number,
+  bytes: number, action: string) => number;
 export const fileStamp: (fd: number) => string;
 export const directoryKey: (directory: number) => string;
 // Caller closes the returned anonymous WAV descriptor, including on interrupted playback.

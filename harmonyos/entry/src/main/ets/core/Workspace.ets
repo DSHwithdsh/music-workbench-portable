@@ -12,6 +12,11 @@ import { SongInbox } from '../adapters/SongInbox';
 import { SongShare } from '../adapters/SongShare';
 import { Playback } from '../adapters/Playback';
 import { Organizer } from '../adapters/Organizer';
+import { AppleDirectory } from '../adapters/AppleDirectory';
+import { Downloads } from '../adapters/Downloads';
+import { DownloadJob } from '../adapters/DownloadJob';
+import { connectionData } from '../adapters/DownloadFile';
+import { Reference, shareURL } from './Catalog';
 import { Queue } from '../adapters/Queue';
 import { INPUT_DROP_TYPES, authorizeOutput, choose, directoryKey, dropUris, errorCode, filePath, FolderState, forgetOutput,
   PictureDraft, PictureRef, pickPicture, readCover, readSidecar, readTrack, folderName, walk } from '../adapters/Files';
@@ -40,7 +45,16 @@ export class Workspace {
   readonly locations: LibraryLocations = new LibraryLocations(this.settings);
   readonly playback: Playback = new Playback(this.settings);
   readonly queue: Queue = new Queue(this.settings);
-  @Trace page: number = 4;
+  readonly apple: AppleDirectory = new AppleDirectory();
+  readonly downloads: Downloads = new Downloads(this.settings);
+  @Trace showLocal: boolean = false;
+  @Trace localSearch: boolean = false;
+  @Trace guide: number = -1;
+  @Trace page: number = 0;
+
+  @Computed get writing(): boolean {
+    return !!this.queue.current || !!this.downloads.current;
+  }
   @Trace encoders: number = 0;
   @Trace width: number = 1100;
   @Trace height: number = 700;
@@ -226,6 +240,8 @@ export class Workspace {
     this.queue.refreshSources = () => this.locations.probe();
     this.queue.sourceAvailable = (item: Track) => this.locations.connected(item);
     this.queue.cache = context.cacheDir;
+    this.downloads.cache = context.cacheDir;
+    this.downloads.checkAfterFailure = () => this.queue.checkAfterReturn();
     this.playback.cache = context.cacheDir;
     this.sharing.cache = context.cacheDir;
     this.inbox.cache = context.cacheDir;
@@ -239,6 +255,7 @@ export class Workspace {
         (this.changes.includes(i) ? value.trim() : ''))) this.draftSaved = true;
     };
     this.settings.open(context);
+    if (!this.settings.guideSeen && !this.settings.recovery.length && !this.settings.library) this.guide = 0;
     const previous = this.settings.unavailableOutput;
     if (previous && !this.settings.needsPicker) {
       this.picking = true;
@@ -272,7 +289,7 @@ export class Workspace {
     const root = this.settings.library;
     if (!this.disposed && root) await this.reconnectLibrary(root);
     if (!this.disposed && this.settings.recovery.length) {
-      this.go(1);
+      this.go(1, true);
       this.settings.log('发现上次未确认完成的转码任务');
     }
   }
@@ -280,8 +297,12 @@ export class Workspace {
   private beforeClose(): boolean {
     if (this.allowExit || this.disposed) return false;
     if (this.exiting || this.confirmExit) return true;
-    if (this.queue.current || this.scanning || this.dirty) {
+    if (this.queue.current || this.downloads.unfinished || this.scanning || this.dirty) {
       this.confirmExit = true;
+      return true;
+    }
+    if (this.downloads.connected && this.context) {
+      this.exitAfterCancel();
       return true;
     }
     this.settings.save(true);
@@ -293,7 +314,8 @@ export class Workspace {
     this.exiting = true;
     this.cancelScan();
     try {
-      await this.queue.cancelAndWait();
+      this.apple.cancel();
+      await Promise.all([this.queue.cancelAndWait(), this.downloads.disconnect()]);
       this.settings.save(true);
       this.allowExit = true;
       await this.context.terminateSelf();
@@ -314,6 +336,8 @@ export class Workspace {
     this.inbox.dispose();
     this.locations.close();
     this.queue.close();
+    this.apple.cancel();
+    this.downloads.close();
     this.organizer.reset();
     this.playback.stop();
     this.coverRequest++;
@@ -329,7 +353,75 @@ export class Workspace {
     this.statusTimer = setTimeout(() => { this.status = ''; }, 5500);
   }
 
-  go(index: number): void {
+  endGuide(target: number = -1): void {
+    this.guide = -1;
+    this.settings.guideSeen = true;
+    this.settings.save(true);
+    if (target >= 0) this.go(target);
+  }
+
+  async openApple(ref: Reference): Promise<void> {
+    if (!this.context) return;
+    try {
+      await this.context.openLink(shareURL(ref));
+    } catch (_) {
+      this.notify('无法打开 Apple Music，请检查系统浏览器');
+    }
+  }
+
+  async filterAvailable(): Promise<void> {
+    try {
+      await this.apple.filter((refs: Reference[], current: () => boolean) => this.downloads.available(refs, current));
+    } catch (error) {
+      this.notify((error as Error).message);
+    }
+  }
+
+  prepareDownload(refs: Reference[]): void {
+    try {
+      this.downloads.prepare(refs);
+      this.go(1);
+    } catch (error) {
+      this.notify((error as Error).message);
+    }
+  }
+
+  async chooseConnection(): Promise<void> {
+    if (!this.context || this.picking || this.downloads.connected || this.downloads.pairing) return;
+    this.picking = true;
+    try {
+      const uris = await choose(this.context, false, 'amdl');
+      if (!uris.length || this.disposed) return;
+      const data = await connectionData(uris[0]);
+      if (!this.disposed) this.downloads.identify(data);
+    } catch (_) {
+      this.downloads.status('请重新选择下载服务生成的 JSON 连接文件', true);
+    } finally {
+      this.picking = false;
+    }
+  }
+
+  async importJob(job: DownloadJob): Promise<void> {
+    if (this.picking || this.scanning || this.disposed) return;
+    this.picking = true;
+    try {
+      const uris: string[] = [];
+      for (const item of job.products) {
+        if (!await item.unchanged()) {
+          this.notify('成品已移走或更改，请重新选择文件');
+          return;
+        }
+        uris.push(item.uri);
+      }
+      if (!this.disposed && uris.length) await this.importUris(uris);
+    } finally {
+      this.picking = false;
+    }
+  }
+
+  go(index: number, local: boolean = false): void {
+    if (this.guide >= 0) return;
+    if (index === 1) this.showLocal = local;
     if (this.page !== index) {
       this.converterBatch = [];
       this.inbox.close();
@@ -485,6 +577,7 @@ export class Workspace {
   }
 
   hover(event: DragEvent): void {
+    if (this.guide >= 0) return;
     this.dragging = true;
     event.dragBehavior = DragBehavior.COPY;
   }
@@ -495,7 +588,7 @@ export class Workspace {
     if (field && !uris.length) return;
     event.dragBehavior = DragBehavior.COPY;
     event.setResult(DragResult.DRAG_FAILED);
-    if (this.picking || this.scanning || this.disposed || this.confirmDrop || this.confirmFocus ||
+    if (this.guide >= 0 || this.picking || this.scanning || this.disposed || this.confirmDrop || this.confirmFocus ||
       this.confirmExit || this.confirmReset || this.locations.proposal || this.locations.missing) return;
     if (!uris.length) {
       this.notify(this.dropHint);
@@ -722,7 +815,7 @@ export class Workspace {
   cancelScan(): void { this.cancelled = true; }
 
   async chooseOutput(): Promise<void> {
-    if (this.picking || !this.context || this.queue.current) return;
+    if (this.picking || !this.context || this.writing) return;
     this.picking = true;
     try {
       const paths = await choose(this.context, true);
@@ -757,7 +850,7 @@ export class Workspace {
   }
 
   async clearOutput(): Promise<void> {
-    if (this.queue.current || this.picking) return;
+    if (this.writing || this.picking) return;
     this.picking = true;
     try {
       if (this.settings.remembered || this.settings.unavailableOutput) {
@@ -863,7 +956,7 @@ export class Workspace {
     if (!this.sheet || this.sheet.source !== this.focus || !this.settings.output) return;
     this.queue.split(this.sheet, this.splitType);
     this.sheet = undefined;
-    this.go(1);
+    this.go(1, true);
   }
 
   async previewArchive(chooseFolder: boolean = false): Promise<void> {
@@ -878,13 +971,13 @@ export class Workspace {
     if (review.view !== 1 || review.busy || !review.ready.length || !this.settings.output ||
       review.output !== this.settings.output || review.key !== this.settings.outputKey || this.picking) return;
     this.queue.archive(review.ready);
-    this.go(1);
+    this.go(1, true);
   }
 
   convert(): void {
     if (!this.settings.output || !this.toConvert.length) return;
     this.queue.enqueue(this.toConvert, this.settings.profile);
-    this.go(1);
+    this.go(1, true);
   }
 
   draft(index: number, value: string): void {
@@ -959,7 +1052,7 @@ export class Workspace {
     }
     this.queue.enqueue([track], lyricsOnly ? 'lrc' : 'tags', edits, lyricsOnly ? undefined : this.picture?.ref);
     this.preview = false;
-    this.go(1);
+    this.go(1, true);
   }
 
   discover(): void {

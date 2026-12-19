@@ -57,7 +57,7 @@ void decodeAlac(int input, int wave, bool compare, int first, int last, Control&
 void finishMp3(int fd, uint32_t rate, uint32_t channels, int64_t samples, Control& control);
 void encodeSystem(const PcmSource& input, int output, bool aac, int kbps, Control& control);
 void extractWave(int source, int output, bool flac, int firstTick, int endTick, Control& control);
-enum class TagMode { Transcode, Edit, Cue };
+enum class TagMode { Transcode, FillEmpty, Edit, Cue };
 void copyTags(int source, int output, const Edits& edits, TagMode mode, int picture = -1);
 void verifyPcm(int wave, int flac, Control& control);
 void verifyPacketCopy(int source, int output, const std::string& format, Control& control);

@@ -54,7 +54,7 @@ export struct CuePage {
       Row({ space: 12 }) {
         if (this.model.height <= 565) {
           Action({ label: this.model.settings.output ? '更换目录' : '选择目录', run: () => { this.model.chooseOutput(); },
-            available: !this.model.queue.current && !this.model.picking })
+            available: !this.model.writing && !this.model.picking })
         }
         if (!this.model.narrow || this.model.height > 565) {
           Caption({ value: '保留封面和多值标签，同名自动编号' })

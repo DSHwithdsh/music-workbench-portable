@@ -211,7 +211,7 @@ export struct TagsPage {
     Row({ space: 10 }) {
       Action({ label: this.model.settings.output ? '输出到 ' + folderName(this.model.settings.output).slice(0, 12) :
         '选择输出目录', run: () => { this.model.chooseOutput(); },
-        available: !this.model.queue.current && !this.model.picking })
+        available: !this.model.writing && !this.model.picking })
       Blank()
       if (this.model.preview) {
         Action({ label: '返回编辑', run: () => { this.model.preview = false; } })

@@ -1,3 +1,5 @@
+import { ApplePage } from './ApplePage';
+import { reference } from '../core/Catalog';
 import { Workspace } from '../core/Workspace';
 import { filterTracks, MusicLink, Track } from '../core/Library';
 import { Action, Caption, Heading, InfoBadge } from './Controls';
@@ -64,6 +66,33 @@ export struct SearchPage {
   }
 
   build() {
+    Column({ space: 12 }) {
+      Row({ space: 8 }) {
+        Action({ label: 'Apple 曲库', primary: !this.model.localSearch, run: () => { this.model.localSearch = false; } })
+        Action({ label: '本地音乐', primary: this.model.localSearch, run: () => { this.model.localSearch = true; } })
+        Blank()
+        if (!this.model.localSearch && this.model.downloads.connected && this.model.apple.rows.length > 0) {
+          Action({ label: this.model.apple.filtered ? '全部结果' : this.model.apple.checking ? '取消筛选' : '只看可下载',
+            run: () => { this.model.filterAvailable(); } })
+        } else if (!this.model.narrow) {
+          Action({ label: '可下载歌曲', run: () => {
+            this.model.downloads.setLinks(false);
+            this.model.downloads.showQueue = false;
+            this.model.go(1);
+            if (this.model.downloads.connected) this.model.downloads.search();
+          } })
+        }
+      }.width('100%')
+      if (this.model.localSearch) {
+        this.local()
+      } else {
+        ApplePage({ model: this.model })
+      }
+    }.width('100%').layoutWeight(1)
+  }
+
+  @Builder
+  local() {
     Column({ space: 14 }) {
       Row({ space: 10 }) {
         Search({ value: this.model.discovery, placeholder: '搜本地音乐或粘贴 Apple Music 链接' })
@@ -89,6 +118,9 @@ export struct SearchPage {
       if (this.model.links.length) {
         Row({ space: 10 }) {
           Heading({ title: '识别结果' })
+          Action({ label: '查询下载', run: () => {
+            this.model.prepareDownload(this.model.links.map((l: MusicLink) => reference(l)));
+          } })
           InfoBadge({ text: '已去重 · ' + this.model.links.length.toString() + ' 条' })
         }.width('100%')
         List({ space: 8 }) {
@@ -127,10 +159,6 @@ export struct SearchPage {
           }.width('100%')
         }.layoutWeight(1).width('100%').align(Alignment.TopStart)
       }
-      Row({ space: 10 }) {
-        InfoBadge({ text: '本地模式' })
-        Caption({ value: '在线搜索、账户登录和音乐下载尚未接入。' })
-      }.width('100%')
     }.width('100%').layoutWeight(1)
   }
 }

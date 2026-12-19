@@ -1,6 +1,6 @@
 # AMDL 与鸿蒙 PC 同机服务
 
-核查日期为 2026-12-19。**MusicWorkbench 0.1.0 的产品 HAP 仅在本地解析 Apple Music 链接。** 搜索页可检索本地曲目。服务端登录、在线检索、下载队列和外部文件交付仍须单独实现，产品模块目前没有申请联网权限。以下测试程序与产品包、包名和权限分离。
+2026-12-19 更新。原先的 0de06d4 仅包含独立传输实验。当前主应用已接入 Apple 公开目录、配对、下载检索、任务队列和音频成品交付。可查阅[服务启动说明](../service/README.md)、[源码核查](amdl-source-analysis.md)、[实际架构](amdl-architecture.md)、[接口约定](task-api.md)和[主应用测试](../../validation/harmonyos-v0.1.0/amdl.md)。未验证 Apple 直接音频来源及华为实机同机通信。
 
 ## 现有正式版到底提供了什么
 
@@ -8,7 +8,7 @@
 | --- | --- | --- |
 | [Windows 95dc59f 的 music_core.py](https://github.com/DSHwithdsh/music-workbench-portable/blob/95dc59f41551221fd5b7d5ae0a5c0f763698c027/src/music_core.py#L285-L425) | 链接识别、进度和失败记录等业务语义 | `download_command` 构造本地下载器命令，`Pipeline` 在第 530 行启动进程。[service_manager.py](https://github.com/DSHwithdsh/music-workbench-portable/blob/95dc59f41551221fd5b7d5ae0a5c0f763698c027/src/service_manager.py#L221) 管理 Windows 和 WSL 环境 |
 | [macOS 964782a 的 music_core.py](https://github.com/DSHwithdsh/music-workbench-portable/blob/964782ae665806cb0dba174110fcabdf634b3483/macos-v0.3/src/music_core.py#L342-L482) | 同类状态检查、链接、命令、进度和重试 | 第 609 行依赖本地进程。[mac_service.py](https://github.com/DSHwithdsh/music-workbench-portable/blob/964782ae665806cb0dba174110fcabdf634b3483/macos-v0.3/src/mac_service.py#L57) 和 [mac_docker_setup.py](https://github.com/DSHwithdsh/music-workbench-portable/blob/964782ae665806cb0dba174110fcabdf634b3483/macos-v0.3/src/mac_docker_setup.py) 管理 Mac 端服务及 Docker |
-| 鸿蒙 [Library.ts](../entry/src/main/ets/core/Library.ts) 与 [SearchPage.ets](../entry/src/main/ets/ui/SearchPage.ets) | 在设备端校验 HTTPS 域名、资源种类、地区和编号，支持专辑 URL 中的单曲参数。任务页面处理本地队列 | 未找到两个正式版本共同提供的、可直接连接的远程任务 API。单个内部服务地址不能替代下载器、授权和任务管理 |
+| 鸿蒙 [Catalog.ts](../entry/src/main/ets/core/Catalog.ts) 和 [Downloads.ets](../entry/src/main/ets/adapters/Downloads.ets) | 解析链接、目录查询、专辑展开、查重、传输与失败重试 | 通过新增 HTTPS 接口交付已有音频。两个正式版没有共同提供远程任务服务 |
 
 [原始代码复用实验](../../validation/harmonyos-v0.1.0/reuse.md)已在独立 openEuler ARM64 环境运行两个正式版的离线目录测试及抽取的 35 个相同函数。Linux 可选层能够沿用 Python 规则。原生程序继续独立运行。
 
@@ -31,16 +31,6 @@
 
 建议先在真机关闭 HDC 反向转发，在引擎内只开一个 `127.0.0.1` 测试服务，启用系统 localhost 转发。分别记录浏览器、签名 HAP、内网另一台本人拥有的测试设备的预期结果。后者不应能访问此服务。若引擎无法转发客体回环监听，记录限制，不改为向所有网卡公开。再验证断连、休眠、重启、用户切换和一次性配对。未验证前保留手动启动与明确的连接提示。
 
-### 拟议接口，仅用于合法授权的可交付文件
+### 当前接口和适用范围
 
-| 边界 | 约束 |
-| --- | --- |
-| 配对与能力发现 | 用户主动发起，服务端确认后签发可撤销、短时且最小权限的访问令牌。凭据放入系统安全存储。明确搜索、播放、授权导出以及暂停或恢复能力。只连接已配置的服务，禁止扫描端口或暴露容器管理接口 |
-| 任务提交 | 仅发地区、资源 ID、格式和幂等键。服务端复核授权及导出权限，拒绝不允许导出的内容。不接受任意本地路径、命令、下载地址或账号会话 |
-| 状态与控制 | 任务 ID、版本号、状态、已接收字节、总量与可恢复错误。重复请求不重复创建任务。只有服务明确支持才显示暂停或恢复 |
-| 成品交付 | 认证连接，限制文件大小和允许格式，使用稳定版本标识与字节范围。校验长度、摘要和内容类型，再由原生层复核目标卷身份、授权与剩余空间。优先分块写入用户指定目录的新文件，拒绝同名覆盖。断开后停止交付，重连复核，不偷偷回落至内置盘 |
-| 授权不可用 | 展示原因，保持本地处理可用。播放权、缓存权、普通文件导出权分别判断，不能仅依据订阅或技术可达性允许导出 |
-
-对接业务前应先依据 [MusicKit](https://developer.apple.com/musickit/) 的受支持能力和[适用的 Apple 媒体服务条款](https://www.apple.com/legal/internet-services/itunes/cn/terms.html)逐项核实授权。目录信息、订阅内播放和能否把完整音频文件另存到用户目录是三个不同的问题。同机传输测试只回答自有合成文件的交付问题。
-
-产品设计不提供 DRM 绕过、凭据转移、未授权下载或平台权限规避。正式接入前仍需核查具体服务的使用条款及应用市场要求。
+实际字段以[任务接口](task-api.md)为准。已有音乐库与转码离线运行。用户主动连接服务后才查询服务可提供的音频。会话凭据只留在内存中。

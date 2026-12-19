@@ -19,6 +19,7 @@ cmake --build "$out/native" --target core_test -j 4
 python3 tests/test_core.py "$out/native/core_test"
 python3 tests/test_dsp.py "$out/native/core_test"
 python3 tests/test_storage.py "$out/native/core_test"
+python3 tests/test_delivery.py "$out/native/core_test"
 if [[ -n "${MWB_TEST_FFMPEG:-}" ]]; then
   python3 tests/test_aac.py "$out/native/core_test" "$MWB_TEST_FFMPEG"
 fi
@@ -27,8 +28,11 @@ python3 tests/test_staging.py
 node "$tsc" --strict --skipLibCheck --target ES2020 --module commonjs --outDir "$out/rules" entry/src/main/ets/core/*.ts
 if [[ -n "${MWB_REFERENCE_ROOT:-}" ]]; then
   python3 "$MWB_REFERENCE_ROOT/harmonyos/tests/reference_rules.py" > "$out/reference.json"
+  python3 "$MWB_REFERENCE_ROOT/harmonyos/tests/reference_downloads.py" > "$out/download-reference.json"
+  node tests/download.mjs "$out/rules" "$out/download-reference.json"
   node tests/rules.mjs "$out/rules" "$out/reference.json"
 else
+  node tests/download.mjs "$out/rules"
   node tests/rules.mjs "$out/rules"
 fi
 if [[ "${MWB_LONG_TEST:-}" == 1 ]]; then
