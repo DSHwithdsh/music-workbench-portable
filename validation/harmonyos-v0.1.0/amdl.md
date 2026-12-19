@@ -65,3 +65,19 @@ CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -buildvcs=false -o "$OU
 把 `source/` 和 Linux 程序放入独立测试环境，从 `source/` 运行 `../mwb-amdl --share music --artifacts events.jsonl --public connection.json`，按[配对指南](../../harmonyos/service/README.md)连接。合成编号只在此测试服务中查找。用任务列表选择原件、多种格式，暂停后临时断开测试链路、恢复并重试。把结果单独取回核对，禁止上传连接文件或会话信息。
 
 [源码复用](../../harmonyos/docs/amdl-source-analysis.md) · [分层说明](../../harmonyos/docs/amdl-architecture.md) · [任务接口](../../harmonyos/docs/task-api.md)
+
+## 发布模式打包复测
+
+从 `e3a6f98` 导出的鸿蒙工程使用外置构建区。宿主回归重新通过。`assembleHap` 生成 7,593,441 字节的调试 HAP。另用 `assembleApp` 构建了 release 模式 APP，编译日志明确缺少签名配置。
+
+| 文件 | 字节 | SHA-256 |
+| --- | ---: | --- |
+| 未签名 APP | 2,142,860 | `640be232e0679bbfa5348875566fea84ab6a7bfc88e3d1ef1de0596182ba8c79` |
+| 同轮单独 HAP | 4,830,481 | `e25bdbd92af351236f4d707a046a9ddb9d2419479bb885c31384157931565c01` |
+| APP 内的 entry-default.hap | 4,830,713 | `1eae8e74912e68274ba290f709467fdac1f54aa616e0beb569f5f790e2035679` |
+
+两份 HAP 各有 20 个相同名称的成员。19 个内容完全一致，`pack.info` 由 542 字节重新排版为 774 字节，解析后 JSON 相等。新脚本 `MWB_BUILD_MODE=app bash tools/build.sh --offline` 在另一轮实际构建中复核通过。每轮打包时间及归档摘要可能不同。
+
+API 26 全新安装上表最后一行的文件。主应用启动后进入指南，跳过、连接独立 openEuler 服务、全选 6 首、选择输出目录、队列 6/6 完成。取回的 6 个原件全部逐字节比对通过。保持连接关闭窗口，应用进程结束。服务端 Linux ARM64 程序 SHA-256 为 `d357c352d450f1f387fa87ec5ae7dd427db9d5f4ef4433bf0c25ffffcfdcb238`。
+
+本轮安装命令使用 `hdc install`，针对独立的官方 PC 模拟器。尚未在用户 PC 上安装。自分发前还需对照[华为开发者中心版本说明](https://developer.huawei.com/consumer/cn/doc/App/agc-help-releasenotes-0000002271020145/)及[本地安装说明](https://developer.huawei.com/consumer/cn/doc/app/agc-help-local-installation-0000002825891543/)配置适用证书和 Profile。没有提交正式发布。

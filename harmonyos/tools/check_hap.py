@@ -1,9 +1,10 @@
-"""Inspect the compiled PC debug HAP, including each ELF's actual dynamic table."""
+"""Inspect PC HAP and optional release APP, including each ELF's dynamic table."""
+import argparse
+import io
 import hashlib
 import json
 from pathlib import Path
 import struct
-import sys
 import zipfile
 
 BUNDLED = {"libworkbench.so", "libc++_shared.so", "libavcodec_mwb.so",
@@ -37,7 +38,7 @@ def dependencies(data, name):
     return needed
 
 
-def check(path):
+def check(path, release=False):
     with zipfile.ZipFile(path) as hap:
         assert hap.testzip() is None
         names = hap.namelist()
@@ -47,7 +48,8 @@ def check(path):
         assert app["compileSdkType"] == "HarmonyOS"
         assert app["minAPIVersion"] == 60000020 and app["targetAPIVersion"] == 260000026
         assert app["bundleName"] == "io.github.dshwithdsh.musicworkbench"
-        assert app["versionName"] == "0.1.0" and app["debug"]
+        assert app["versionName"] == "0.1.0" and app["versionCode"] == 10000
+        assert app["debug"] is (not release) and app["buildMode"] == ("release" if release else "debug")
         assert module["deviceTypes"] == ["2in1"] and module["installationFree"] is False
         assert module["mainElement"] == "EntryAbility"
         assert {p["name"] for p in module["requestPermissions"]} == {
@@ -69,7 +71,40 @@ def check(path):
           hashlib.sha256(path.read_bytes()).hexdigest())
 
 
+def check_app(path, hap):
+    with zipfile.ZipFile(path) as bundle:
+        assert bundle.testzip() is None
+        assert sorted(bundle.namelist()) == ["entry-default.hap", "pac.json", "pack.info"]
+        # Hvigor pretty-prints pack.info again in the embedded HAP. Compare
+        # both JSON structures and every other member byte for byte.
+        pack = json.loads(bundle.read("pack.info"))
+        with zipfile.ZipFile(io.BytesIO(bundle.read("entry-default.hap"))) as inner, zipfile.ZipFile(hap) as standalone:
+            assert inner.testzip() is None
+            assert sorted(inner.namelist()) == sorted(standalone.namelist())
+            assert inner.read("pack.info") == bundle.read("pack.info")
+            assert json.loads(standalone.read("pack.info")) == pack
+            for name in inner.namelist():
+                if name != "pack.info":
+                    assert inner.read(name) == standalone.read(name), "different APP member: " + name
+        summary = pack["summary"]
+        assert summary["app"]["bundleName"] == "io.github.dshwithdsh.musicworkbench"
+        assert summary["app"]["version"] == {"name": "0.1.0", "code": 10000}
+        assert len(summary["modules"]) == len(pack["packages"]) == 1
+        entry = summary["modules"][0]
+        assert entry["mainAbility"] == "EntryAbility" and entry["deviceType"] == ["2in1"]
+        assert entry["apiVersion"]["compatible"] == 20 and entry["apiVersion"]["target"] == 26
+        assert entry["distro"]["deliveryWithInstall"] and not entry["distro"]["installationFree"]
+        assert pack["packages"][0]["name"] == "entry-default"
+    print("PC APP", path.stat().st_size, hashlib.sha256(path.read_bytes()).hexdigest())
+
+
 if __name__ == "__main__":
     if not __debug__:
         raise SystemExit("Run this check without Python optimization.")
-    check(Path(sys.argv[1]))
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("hap", type=Path)
+    parser.add_argument("--app", type=Path, help="Check a release HAP and its matching unsigned APP")
+    args = parser.parse_args()
+    check(args.hap, release=args.app is not None)
+    if args.app:
+        check_app(args.app, args.hap)

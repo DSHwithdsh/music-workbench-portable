@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build an unsigned PC development HAP. No key, account or private path is required.
+# Build an unsigned PC development HAP or release-mode APP. No key, account or private path is required.
 set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd -P)
 studio=${DEVECO_HOME:-/Applications/DevEco-Studio.app/Contents}
@@ -12,7 +12,7 @@ if [[ ! -f "$DEVECO_SDK_HOME/default/sdk-pkg.json" ]]; then
   exit 1
 fi
 if grep -Eq 'signingConfigs?["'\'']?[[:space:]]*:' "$root/build-profile.json5"; then
-  echo "Use an unsigned checkout for this debug build. Configure device signing in DevEco Studio separately." >&2
+  echo "Use an unsigned checkout for this build. Configure device signing in DevEco Studio separately." >&2
   exit 2
 fi
 if [[ -n "${MWB_BUILD_ROOT:-}" ]]; then
@@ -53,8 +53,22 @@ cd "$root"
 python3 tools/prepare.py "$@"
 python3 tools/build_media.py
 ohpm install --all
-hvigorw --mode module -p module=entry@default -p product=default \
-  -p buildMode=debug assembleHap --no-daemon
 hap=entry/build/default/outputs/default/entry-default-unsigned.hap
-python3 tools/check_hap.py "$hap"
+case "${MWB_BUILD_MODE:-debug}" in
+  debug)
+    hvigorw --mode module -p module=entry@default -p product=default \
+      -p buildMode=debug assembleHap --no-daemon
+    python3 tools/check_hap.py "$hap"
+    ;;
+  app)
+    hvigorw --mode project -p product=default -p buildMode=release assembleApp --no-daemon
+    app="build/outputs/default/${root##*/}-default-unsigned.app"
+    python3 tools/check_hap.py "$hap" --app "$app"
+    printf '%s\n' "$root/$app"
+    ;;
+  *)
+    echo "Set MWB_BUILD_MODE to debug or app." >&2
+    exit 2
+    ;;
+esac
 printf '%s\n' "$root/$hap"

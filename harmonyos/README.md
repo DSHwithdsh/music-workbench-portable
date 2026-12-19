@@ -35,6 +35,8 @@ bash tools/build.sh
 
 若源码存放在 exFAT 卷，可将环境变量 `MWB_BUILD_ROOT` 设为同一外置盘上一个**专用空 APFS 目录**（可以是已挂载的 APFS 稀疏映像内目录），脚本将在那里隔离镜像源码、缓存、临时目录和构建输出。`project/` 是可重新生成的副本，每次构建同步源文件。不要指向用户原有项目。开发环境路径不写入版本库。
 
+在单独的 `MWB_BUILD_ROOT` 中执行 `MWB_BUILD_MODE=app bash tools/build.sh --offline` 可生成未签名的 release 模式 APP 及单独的 HAP。脚本核对包名、模块、版本、权限、动态库和 APP 内外 HAP 内容。Hvigor 会重新排版内嵌包的 pack.info，脚本比较其 JSON 内容，其余成员逐字节核对。切换模式会替换该构建区的输出。APP 用于后续本地签名和分发流程验证，不能直接视为已签名用户安装包。
+
 使用 DevEco Studio 时依次运行 `python3 tools/prepare.py`、`python3 tools/build_media.py`，再打开 `harmonyos/` 文件夹同步项目。设备管理器选择 HarmonyOS PC/2in1。调试包路径为 `entry/build/default/outputs/default/entry-default-unsigned.hap`。真机在本地为本应用配置签名，禁止提交证书、Profile、私钥、口令和带签名配置的 build-profile。没有项目所有者确认不打正式标签、不发行安装包。
 
 ## 宿主回归
