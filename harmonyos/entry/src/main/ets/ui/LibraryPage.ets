@@ -30,7 +30,7 @@ export struct TrackList {
             (this.model.activeProfile.capability ? '需 16 位 · 44.1 或 48 kHz' : '跳过 · 规格不支持')))
             .fontSize(13).fontColor($r('app.color.warn')).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
         } else {
-          Caption({ value: track.artist })
+          Caption({ value: (track.temporary ? '临时 · ' : '') + track.artist })
         }
       }.layoutWeight(1).alignItems(HorizontalAlign.Start)
       if (!this.model.narrow) {

@@ -10,6 +10,7 @@ import { ExtensionsPage } from '../ui/ExtensionsPage';
 import { SearchPage } from '../ui/SearchPage';
 import { SettingsPage } from '../ui/SettingsPage';
 import { TagsPage } from '../ui/Tags';
+import { ReceiveSong } from '../ui/ReceiveSong';
 import { PlayerBar } from '../ui/PlayerBar';
 
 @Entry
@@ -91,6 +92,9 @@ struct Index {
         Caption({ value: '已检查 ' + this.model.scanned.toString() + ' 项' })
         Action({ label: '停止扫描', run: () => this.model.cancelScan() })
       } else {
+        if (this.model.page === 4 && this.model.inbox.available) {
+          ReceiveSong({ model: this.model })
+        }
         Button({ type: ButtonType.Normal }) {
           Row({ space: 7 }) {
             SymbolGlyph($r('sys.symbol.folder')).fontSize(16).fontColor([$r('app.color.ink')])

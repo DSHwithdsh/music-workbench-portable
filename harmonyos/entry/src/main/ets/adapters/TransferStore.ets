@@ -4,9 +4,9 @@ import { hilog } from '@kit.PerformanceAnalysisKit';
 import nativeAudio from 'libworkbench.so';
 import { Track } from '../core/Library';
 import { shareSuffix } from '../core/Sharing';
-import { directoryKey, openTrack, releaseFile } from './Files';
+import { directoryKey, filePath, openTrack, readTrack, releaseFile } from './Files';
 
-const OUTBOUND = /^mwb-send-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const SLOT_NAME = /^mwb-(send|receive)-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const RETENTION_MS = 30 * 60000;
 
 // A picker grant to the library may not be re-granted to Share Kit. An
@@ -47,7 +47,11 @@ export async function sweepShareCopies(cache: string): Promise<void> {
   try {
     const names = await fs.listFile(cache);
     for (const name of names) {
-      if (!OUTBOUND.test(name)) continue;
+      if (!SLOT_NAME.test(name)) continue;
+      if (name.startsWith('mwb-receive-')) {
+        await removePrivate(cache + '/' + name);
+        continue;
+      }
       const dir = cache + '/' + name;
       const modified = (await fs.lstat(dir)).mtime * 1000;
       const delay = Math.max(0, Math.min(RETENTION_MS, modified + RETENTION_MS - Date.now()));
@@ -119,5 +123,62 @@ export async function makeShareCopy(item: Track, cache: string, stopped: () => b
   } catch (error) {
     await removePrivate(dir);
     throw error as Error;
+  }
+}
+
+// Give the OS a new empty directory, never the entire cache or a library.
+// Only open a local entry enumerated inside that directory. A callback URI
+// by itself must not be allowed to name a file elsewhere.
+export class InboxSlot {
+  readonly uri: string;
+  private dir: string;
+
+  private constructor(dir: string) {
+    this.dir = dir;
+    this.uri = fileUri.getUriFromPath(dir);
+  }
+
+  static async create(cache: string): Promise<InboxSlot> {
+    if (!cache) throw new Error('尚未准备接收目录');
+    const dir = cache + '/mwb-receive-' + util.generateRandomUUID(true);
+    try {
+      await fs.mkdir(dir);
+      return new InboxSlot(dir);
+    } catch (_) {
+      throw new Error('无法创建接收目录');
+    }
+  }
+
+  async verify(uri: string): Promise<Track> {
+    const dir = this.dir;
+    if (!dir || !uri.startsWith('file://')) throw new Error('收到无效的分享数据');
+    try {
+      const parent = await fs.lstat(dir);
+      if (!parent.isDirectory() || parent.isSymbolicLink()) throw new Error('无效的接收目录');
+      const entries = await fs.listFile(dir, { listNum: 2 });
+      if (entries.length !== 1 || !/^[^./\\][^/\\]*\.(wav|flac|mp3|m4a)$/i.test(entries[0])) {
+        throw new Error('仅支持单个音频文件');
+      }
+      const path = dir + '/' + entries[0];
+      if (filePath(uri) !== path) {
+        throw new Error('接收路径无效');
+      }
+      const info = await fs.lstat(path);
+      if (!info.isFile() || info.isSymbolicLink() || !info.size) throw new Error('未收到音频文件');
+      const song = await readTrack(fileUri.getUriFromPath(path));
+      if (!shareSuffix(song) || !await unchanged(song) || this.dir !== dir) throw new Error('文件类型不符');
+      song.folder = '手机传入';
+      song.temporary = true;
+      return song;
+    } catch (_) {
+      throw new Error('接收到的文件或目录无法验证');
+    }
+  }
+
+  discard(): void {
+    if (!this.dir) return;
+    const dir = this.dir;
+    this.dir = '';
+    removePrivate(dir);
   }
 }

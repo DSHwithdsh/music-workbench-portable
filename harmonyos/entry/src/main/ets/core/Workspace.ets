@@ -8,6 +8,7 @@ import { fromRoot, LibraryLocations } from '../adapters/LibraryLocations';
 import { LibraryRoot } from './Locations';
 import { Settings } from '../adapters/Settings';
 import { sweepShareCopies } from '../adapters/TransferStore';
+import { SongInbox } from '../adapters/SongInbox';
 import { SongShare } from '../adapters/SongShare';
 import { Playback } from '../adapters/Playback';
 import { Organizer } from '../adapters/Organizer';
@@ -27,6 +28,7 @@ export const PAGES: string[] = ['搜索与发现', '下载与任务', '本地转
 export class Workspace {
   readonly organizer: Organizer = new Organizer();
   readonly settings: Settings = new Settings();
+  readonly inbox: SongInbox = new SongInbox(this.settings);
   readonly sharing: SongShare = new SongShare(this.settings);
   readonly locations: LibraryLocations = new LibraryLocations(this.settings);
   readonly playback: Playback = new Playback(this.settings);
@@ -171,7 +173,10 @@ export class Workspace {
 
   async start(context: common.UIAbilityContext): Promise<void> {
     this.context = context;
-    Lifecycle.inactive = () => this.sharing.close();
+    Lifecycle.inactive = () => {
+      this.sharing.close();
+      if (this.inbox.remaining) this.inbox.close();
+    };
     Lifecycle.beforeClose = () => this.beforeClose();
     let visible = true;
     Lifecycle.visibility = (shown: boolean) => {
@@ -193,7 +198,10 @@ export class Workspace {
     this.queue.cache = context.cacheDir;
     this.playback.cache = context.cacheDir;
     this.sharing.cache = context.cacheDir;
-    sweepShareCopies(context.cacheDir);
+    this.inbox.cache = context.cacheDir;
+    sweepShareCopies(context.cacheDir).then(() => {
+      if (!this.disposed) this.inbox.available = this.sharing.knock && !!Lifecycle.main;
+    });
     this.queue.saved = (edits: string[], source: Track, picture?: PictureRef) => {
       if (this.focus !== source || this.picture?.ref.stamp !== picture?.stamp) return;
       // A completed copy leaves the source unchanged. Edits made during conversion stay dirty.
@@ -272,6 +280,7 @@ export class Workspace {
     this.disposed = true;
     this.cancelled = true;
     this.sharing.close();
+    this.inbox.dispose();
     this.locations.close();
     this.queue.close();
     this.organizer.reset();
@@ -291,12 +300,29 @@ export class Workspace {
 
   go(index: number): void {
     if (this.page !== index) {
+      this.inbox.close();
       this.sharing.close();
       this.organizer.reset();
     }
     this.page = index;
     this.showLog = false;
     this.status = '';
+  }
+
+  acceptPhone(): void {
+    if (this.disposed || this.scanning || this.picking || this.page !== 4) return;
+    const song = this.inbox.take();
+    if (!song) return;
+    this.organizer.reset();
+    this.query = '';
+    this.format = '';
+    this.albumKey = '';
+    this.byAlbum = false;
+    this.tracks = this.tracks.concat([song]);
+    this.selected = [song.uri];
+    this.focusOn(song);
+    this.settings.log('手机传入 · 临时添加 1 首');
+    this.notify('仅本次使用 · 要长期保留，请用「整理」另存副本');
   }
 
   async browse(folder: boolean): Promise<void> {

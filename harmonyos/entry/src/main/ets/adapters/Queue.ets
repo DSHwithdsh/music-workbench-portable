@@ -112,7 +112,7 @@ export class Queue {
   private checkpoint(): void {
     const items: Interrupted[] = [];
     for (const job of this.jobs) {
-      if (!job.pending || job.state === '取消中' || preset(job.mode).id !== job.mode ||
+      if (job.source.temporary || !job.pending || job.state === '取消中' || preset(job.mode).id !== job.mode ||
         job.storageInterrupted || job.sourceInterrupted) continue;
       items.push({ stamp: job.source.info.stamp, libraryKey: job.source.libraryKey, destinationKey: job.destinationKey,
         profile: job.mode, sampleRate: job.sampleRate, bitDepth: job.bitDepth, compression: job.compression });

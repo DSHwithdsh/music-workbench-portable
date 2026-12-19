@@ -28,3 +28,31 @@
 
 - HAP `3586a5adebb368f32f12db69038c9e00c0c11d1b782d56367904902787b781d7`。5 首全勾选，当前曲为「01 - 晨光 #1 & 100%.wav」。[真实系统分享面板](screenshots/system-share-panel.png)仅展示这一个 WAV，显示 5.29 MB。通过系统「另存为」保存至独立的 MWB-Shared 合成目录，取回文件 5,292,044 字节，cmp 相同，SHA-256 均为 `3b736dda089c0d017338ec5f1b259ebcedf234d4844d7e079c2edf4c76e3d092`。
 - 同包在「潮汐.flac」的确认页点击发送，窗口注册未抛错，倒计时从 60 递减。移走合成目录触发音乐库断开并关闭等待，放回原目录重新连接后能再次登记。未触碰手机，60 秒后[等待结束](screenshots/knock-timeout.png)，没有自动发送或再开启。另测手动停止和再次进入。真机触点精度、跨设备传输、接收字节及账号条件未验。
+
+## 从手机接收
+
+官方 [dataReceive / ReceivableTarget](https://developer.huawei.com/consumer/cn/doc/harmonyos-references/share-harmony-share/) 允许在 PC 窗口指定可接收的类型、数量和已存在的沙箱目录。每次用户开启接收时新建空目录，注册一个 `general.audio`，等待最长 60 秒。服务不提供预知文件大小的接口，接收前请确认内置存储空间。应用只读取该目录下独立枚举出的单一普通文件，检查回调 URI、文件格式、大小和身份。点击「加入工作台」后仅本次使用，不修改默认音乐库和输出目录，临时来源不写入中断恢复记录。用户可通过「整理」另存。取消、丢弃、退出会清理私有临时目录，异常退出在下次启动时清理。
+
+- 应用 HAP `da1f072a92aed049ba57907ba144b16701ce7247baa431e1becc1c748ca6998d` 在[接收确认](screenshots/receive-start.png)点击开启后，注册没有抛错，[等待](screenshots/knock-receive.png)显示剩余 58 秒，停止后弹窗关闭。两端未登录华为账号。
+- 独立诊断包 `io.github.dshwithdsh.mwbtransferprobe`，SHA-256 `ee8ee18d1aa1a031e8abbbe6925abc41ca8f1162e7341b6f8a8933238d13da21`。在同一台 API 26 模拟器调用 Share Kit 注册、注销，使用本地合成目标调用工作台的真实回调。系统组件位置、文件读写、UTD 记录、缓存清理均在模拟器内执行。手机、触点与发送方是测试输入。
+- 7 组接收场景通过。发端取消、回调指向目录外、截断 WAV、额外文件、重复记录及伪装 FLAC 均未入库。有效 WAV 通过验证，明确接纳后工作台只增加 1 首临时曲目，默认库不变，关闭回收。已失效的回调不能重放。
+- 4 组发送场景通过。触点落在卡片以外或原文件变化时拒绝，卡片内及未提供定位的窗口模式均得到与来源 SHA-256 相同的单一副本。不允许重复触发。首次安装弹出桌面快捷方式询问导致失焦时曾中断一次，选择「不添加」后重新启动测试包通过。
+- 需要真机验证实际手机管理器能否向该窗口路由各格式、返回 URI 的形态、同账号认证、传输中断以及锁屏、熄屏与大文件场景。测试回调没有代替这些验收。
+
+### 复现本地诊断
+
+在具有相同 SDK 工具链的隔离构建环境执行。指定源码树之外的全新目录，使用同一组已验证的依赖源包。单独的测试 HAP 无工作台权限声明，诊断过程不触发其他应用或向设备发送数据。用指定的专用 2in1 模拟器安装，首次安装若被桌面询问打断，请在焦点回到应用后重开。
+
+```sh
+python3 tests/make_share_probe.py "$MWB_TEST_ROOT/transfer-lab"
+cd "$MWB_TEST_ROOT/transfer-lab"
+python3 tools/prepare.py --offline
+python3 tools/build_media.py
+ohpm install --all
+hvigorw --mode module -p module=entry@default -p product=default -p buildMode=debug assembleHap --no-daemon
+hdc -t "$PC_EMULATOR" install -r entry/build/default/outputs/default/entry-default-unsigned.hap
+hdc -t "$PC_EMULATOR" shell aa start -a EntryAbility -b io.github.dshwithdsh.mwbtransferprobe
+hdc -t "$PC_EMULATOR" shell hilog -x -T MWBTransferTest
+```
+
+最后一条应出现 `PASS complete API 26`。仅测试副本暴露注册回调，产品 HAP 检查脚本拒绝该诊断包的身份。

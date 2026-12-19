@@ -82,6 +82,7 @@ export function fileSize(bytes: number): string {
 }
 
 export class Track {
+  temporary: boolean = false;
   libraryUri: string = '';
   libraryKey: string = '';
   uri: string;
