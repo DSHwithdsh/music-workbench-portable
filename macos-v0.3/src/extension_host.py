@@ -22,7 +22,7 @@ import uuid
 import zipfile
 
 import app_updater
-from mac_vault import ScopedVault
+from mac_vault import KeychainUnavailable, ScopedVault
 from music_core import ROOT, Settings, atomic_json
 
 
@@ -244,7 +244,7 @@ class Store:
 
 class Worker:
     """IPC never invokes Tk. Feed replies back via the main window's event loop."""
-    def __init__(self, store, executable=None):
+    def __init__(self, store, executable=None, *, authorize_keychain=False):
         if not store.active():
             raise ValueError("组件尚未启用")
         self.events = queue.Queue()
@@ -267,7 +267,7 @@ class Worker:
         self.writer = threading.Thread(target=self._write, daemon=True)
         self.reader.start()
         self.writer.start()
-        self.send("hello")
+        self.send("hello", authorize_keychain=authorize_keychain)
 
     def send(self, op, **params):
         if self._closed or self.proc.poll() is not None:
@@ -340,6 +340,25 @@ def _pipe(read):
     return os.fdopen(os.dup(0 if read else 1), "rb" if read else "wb")
 
 
+def unlock_profiles(store, hello):
+    # Skip all Keychain work for a fresh installation. The application never
+    # silently creates a replacement key when an existing one is unavailable.
+    existing = store.auto.is_file() or any(
+        re.fullmatch("[0-9a-f]{32}", p.name) and not p.is_symlink() and (p/"connection.json").is_file()
+        for p in store.state.iterdir())
+    if not existing:
+        return ""
+    try:
+        store.vault.unlock_existing(interactive=hello.get("args", {}).get("authorize_keychain") is True)
+    except KeychainUnavailable as error:
+        if error.status == -25300:
+            return "missing"
+        if error.status in (-25308, -25293, -128):
+            return "authorization"
+        return "unavailable"
+    return ""
+
+
 def run_worker():
     import fcntl
     os.umask(0o077)
@@ -355,6 +374,15 @@ def run_worker():
         fcntl.flock(guard, fcntl.LOCK_EX | fcntl.LOCK_NB)
         # No import from the install directory. Check the exact bytes we execute.
         modules = check_package(read_limit(store.package))
+        blocked = unlock_profiles(store, hello)
+        if blocked:
+            # No connection, queue or automatic route is opened until the user
+            # can unlock the original key. Only a reason code crosses the pipe.
+            value = dict(profiles=[], auto="", unavailable={}, keychain=blocked)
+            packet = dict(op="hello", id=hello["id"], value=value, error="")
+            output.write(json.dumps(packet).encode("ascii")+b"\n")
+            output.flush()
+            return
         for name, code in modules.items():
             module = types.ModuleType(name)
             sys.modules[name] = module

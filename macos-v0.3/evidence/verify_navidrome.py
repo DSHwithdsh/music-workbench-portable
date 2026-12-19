@@ -45,7 +45,7 @@ class Client:
     def start(self):
         from extension_host import Worker
         self.worker = Worker(self.store, self.exe)
-        self.receive("hello", None)
+        self.hello = self.receive("hello", None)
 
     def receive(self, op, mid, failure=False):
         while True:

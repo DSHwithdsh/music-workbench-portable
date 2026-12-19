@@ -12,6 +12,30 @@ import sys
 from unittest.mock import patch
 
 
+def approved_fixture(root, previous, candidate, store):
+    # A CI runner cannot click a secure authorization dialog. Provision only
+    # ONE new synthetic Keychain item for the positive path, at creation time.
+    import mac_update
+    chain = Path(os.environ["MW_TEST_KEYCHAIN"]).resolve(strict=True)
+    assert chain.parent.parent == Path(os.environ["RUNNER_TEMP"]).resolve()
+    assert chain.name == "qa.keychain-db" and chain.parent.name.startswith("navidrome.")
+    create = root/"create-fixture"
+    subprocess.run(["xcrun", "clang", "-fobjc-arc", "-Wno-deprecated-declarations",
+                    "-framework", "Security", "-framework", "Foundation",
+                    Path(__file__).with_name("create_upgrade_fixture.m"), "-o", create], check=True)
+    from contextlib import ExitStack
+    with ExitStack() as mounts:
+        trusted = []
+        for version,app in (("0.4.0",previous), ("0.4.1",candidate)):
+            mac_update.validate(app, version)
+            directory = root/("runtime-"+version)
+            directory.mkdir()
+            runtime = mounts.enter_context(mac_update.mounted(app/"Contents/Resources/WorkbenchRuntime.dmg", directory))
+            subprocess.run(["codesign", "--verify", "--deep", "--strict", runtime], check=True)
+            trusted.append(runtime/"Contents/MacOS/MusicWorkbench")
+        subprocess.run([create, chain, store.vault.account.decode("ascii"), *trusted], check=True, timeout=30)
+
+
 def before(stack, legacy, root, state, app, release, binary):
     # Load the prior host before the shared client fixture adds today's source path.
     import extension_host as previous
@@ -25,7 +49,23 @@ def before(stack, legacy, root, state, app, release, binary):
                    check=True)
     assert package.stat().st_size == item["bytes"]
     assert digest(package) == previous.NAVIDROME_SHA256 == item["sha256"]
+    # The control connection gets a key created by the real previous app,
+    # without a grant for the candidate. It must remain completely intact.
+    control = root/"授权未确认"
+    control.mkdir()
+    restricted = previous.Store(control)
+    restricted.install(package.read_bytes())
+    restricted.enable()
+    unapproved = Client(restricted, app/"Contents/MacOS/MusicWorkbench")
+    try:
+        unapproved.connect(server, "未授权测试", "")
+    finally:
+        unapproved.close()
+    protected = {str(f.relative_to(control)): digest(f) for f in restricted.state.rglob("*")
+                 if f.is_file() and f.name != "worker.lock"}
+    assert any(path.endswith("connection.json") for path in protected)
     store = previous.Store(state)
+    approved_fixture(root, app, Path("dist/MusicWorkbench.app").resolve(strict=True), store)
     store.install(package.read_bytes())
     store.enable()
     local = state/"Music"
@@ -47,7 +87,7 @@ def before(stack, legacy, root, state, app, release, binary):
     assert any(name.endswith("connection.json") for name in files)
     assert any(name.endswith(".sqlite") for name in files)
     print("PASS released 0.4.0 worker with 1.0.0, encrypted connection and paused FLAC", flush=True)
-    return dict(old=item["sha256"], files=files, key=key, job=waiting["id"], song=digest(song),
+    return dict(control=str(control), protected=protected, old=item["sha256"], files=files, key=key, job=waiting["id"], song=digest(song),
                 state=str(state), app=str(app), music=str(server.music))
 
 
@@ -66,6 +106,18 @@ def verify(data):
     store = current.Store(state)
     package = (Path("dist")/current.NAME).read_bytes()
     key = data["key"]
+    control = Path(data["control"])
+    restricted = current.Store(control)
+    restricted.install(package)
+    restricted.enable()
+    denied = Client(restricted, Path(data["app"])/"Contents/MacOS/MusicWorkbench")
+    try:
+        assert denied.hello.get("keychain") == "authorization", denied.hello.get("keychain")
+        assert not denied.hello["profiles"] and not denied.hello["auto"]
+    finally:
+        denied.close()
+    assert all(digest(control/name) == expected for name,expected in data["protected"].items())
+    print("PASS prior-app-only Keychain item requires authorization, no prompt or profile edits")
     assert digest(store.package) == data["old"] and store.enabled.is_file()
     assert not store.active() and store.on_archive(state/"Music") is None
     try:
@@ -98,6 +150,7 @@ def verify(data):
     store.enable()
     client = Client(store, Path(data["app"])/"Contents/MacOS/MusicWorkbench")
     try:
+        assert not client.hello.get("keychain"), client.hello.get("keychain")
         status = client.call("status")
         assert not status["unavailable"] and status["auto"] == key
         profile, = status["profiles"]
@@ -122,6 +175,8 @@ def verify(data):
                   previous=data["old"], current=hashlib.sha256(package).hexdigest(),
                   released_worker=True, candidate_worker=True, old_grant_inactive=True, rollback=True,
                   reauthorization=True, encrypted_state_preserved=True, credential_reuse=True,
+                  deny_without_authorization=True, synthetic_grant="two exact verified runtimes",
+                  manual_approval_dialog="not exercised",
                   target_kept=True, paused_queue_kept=True, resumed_once=True, sha256_verified=True,
                   no_implicit_pairing_or_sync=True, new_management_commands=True)
     Path("build/reports/extension-upgrade.json").write_text(json.dumps(report, indent=2)+"\n")

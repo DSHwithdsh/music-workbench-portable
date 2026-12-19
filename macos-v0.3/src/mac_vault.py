@@ -13,6 +13,12 @@ from music_core import ROOT
 _lock = threading.RLock()
 
 
+class KeychainUnavailable(ValueError):
+    def __init__(self, status):
+        super().__init__("无法访问扩展密钥，请检查当前用户的登录钥匙串。")
+        self.status = status
+
+
 @lru_cache(maxsize=8)
 def _key(account, create):
     # Never put the key or server password in argv, environment, settings or logs.
@@ -43,13 +49,42 @@ def _key(account, create):
                 return ct.string_at(data, size.value)
         finally:
             free(None, data)
-    raise ValueError("无法访问扩展密钥，请检查当前用户的登录钥匙串。")
+    raise KeychainUnavailable(status)
 
 
 class ScopedVault:
     def __init__(self, component, root=ROOT):
         self.prefix = b"MusicWorkbench:1:" + component.encode("ascii") + b":"
         self.account = self.prefix + hashlib.sha256(os.fsencode(root)).hexdigest().encode("ascii")
+
+        self._session_cipher = None
+
+    def unlock_existing(self, *, interactive=False):
+        """Run once in the private child before its reader thread starts.
+
+        A new ad-hoc signature can require the user's Keychain approval. Silent
+        startup must return a useful state instead of getting stuck in a prompt.
+        This never creates or updates a Keychain item or changes its access list.
+        """
+        with _lock:
+            if interactive:
+                self._session_cipher = self._cipher(False)
+                return
+            lib = ct.CDLL("/System/Library/Frameworks/Security.framework/Security")
+            get = lib.SecKeychainGetUserInteractionAllowed
+            get.argtypes, get.restype = [ct.POINTER(ct.c_ubyte)], ct.c_int32
+            allow = lib.SecKeychainSetUserInteractionAllowed
+            allow.argtypes, allow.restype = [ct.c_ubyte], ct.c_int32
+            previous = ct.c_ubyte()
+            status = get(ct.byref(previous)) or allow(False)
+            if status:
+                raise KeychainUnavailable(status)
+            try:
+                self._session_cipher = self._cipher(False)
+            finally:
+                status = allow(previous.value)
+                if status:
+                    raise KeychainUnavailable(status)
 
     def _aad(self, key, purpose):
         if not re.fullmatch("[0-9a-f]{32}", key):
@@ -59,6 +94,8 @@ class ScopedVault:
     def _cipher(self, create):
         from cryptography.hazmat.primitives.ciphers.aead import AESGCM
         with _lock:
+            if self._session_cipher is not None:
+                return self._session_cipher
             return AESGCM(_key(self.account, create))
 
     def seal(self, key, purpose, value):

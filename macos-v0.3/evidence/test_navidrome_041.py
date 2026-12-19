@@ -263,6 +263,43 @@ class Operations(unittest.TestCase):
                 nd_sftp.settings("example.invalid", 22, "tester", "/music", str(identity), str(hosts))
 
 
+class KeychainTests(unittest.TestCase):
+    def test_new_install_does_not_query_keychain(self):
+        with tempfile.TemporaryDirectory() as folder:
+            store = host.Store(folder)
+            store.state.mkdir(parents=True)
+            with patch.object(store.vault, "unlock_existing") as unlock:
+                self.assertEqual(host.unlock_profiles(store, {}), "")
+                unlock.assert_not_called()
+
+    def test_locked_missing_and_denied_keep_old_data(self):
+        from mac_vault import KeychainUnavailable
+        with tempfile.TemporaryDirectory() as folder:
+            store = host.Store(folder)
+            store.state.mkdir(parents=True)
+            directory = store.profile_dir("c"*32, create=True)
+            path = directory/"connection.json"
+            path.write_bytes(b"synthetic")
+            for status, reason in ((-25308, "authorization"), (-128, "authorization"),
+                                   (-25293, "authorization"), (-25300, "missing"), (1, "unavailable")):
+                with patch.object(store.vault, "unlock_existing", side_effect=KeychainUnavailable(status)) as unlock:
+                    self.assertEqual(host.unlock_profiles(store, {}), reason)
+                    unlock.assert_called_once_with(interactive=False)
+                self.assertEqual(path.read_bytes(), b"synthetic")
+            with patch.object(store.vault, "unlock_existing") as unlock:
+                self.assertEqual(host.unlock_profiles(store, {"args":{"authorize_keychain":True}}), "")
+                unlock.assert_called_once_with(interactive=True)
+
+    def test_read_existing_never_replaces_the_key_or_reprompts_on_write(self):
+        with tempfile.TemporaryDirectory() as folder:
+            vault = host.Store(folder).vault
+            with patch("mac_vault._key", return_value=os.urandom(32)) as lookup:
+                vault.unlock_existing(interactive=True)
+                data = vault.seal("c"*32, "test", {"ok":True})
+                self.assertEqual(vault.open("c"*32, "test", data), {"ok":True})
+                lookup.assert_called_once_with(vault.account, False)
+
+
 class FileSafety(unittest.TestCase):
     def test_only_allow_library_relative_paths(self):
         for item in (

@@ -780,7 +780,11 @@ class MusicApp:
         self.pipeline = pipeline or Pipeline(settings, lambda kind, value: self.events.put((kind, value)))
         if downloading and getattr(self, "extensions", None) is not None:
             try:
-                self.pipeline.on_archived = self.extensions.store.on_archive(settings.output)
+                if getattr(self.extensions, "keychain_issue", "") or getattr(self.extensions, "starting", False):
+                    self.pipeline.on_archived = None
+                    self.append_log("Navidrome 尚未就绪，请到扩展中心查看。本次仅在本地归档。")
+                else:
+                    self.pipeline.on_archived = self.extensions.store.on_archive(settings.output)
             except Exception:
                 self.append_log("扩展未就绪，仍会完成本地归档。")
         self.busy = True

@@ -66,7 +66,7 @@ elif [[ $1 == share ]]; then
   python evidence/verify_extension_share.py "$@" --output build/reports/extension-share.json
 elif [[ $1 == migrate ]]; then
   export MUSIC_WORKBENCH_FFMPEG="$(brew --prefix ffmpeg)/bin/ffmpeg"
-  MW_MIGRATE_SERVER="$work/navidrome" PYTHONPATH=src .venv/bin/python -u evidence/verify_update_restart.py
+  MW_TEST_KEYCHAIN="$work/qa.keychain-db" MW_MIGRATE_SERVER="$work/navidrome" PYTHONPATH=src .venv/bin/python -u evidence/verify_update_restart.py
 elif [[ $1 == full ]]; then
   export MUSIC_WORKBENCH_FFMPEG="$(brew --prefix ffmpeg)/bin/ffmpeg"
   export MUSIC_WORKBENCH_MP4BOX="$(command -v MP4Box)"

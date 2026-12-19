@@ -52,7 +52,8 @@ class ExtensionCenter:
         self.worker = self.dialog = self.tools_window = None
         self.callbacks = {}
         self.installs = queue.Queue()
-        self.installing = self.closed = False
+        self.installing = self.closed = self.starting = False
+        self.keychain_issue = ""
         self.offset = 0
         self.profiles, self.items = {}, {}
         self.current = self.auto = ""
@@ -119,13 +120,20 @@ class ExtensionCenter:
         self.state.set((version+"  ·  已启用") if active else
                        ("未安装" if not installed else ("未运行" if self.store.enabled.exists() else "已安装 · 未启用")))
         self.indicator.configure(style="Success.Card.TLabel" if active else "Muted.Card.TLabel")
-        if self.installing:
+        if self.starting:
+            self.state.set("正在启动…")
+            button(self.actions, "停用", self.disable)
+        elif self.installing:
             ttk.Label(self.actions, text="正在核验扩展包…", style="Card.TLabel").pack(side="right")
         elif stale:
             self.state.set("组件待更新 · 保留连接与队列")
             button(self.actions, "选择 ZIP", self.install_local)
             button(self.actions, "更新组件", self.install_online, accent=True, pad=self.px(6))
             button(self.actions, "卸载", lambda: self.disable(True))
+        elif self.keychain_issue and installed:
+            self.state.set("等待钥匙串授权 · 连接和队列已保留")
+            button(self.actions, "授权钥匙串…", lambda: self.start(authorize_keychain=True), accent=True)
+            button(self.actions, "停用", self.disable, pad=self.px(6))
         elif not installed:
             button(self.actions, "从本地 ZIP 安装", self.install_local)
             button(self.actions, "从 GitHub 下载并安装", self.install_online, accent=True, pad=self.px(6))
@@ -135,7 +143,7 @@ class ExtensionCenter:
             else:
                 button(self.actions, "启用", self.enable, accent=True)
             button(self.actions, "卸载", lambda: self.disable(True), pad=self.px(6))
-        if active:
+        if active and not self.starting:
             self.panel.pack(fill="both", expand=True)
         else:
             self.intro.pack(fill="both", expand=True)
@@ -181,12 +189,14 @@ class ExtensionCenter:
         except Exception:
             self.note("扩展校验失败，请卸载组件后重新安装配套 ZIP。", True)
 
-    def start(self):
+    def start(self, *, authorize_keychain=False):
         if self.closed or self.worker or self.app.closing:
             return
         try:
-            self.worker = Worker(self.store)
-            self.note("正在加载本机连接和任务…")
+            self.worker = Worker(self.store, authorize_keychain=authorize_keychain)
+            self.starting = True
+            self.note("请在 macOS 系统提示中确认钥匙串访问。工作台不会索要 Mac 密码。"
+                      if authorize_keychain else "正在加载本机连接和任务…")
             self.schedule()
         except Exception:
             self.note("扩展启动失败，请检查组件版本和安装目录写入权限。", True)
@@ -207,6 +217,9 @@ class ExtensionCenter:
         self.render()
 
     def disconnect(self):
+        self.starting = False
+        self.keychain_issue = ""
+        self.unavailable = {}
         if self.tools_window:
             self.tools_window.close(force=True)
         if self.dialog:
@@ -290,9 +303,20 @@ class ExtensionCenter:
                         self.dialog.set_busy(False, error)
                     else:
                         self.note(error, True)
+                elif op == "hello" and data.get("keychain"):
+                    self.disconnect()
+                    self.keychain_issue = data["keychain"]
+                    self.render()
+                    self.note("找不到原密钥。请使用原 Mac 用户并恢复原钥匙串，然后重试。"
+                              if self.keychain_issue == "missing" else
+                              "更新后可能需要重新授权。请核对应用来源，再点「授权钥匙串」。"
+                              "未授权时不会继续入库。", True)
                 elif op in ("hello", "changed"):
                     self.sync(data)
                     if op == "hello":
+                        self.starting = False
+                        self.keychain_issue = ""
+                        self.render()
                         self.note("已启用。请选择现有连接或添加服务器。")
                 elif callback:
                     callback(data)

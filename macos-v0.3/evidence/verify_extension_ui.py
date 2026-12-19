@@ -4,13 +4,14 @@ import ctypes
 import subprocess
 import json
 import os
+import queue
 from pathlib import Path
 import sys
 import tempfile
 import time
 import tkinter as tk
 from tkinter import ttk
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from verify_navidrome import Server, encode, digest
 
@@ -274,7 +275,20 @@ def exercise(work, server, package, output):
                 click(c.actions, "选择 ZIP")
             wait("component updated", lambda: not c.installing and digest(c.store.package)==digest(package))
             assert not c.store.active() and not c.worker and not c.store.enabled.exists()
-            click(c.actions, "启用")
+            # A denied startup must show recovery without offering data
+            # deletion. Only the explicit button may request a system prompt.
+            locked = Mock(events=queue.Queue())
+            locked.events.put(dict(op="hello", value={"keychain":"authorization"}))
+            with patch("extension_ui.Worker", return_value=locked) as automatic:
+                click(c.actions, "启用")
+                wait("authorization required", lambda: c.keychain_issue=="authorization" and not c.worker)
+                automatic.assert_called_once_with(c.store, authorize_keychain=False)
+            assert not c.recover.winfo_ismapped() and not c.rescue.winfo_ismapped()
+            from extension_host import Worker
+            with patch("extension_ui.Worker", wraps=Worker) as manual:
+                root.update()
+                click(c.actions, "授权钥匙串…")
+                manual.assert_called_once_with(c.store, authorize_keychain=True)
             wait("restore", lambda: c.auto==key and key in c.profiles and len(c.items)==1)
             assert c.profiles[key]["paused"] and digest(target)==original
             process = c.worker.proc
@@ -289,7 +303,7 @@ def exercise(work, server, package, output):
     return dict(button_contrast=contrast, install_enable=True, verified_login=True, track_cancel=True, album_send=True,
                 confirmed_search=True, automatic_off_by_default=True, paused_queue_restored=True,
                 external_instance_not_managed=True, library_and_playlists=True, preview_without_copy=True,
-                stale_zip_reauthorization=True, command_multi_select=True, recycle_sftp_assistant_tabs=True, native_album=native_album, worker_exit=True, picker_and_confirmation_prompts="mocked")
+                stale_zip_reauthorization=True, keychain_recovery_ui=True, command_multi_select=True, recycle_sftp_assistant_tabs=True, native_album=native_album, worker_exit=True, picker_and_confirmation_prompts="mocked")
 
 
 def main():
