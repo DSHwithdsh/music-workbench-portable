@@ -5,6 +5,8 @@ package main
 import (
 	"bufio"
 	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -253,7 +255,10 @@ func (lib *library) file(path string) (*os.File, os.FileInfo, error) {
 	// Root confines all traversal even when directories change concurrently.
 	current := ""
 	for _, name := range strings.Split(path, "/") {
-		current = filepath.Join(current, name)
+		if current != "" {
+			current += "/"
+		}
+		current += name
 		st, e := lib.root.Lstat(current)
 		if e != nil || st.Mode()&os.ModeSymlink != 0 || (current != path && !st.IsDir()) {
 			return nil, nil, errors.New("导出目录已变化")
@@ -278,6 +283,15 @@ func sameFile(a, b os.FileInfo) bool {
 	return a != nil && b != nil && b.Mode().IsRegular() && os.SameFile(a, b) && a.Size() == b.Size() && a.ModTime() == b.ModTime()
 }
 func (lib *library) local(rel string, m metadata) error {
+	return lib.localChecked(rel, m, "", nil)
+}
+
+// A report or manifest digest is a requirement, not a substitute for checking
+// the bytes now and again when a task starts.
+func (lib *library) localChecked(rel string, m metadata, digest string, reference *metadata) error {
+	if digest != "" && !digestPattern.MatchString(digest) {
+		return errors.New("无效的成品校验值")
+	}
 	if filepath.IsAbs(rel) {
 		var err error
 		rel, err = filepath.Rel(lib.path, rel)
@@ -285,6 +299,7 @@ func (lib *library) local(rel string, m metadata) error {
 			return err
 		}
 	}
+	rel = filepath.ToSlash(rel)
 	f, info, e := lib.file(rel)
 	if e != nil {
 		return e
@@ -302,11 +317,24 @@ func (lib *library) local(rel string, m metadata) error {
 		base := filepath.Base(rel)
 		m.Title = strings.TrimSuffix(base, filepath.Ext(base))
 	}
-	if m.Album == "" && filepath.Dir(rel) != "." {
+	// A folder in a relocated receipt may be a private task name, not an album.
+	if m.Album == "" && digest == "" && filepath.Dir(rel) != "." {
 		m.Album = filepath.Base(filepath.Dir(rel))
 	}
 	m.Size = info.Size()
-	return lib.add(&asset{listing: listing{metadata: m}, relative: rel, info: info})
+	if digest != "" {
+		h := sha256.New()
+		n, readErr := io.Copy(h, io.NewSectionReader(f, 0, m.Size))
+		now, statErr := f.Stat()
+		if readErr != nil || statErr != nil || !sameFile(info, now) || n != m.Size || hex.EncodeToString(h.Sum(nil)) != digest {
+			return errors.New("成品与原记录不一致")
+		}
+	}
+	a := &asset{listing: listing{metadata: m}, relative: rel, info: info, digest: digest}
+	if reference != nil && !attachReference(a, *reference) {
+		return errors.New("报告编号与现有音频标签不符")
+	}
+	return lib.add(a)
 }
 func (lib *library) scan() error {
 	if lib.root == nil {
@@ -452,7 +480,7 @@ func (lib *library) load(in io.Reader) error {
 		case row.Object != "" && row.Path == "" && lib.upstream != nil && safeRelative(row.Object) && !strings.Contains(row.Object, "%") && digestPattern.MatchString(row.SHA256):
 			e = lib.add(&asset{listing: listing{metadata: row.metadata}, remote: row.Object, digest: row.SHA256})
 		case row.Path != "" && row.Object == "":
-			e = lib.local(row.Path, row.metadata)
+			e = lib.localChecked(row.Path, row.metadata, row.SHA256, nil)
 		default:
 			e = errors.New("需要一个明确的授权来源")
 		}

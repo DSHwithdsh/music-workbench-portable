@@ -213,7 +213,7 @@ func (s *service) hash(w *work) {
 	sum := hex.EncodeToString(hash.Sum(nil))
 	s.Lock()
 	defer s.Unlock()
-	if s.jobs[w.ID] != w || w.State != "preparing" || w.SHA != "" && w.SHA != sum {
+	if s.jobs[w.ID] != w || w.State != "preparing" || w.SHA != "" && w.SHA != sum || w.source.digest != "" && w.source.digest != sum {
 		return
 	}
 	w.SHA = sum

@@ -22,14 +22,22 @@ const lifetime = 12 * time.Hour
 const codeLifetime = 120 * time.Second
 
 type config struct {
-	collections                                                     []string
+	collections, reports                                            []string
+	reportRoot, writeCatalog                                        string
+	check                                                           bool
 	host, link, folder, artifacts, manifest, httpsOrigin, tokenFile string
 }
 
 func loadLibrary(c config) (*library, error) {
 	var lib = library{index: make(map[string]*asset)}
-	if c.artifacts != "" && c.manifest != "" {
-		return nil, errors.New("请选择事件文件或授权清单其中之一")
+	if c.artifacts != "" && c.manifest != "" || len(c.reports) > 0 && (c.artifacts != "" || c.manifest != "") {
+		return nil, errors.New("任务报告、事件文件和授权清单只能选一种")
+	}
+	if len(c.reports) == 0 && (c.reportRoot != "" || c.writeCatalog != "") || len(c.reports) > 0 && c.folder == "" {
+		return nil, errors.New("请同时指定任务报告 --report 和成品目录 --share")
+	}
+	if c.writeCatalog != "" && (len(c.collections) > 0 || c.check) {
+		return nil, errors.New("写入成品清单时请勿附加 --check 或 --collection")
 	}
 	if c.tokenFile != "" && c.httpsOrigin == "" || c.httpsOrigin != "" && c.manifest == "" {
 		return nil, errors.New("远程授权源需要指定清单")
@@ -59,11 +67,11 @@ func loadLibrary(c config) (*library, error) {
 	if c.folder != "" {
 		abs, e := filepath.Abs(c.folder)
 		home, _ := os.UserHomeDir()
-		if e != nil || abs == "/" || abs == home {
+		if e != nil || filepath.Dir(abs) == abs || abs == home {
 			return nil, errors.New("请选择要共享的音乐文件夹")
 		}
 		real, e := filepath.EvalSymlinks(abs)
-		if e != nil || real == "/" || real == home {
+		if e != nil || filepath.Dir(real) == real || real == home {
 			return nil, errors.New("所选音乐文件夹路径无效")
 		}
 		lib.path = real
@@ -74,7 +82,9 @@ func loadLibrary(c config) (*library, error) {
 		lib.root = root
 	}
 	var err error
-	if c.artifacts != "" || c.manifest != "" {
+	if len(c.reports) > 0 {
+		err = lib.readReports(c.reports, c.reportRoot)
+	} else if c.artifacts != "" || c.manifest != "" {
 		list := c.manifest
 		if c.artifacts != "" {
 			list = c.artifacts
@@ -129,6 +139,16 @@ func start(c config) error {
 	if lib.upstream != nil {
 		defer lib.upstream.client.CloseIdleConnections()
 	}
+	if c.writeCatalog != "" || c.check {
+		if c.writeCatalog != "" {
+			if err := lib.writeCatalog(c.writeCatalog); err != nil {
+				return err
+			}
+			fmt.Println("已新建成品清单。仅在自己的设备间传递清单和相对路径不变的音频。")
+		}
+		fmt.Printf("检查完成 · 可用 %d 份 · 跳过 %d 项。未启动网络服务。\n", len(lib.tracks), lib.ignored)
+		return nil
+	}
 	addr := net.JoinHostPort(c.host, port)
 	listener, e := net.Listen("tcp4", addr)
 	if e != nil {
@@ -176,6 +196,16 @@ func main() {
 	flag.StringVar(&c.link, "public", "MWB-AMDL-"+randomHex(4)+".json", "新建公开连接文件的位置，不覆盖已有文件")
 	flag.StringVar(&c.folder, "share", "", "只含有权复制和导出的音频目录。无清单时共享其中的全部支持音频")
 	flag.StringVar(&c.artifacts, "artifacts", "", "仅共享此 AMDL 事件文件中已授权且位于 share 下的成品")
+	flag.Func("report", "只读取选定的工作台任务报告 JSON 中校验通过的成品。可重复使用", func(name string) error {
+		if name == "" || len(c.reports) >= 100 {
+			return errors.New("请选择 1 至 100 份任务报告")
+		}
+		c.reports = append(c.reports, name)
+		return nil
+	})
+	flag.StringVar(&c.reportRoot, "report-root", "", "报告中原来的输出根目录，迁移 Windows 或 macOS 成品时使用")
+	flag.StringVar(&c.writeCatalog, "write-catalog", "", "从任务报告新建便携成品清单并退出，不启动服务")
+	flag.BoolVar(&c.check, "check", false, "只检查文件和索引并退出，不启动服务")
 	flag.StringVar(&c.manifest, "catalog", "", "仅共享清单里明确允许导出的资料")
 	flag.StringVar(&c.httpsOrigin, "origin", "", "仅用于清单内远程对象的固定 HTTPS 前缀")
 	flag.StringVar(&c.tokenFile, "origin-token-file", "", "可选授权源令牌文件，仅在服务端使用")

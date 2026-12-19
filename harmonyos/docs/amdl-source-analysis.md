@@ -57,3 +57,10 @@
 上游[根许可证](https://github.com/rwnk-12/apmyx-gui/blob/5e17b686ca4a01b0c0397f28061788b7c36d07d5/LICENSE)为 GPL 第 3 版，[内嵌标签库](https://github.com/rwnk-12/apmyx-gui/blob/5e17b686ca4a01b0c0397f28061788b7c36d07d5/backend/providers/legacy/go-mp4tag/LICENSE)另含 MIT 声明。若将来分发上游代码或二进制，逐项核对许可证、修改说明、对应源码及构建材料，参照 [GPLv3 第 4 至 6 节](https://www.gnu.org/licenses/gpl-3.0.en.html)。本次仅交付自有服务及鸿蒙工程。内容来源的导出许可需另行核对，开源代码许可不能代替音乐授权。
 
 [端到端架构](amdl-architecture.md) · [新接口](task-api.md) · [验收矩阵](../../validation/harmonyos-v0.1.0/amdl.md)
+
+
+## 归档完成后接续旧任务
+
+Windows 0.4.1 的 `src/music_core.py` 第 976、1104 行与 macOS 0.4.1 的 `macos-v0.3/src/music_core.py` 第 1078、1207 行把归档后的成品路径及 SHA-256 写入 `downloads[].verified`。制作报告时的单曲链接可以给成品提供歌曲编号。专辑或歌单链接只能给出集合，逐曲编号仍须取自文件标签或另行提供的曲目表。只有文件夹的“已跳过”不能直接恢复。
+
+鸿蒙独立服务现可[读取任务报告](../service/README.md)，无需移交原桌面程序、会话或下载器。报告的路径经原输出目录映射后，服务仅在用户指定的目录内打开文件，校验通过后才能建立可下载索引。[跨平台复测结果](../../validation/harmonyos-v0.1.0/amdl-reports.md)。

@@ -19,11 +19,38 @@ chmod +x ./mwb-amdl-linux-arm64
 
 默认地址为 `127.0.0.1:17890`。同机运行仍需在目标华为 PC 验证系统 localhost 转发。若用户已有自己的另一台电脑，允许显式传入 `--host` 指定该机的私网 IPv4 地址。不要把服务暴露到公网。普通本地播放、转码、标签编辑、Apple 公开目录搜索均无需启动此服务。
 
+## 接续 Windows 或 macOS 的工作台成品
+
+0.4.1 的 `logs/<任务编号>.json` 里有已经归档的文件记录。选择自己要使用的那一份报告和对应的成品目录。报告可能包含原电脑路径和任务信息，留在自己的设备上，不要上传 GitHub 或交给其他人。
+
+例如，原 Windows 输出目录为 `D:\音乐 Out`。将其内需要的成品保留相对路径复制或挂载到 `/media/Music`。在运行服务的环境里先检查，不开端口。
+
+```sh
+./mwb-amdl-linux-arm64 --share /media/Music --report ./task.json \
+  --report-root 'D:\音乐 Out' --check
+```
+
+- 将 `--check` 换成 `--public ./MWB-Link.json` 即可配对。可重复指定 `--report`，最多 100 份报告，使用同一个原输出根目录，合计最多 10000 份成品。macOS 原路径可写作 `--report-root '/Volumes/旧盘/音乐 Out'`。原路径和当前成品目录相同时可省略 `--report-root`。
+- 只采纳“完成”或“已跳过”并且有 `verified` 路径及 SHA-256 的成品，启动和发起下载时都会核对内容。失败、取消、仅有文件夹、路径超出范围、文件已改动等记录会跳过。全部不匹配时停止。不会回退到共享整个文件夹，也不会修改源文件。
+- 单曲链接保留歌曲编号。整张专辑、歌单保留集合编号，单曲编号从音频现有标签读取。单独一个专辑编号不能推算出其中每首歌的编号。若曾修改音频标签导致原校验值失效，检查文件后，可另选专用目录独立共享。
+- `--report`、`--artifacts` 和 `--catalog` 三种方式互斥。原始事件可能指向已清理的暂存文件，优先使用归档后的任务报告。
+
+### 只带便携清单到新电脑
+
+在能访问原始成品和报告的电脑上运行对应架构的服务程序。下面以 Apple Silicon Mac 上的开发工具为例。此操作离线完成，不开端口，不改动应用或原文件。
+
+```sh
+./mwb-amdl-darwin-arm64 --share '/Volumes/旧盘/音乐 Out' \
+  --report ./task.json --write-catalog ./成品清单.json
+```
+
+把清单和对应的音频一起带走，保留音频的相对位置。清单包括相对文件名、校验值和可用的音乐编号，不含原盘符、原任务日志或登录资料。清单也属于用户自己的曲库信息，建议私下保管。在新环境运行 `./mwb-amdl-linux-arm64 --share /media/Music --catalog ./成品清单.json` 即可。文件内容发生变化会阻止使用旧清单。命令不会覆盖旧清单。
+
 ## 已有 AMDL 资料
 
 - 仅允许交付事件中出现的成品时，在上面命令中加 `--artifacts "/path/to/events.jsonl"`。对应 `AMDL_ARTIFACT::` 后的第 1 版记录。路径要能在当前服务的分享目录内解析。不要提供整个会话目录或调试日志。
 - 可追加 `--collection "/path/to/album.json"` 或多份专辑、歌单清单。兼容 `albumData.id`、`albumData.type` 和 `tracks[].trackData` 或直接的 `tracks[]`。它按歌曲 ID 补充关联和顺序。没有相应文件的条目不会变成下载任务。
-- 旧的 Windows 盘符或 Mac 绝对路径不能直接在 Linux 使用。目录内文件可以按相对路径列入清单。服务不会自动扫描其他磁盘或修改源文件。
+- 对于事件文件中的旧绝对路径，改用上面的任务报告迁移方式，或列出相对路径清单。
 
 ## 自定义清单
 
@@ -51,7 +78,7 @@ chmod +x ./mwb-amdl-linux-arm64
 ./mwb-amdl-linux-arm64 --share "$HOME/MusicExports" --catalog "$HOME/collection.json"
 ```
 
-清单也支持远程文件。由文件提供方给出固定的 `--origin` HTTPS 前缀和可信清单。将 `path` 替换成相对 `object`，加上 `format`、`bytes` 与小写十六进制 `sha256`。每个对象必须明确设为 `allowExport: true`。只含远程对象时可以省去 `--share`。需认证时，`--origin-token-file` 指向服务端当前用户私有的令牌文件，不能用 Apple 登录数据替代。不要把令牌放在命令行、连接文件或分享目录。来源须支持标准 HTTP 206 单区间读取。实际覆盖见[服务测试](api_test.go)。
+本地条目可带小写十六进制 `sha256`，提供后必须通过校验。清单也支持远程文件。由文件提供方给出固定的 `--origin` HTTPS 前缀和可信清单。将 `path` 替换成相对 `object`，加上 `format`、`bytes` 与小写十六进制 `sha256`。每个对象必须明确设为 `allowExport: true`。只含远程对象时可以省去 `--share`。需认证时，`--origin-token-file` 指向服务端当前用户私有的令牌文件，不能用 Apple 登录数据替代。不要把令牌放在命令行、连接文件或分享目录。来源须支持标准 HTTP 206 单区间读取。实际覆盖见[服务测试](api_test.go)。
 
 ## 自行编译与测试
 
