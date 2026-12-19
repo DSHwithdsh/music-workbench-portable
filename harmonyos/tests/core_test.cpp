@@ -1,4 +1,5 @@
 #include "internal.h"
+#include "local_media.h"
 #include <cstdio>
 #include <cstdlib>
 #include <memory>
@@ -23,6 +24,34 @@ int run(int argc, char** argv)
     if (operation == "check-space" && argc == 4) {
         mw::requireScratchSpace(source, std::stoull(argv[3]));
         close(source);
+        return 0;
+    }
+    if ((operation == "aac-m4a" || operation == "check-aac") && argc == 6) {
+        const int rate = std::stoi(argv[3]), channels = std::stoi(argv[4]);
+        const int64_t samples = std::stoll(argv[5]);
+        mw::Control control;
+        if (operation == "check-aac") {
+            mw::local::verifyAac(source, rate, channels, samples, control);
+            close(source);
+            return 0;
+        }
+        const int64_t bytes = mw::fileStatus(source).st_size;
+        if (bytes < 1 || bytes > 8 * 1024 * 1024) throw std::runtime_error("invalid fixture size");
+        std::vector<uint8_t> data(bytes);
+        mw::readAt(source, data.data(), data.size(), 0);
+        close(source);
+        std::unique_ptr<FILE, decltype(&fclose)> file(tmpfile(), fclose);
+        if (!file) throw std::runtime_error("cannot allocate scratch");
+        const int target = fileno(file.get());
+        {
+            mw::local::AacWriter mux(target, rate, channels, samples);
+            mux.write(data.data(), data.size());
+            mux.finish();
+        }
+        mw::local::verifyAac(target, rate, channels, samples, control);
+        data.resize(mw::fileStatus(target).st_size);
+        mw::readAt(target, data.data(), data.size(), 0);
+        std::cout.write(reinterpret_cast<const char*>(data.data()), data.size());
         return 0;
     }
     if (operation == "mp3-frames") {

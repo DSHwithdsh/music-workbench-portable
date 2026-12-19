@@ -19,6 +19,9 @@ cmake --build "$out/native" --target core_test -j 4
 python3 tests/test_core.py "$out/native/core_test"
 python3 tests/test_dsp.py "$out/native/core_test"
 python3 tests/test_storage.py "$out/native/core_test"
+if [[ -n "${MWB_TEST_FFMPEG:-}" ]]; then
+  python3 tests/test_aac.py "$out/native/core_test" "$MWB_TEST_FFMPEG"
+fi
 python3 tests/theme.py
 python3 tests/test_staging.py
 node "$tsc" --strict --skipLibCheck --target ES2020 --module commonjs --outDir "$out/rules" entry/src/main/ets/core/*.ts

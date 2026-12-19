@@ -9,7 +9,7 @@ import zipfile
 BUNDLED = {"libworkbench.so", "libc++_shared.so", "libavcodec_mwb.so",
            "libavutil_mwb.so", "libavformat_mwb.so", "libswresample_mwb.so"}
 SYSTEM = {"libace_napi.z.so", "libz.so", "libnative_media_core.so", "libnative_media_codecbase.so",
-          "libnative_media_acodec.so", "libnative_media_avmuxer.so", "libc.so"}
+          "libnative_media_acodec.so", "libc.so"}
 
 
 def dependencies(data, name):

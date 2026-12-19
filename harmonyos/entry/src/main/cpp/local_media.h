@@ -37,4 +37,20 @@ private:
     static int write(void* state, const uint8_t* data, int bytes);
     static int64_t seek(void* state, int64_t offset, int origin);
 };
+// Accept complete ADTS access units from the HarmonyOS system AAC-LC encoder.
+class AacWriter {
+public:
+    AacWriter(int output, int rate, int channels, int64_t frames);
+    void write(const uint8_t* data, int size);
+    void finish();
+private:
+    FileIo file;
+    Muxer mux;
+    Packet packet;
+    AVStream* stream = nullptr;
+    int frequencyIndex, channels;
+    int64_t total, written = 0;
+};
+
+void verifyAac(int fd, int rate, int channels, int64_t frames, Control& control);
 } // namespace mw::local

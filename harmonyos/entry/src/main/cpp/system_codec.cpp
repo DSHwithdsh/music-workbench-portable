@@ -1,11 +1,10 @@
-#include "internal.h"
+#include "local_media.h"
 #include <multimedia/native_audio_channel_layout.h>
 #include <multimedia/player_framework/native_avbuffer.h>
 #include <multimedia/player_framework/native_avcapability.h>
 #include <multimedia/player_framework/native_avcodec_audiocodec.h>
 #include <multimedia/player_framework/native_avcodec_base.h>
 #include <multimedia/player_framework/native_avformat.h>
-#include <multimedia/player_framework/native_avmuxer.h>
 #include <algorithm>
 #include <cstring>
 #include <memory>
@@ -22,9 +21,6 @@ int availableEncoders()
 namespace {
 using Format = std::unique_ptr<OH_AVFormat, decltype(&OH_AVFormat_Destroy)>;
 using Codec = std::unique_ptr<OH_AVCodec, decltype(&OH_AudioCodec_Destroy)>;
-using Muxer = std::unique_ptr<OH_AVMuxer, decltype(&OH_AVMuxer_Destroy)>;
-using Buffer = std::unique_ptr<OH_AVBuffer, decltype(&OH_AVBuffer_Destroy)>;
-
 void check(OH_AVErrCode result, const char* message)
 {
     if (result != AV_ERR_OK) {
@@ -32,80 +28,36 @@ void check(OH_AVErrCode result, const char* message)
     }
 }
 
-// The system supplies AAC-LC in ADTS. M4A needs raw access units and AudioSpecificConfig.
-// Verify the header of every frame rather than labelling arbitrary packets as AAC.
 class PacketWriter {
 public:
-    PacketWriter(int fd, const PcmSource& input, bool aac, int kbps)
-        : destination(fd), rate(input.rate), channels(input.channels),
-          frequencyIndex(rate == 44100 ? 4 : 3),
-          aacSamples(((input.bytes / (channels * 2) + 1023) / 1024 + 1) * 1024),
-          muxer(nullptr, OH_AVMuxer_Destroy), frame(nullptr, OH_AVBuffer_Destroy)
+    PacketWriter(int fd, const PcmSource& input, bool aac) : destination(fd)
     {
-        if (!aac) return;
-        muxer.reset(OH_AVMuxer_Create(fd, AV_OUTPUT_FORMAT_M4A));
-        frame.reset(OH_AVBuffer_Create(8192));
-        Format format(OH_AVFormat_CreateAudioFormat(OH_AVCODEC_MIMETYPE_AUDIO_AAC, rate, channels),
-            OH_AVFormat_Destroy);
-        require(muxer && frame && format, "无法创建 M4A 封装器");
-        const uint8_t config[] = {static_cast<uint8_t>((2 << 3) | (frequencyIndex >> 1)),
-            static_cast<uint8_t>(((frequencyIndex & 1) << 7) | (channels << 3))};
-        require(OH_AVFormat_SetIntValue(format.get(), OH_MD_KEY_PROFILE, AAC_PROFILE_LC) &&
-            OH_AVFormat_SetIntValue(format.get(), OH_MD_KEY_AAC_IS_ADTS, 0) &&
-            OH_AVFormat_SetLongValue(format.get(), OH_MD_KEY_BITRATE, kbps * 1000) &&
-            OH_AVFormat_SetBuffer(format.get(), OH_MD_KEY_CODEC_CONFIG, config, sizeof(config)),
-            "无法设置 M4A 音轨参数");
-        check(OH_AVMuxer_AddTrack(muxer.get(), &track, format.get()), "无法添加 AAC 音轨");
-        check(OH_AVMuxer_Start(muxer.get()), "无法启动 M4A 封装器");
+        if (aac) muxer = std::make_unique<local::AacWriter>(fd, input.rate, input.channels,
+            input.bytes / (input.channels * 2));
     }
 
     void write(const uint8_t* data, int32_t size)
     {
-        if (!muxer) {
+        if (muxer) {
+            muxer->write(data, size);
+        } else {
             writeAt(destination, data, size, written);
             written += size;
-            return;
-        }
-        while (size > 0 && written < aacSamples) {
-            require(size >= 7 && data[0] == 0xff && (data[1] & 0xf6) == 0xf0 &&
-                (data[2] >> 6) == 1 && ((data[2] >> 2) & 15) == frequencyIndex &&
-                ((data[2] & 1u) << 2 | (data[3] >> 6)) == channels && (data[6] & 3) == 0,
-                "系统 AAC 帧格式不符合预期");
-            const int header = (data[1] & 1) ? 7 : 9;
-            const int bytes = ((data[3] & 3) << 11) | (data[4] << 3) | (data[5] >> 5);
-            require(bytes <= size && bytes > header, "系统 AAC 帧长度无效");
-            auto* target = OH_AVBuffer_GetAddr(frame.get());
-            require(target && OH_AVBuffer_GetCapacity(frame.get()) >= bytes - header, "AAC 缓冲区不可用");
-            std::memcpy(target, data + header, bytes - header);
-            const OH_AVCodecBufferAttr attr{written * 1000000 / rate, bytes - header, 0,
-                AVCODEC_BUFFER_FLAGS_SYNC_FRAME};
-            check(OH_AVBuffer_SetBufferAttr(frame.get(), &attr), "无法设置 AAC 时间戳");
-            check(OH_AVMuxer_WriteSampleBuffer(muxer.get(), track, frame.get()), "无法写入 AAC 音轨");
-            written += 1024;
-            size -= bytes;
-            data += bytes;
         }
     }
 
-    void finish(int64_t frames, Control& control)
+    void finish(const PcmSource& input, Control& control)
     {
-        require(written > 0, "未收到编码数据");
         if (muxer) {
-            require(written == aacSamples, "AAC 样本数校验失败");
-            check(OH_AVMuxer_Stop(muxer.get()), "M4A 封装未完成");
+            muxer->finish();
         } else {
-            finishMp3(destination, rate, channels, frames, control);
+            require(written > 0, "未收到 MP3 编码数据");
+            finishMp3(destination, input.rate, input.channels, input.bytes / (input.channels * 2), control);
         }
     }
 private:
     int destination;
-    uint32_t rate;
-    uint32_t channels;
-    int frequencyIndex;
-    int64_t aacSamples;
-    Muxer muxer;
-    Buffer frame;
-    int32_t track = -1;
+    std::unique_ptr<local::AacWriter> muxer;
     int64_t written = 0;
 };
 
@@ -176,7 +128,7 @@ void encodeSystem(const PcmSource& input, int output, bool aac, int kbps, Contro
     auto* codec = encoder.get();
     check(OH_AudioCodec_Configure(codec, format.get()), "系统不支持此声道或码率组合");
     check(OH_AudioCodec_Prepare(codec), "系统编码准备失败");
-    PacketWriter writer(output, input, aac, kbps);
+    PacketWriter writer(output, input, aac);
     check(OH_AudioCodec_Start(codec), "系统编码启动失败");
     const int base = control.percent() + 1;
     bool sentEnd = false;
@@ -196,6 +148,6 @@ void encodeSystem(const PcmSource& input, int output, bool aac, int kbps, Contro
     }
     require(sentEnd && position == total, "系统编码提前结束");
     check(OH_AudioCodec_Stop(codec), "系统编码未正常结束");
-    writer.finish(input.bytes / (input.channels * 2), control);
+    writer.finish(input, control);
 }
 } // namespace mw

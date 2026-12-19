@@ -1,4 +1,4 @@
-#include "internal.h"
+#include "local_media.h"
 #include <FLAC/format.h>
 #include <taglib.h>
 extern "C" {
@@ -424,6 +424,8 @@ std::string convertAudio(const Request& req, const Info& input, int out, Control
         return ".m4a";
     }
     const bool aac = req.mode != "mp3_320";
+    if (aac) local::verifyAac(out, rate, input.channels,
+        pcmSource(reference).bytes / (2 * input.channels), control);
     const Info after = inspect(out);
     require(after.format == (aac ? "AAC" : "MP3") && after.channels == input.channels &&
         after.sampleRate == rate && std::abs(after.durationMs - input.durationMs) <= 150,
