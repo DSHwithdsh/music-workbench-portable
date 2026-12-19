@@ -6,6 +6,7 @@ import { BusinessError } from '@kit.BasicServicesKit';
 import { Lifecycle } from '../adapters/Lifecycle';
 import { Settings } from '../adapters/Settings';
 import { Playback } from '../adapters/Playback';
+import { Organizer } from '../adapters/Organizer';
 import { Queue } from '../adapters/Queue';
 import { authorizeOutput, choose, directoryKey, dropUris, errorCode, filePath, FolderState, forgetOutput,
   PictureDraft, PictureRef, pickPicture, readCover, readSidecar, readTrack, folderName, walk } from '../adapters/Files';
@@ -19,6 +20,7 @@ export const PAGES: string[] = ['搜索与发现', '下载与任务', '本地转
 
 @ObservedV2
 export class Workspace {
+  readonly organizer: Organizer = new Organizer();
   readonly settings: Settings = new Settings();
   readonly playback: Playback = new Playback(this.settings);
   readonly queue: Queue = new Queue(this.settings);
@@ -229,6 +231,7 @@ export class Workspace {
     this.disposed = true;
     this.cancelled = true;
     this.queue.close();
+    this.organizer.reset();
     this.playback.stop();
     this.coverRequest++;
     this.cover?.release().catch(() => {});
@@ -244,6 +247,7 @@ export class Workspace {
   }
 
   go(index: number): void {
+    if (this.page !== index) this.organizer.reset();
     this.page = index;
     this.showLog = false;
     this.status = '';
@@ -277,6 +281,7 @@ export class Workspace {
   }
 
   private async importUris(uris: string[], folder: boolean, mixed: boolean = false): Promise<void> {
+    this.organizer.reset();
     this.scanning = true;
     this.scanned = 0;
     this.cancelled = false;
@@ -476,6 +481,21 @@ export class Workspace {
     if (!this.sheet || this.sheet.source !== this.focus || !this.settings.output) return;
     this.queue.split(this.sheet, this.splitType);
     this.sheet = undefined;
+    this.go(1);
+  }
+
+  async previewArchive(chooseFolder: boolean = false): Promise<void> {
+    if (this.scanning || this.picking || !this.selectedTracks.length) return;
+    if (chooseFolder) await this.chooseOutput();
+    if (this.disposed || this.page !== 4) return;
+    await this.organizer.preview(this.selectedTracks, this.settings.output, this.settings.outputKey);
+  }
+
+  archive(): void {
+    const review = this.organizer;
+    if (review.view !== 1 || review.busy || !review.ready.length || !this.settings.output ||
+      review.output !== this.settings.output || review.key !== this.settings.outputKey || this.picking) return;
+    this.queue.archive(review.ready);
     this.go(1);
   }
 

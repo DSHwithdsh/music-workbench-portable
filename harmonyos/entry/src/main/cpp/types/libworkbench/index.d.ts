@@ -17,7 +17,20 @@ export const fileStamp: (fd: number) => string;
 export const directoryKey: (directory: number) => string;
 export const inspect: (source: number) => Promise<AudioInfo>;
 export const cover: (source: number) => Promise<ArrayBuffer>;
-export const run: (source: number, cache: number, directory: number, id: number, stamp: string, mode: string,
-  stem: string, compression: number, edits: string[], firstTick: number, endTick: number,
-  picture: number, pictureStamp: string) => Promise<string>;
+export interface JobOptions {
+  stamp: string;
+  mode: string;
+  stem: string;
+  compression: number;
+  edits: string[];
+  firstTick: number;
+  endTick: number;
+  picture: number;
+  pictureStamp: string;
+  artistFolder: string;
+  albumFolder: string;
+}
+
+export const run: (source: number, cache: number, directory: number, id: number,
+  options: JobOptions) => Promise<string>;
 export const control: (id: number, action: string) => number;

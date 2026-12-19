@@ -20,7 +20,7 @@ def extract(rev, folder, filename, methods):
     stage = []
     for node in ast.parse(raw).body:
         if isinstance(node, ast.Assign) and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name):
-            if node.targets[0].id in ("DEVICE", "FORBIDDEN"):
+            if node.targets[0].id in ("DEVICE", "FORBIDDEN", "FALLBACK"):
                 stage.append(node)
         if isinstance(node, ast.FunctionDef) and node.name in methods:
             stage.append(node)
@@ -31,6 +31,17 @@ def extract(rev, folder, filename, methods):
 
 def samples(platform, revision, source):
     _, transcode = extract(revision, source, "music_organizer", ["_safe_name", "transcode_name"])
+    _, format_part = extract(revision, source, "music_organizer", ["_safe_name", "_format_part"])
+    from string import Formatter
+    for title, artist, album, track in [
+        ("风与海", "工作台实验室", "海岸线", "2"), ("A:B", "Artist / Duo", "CON", "110"),
+        ("音 乐", "NUL", "A&B #1", ""), ("曲名？", "组合", "未知", "abc"),
+        ("[live] 雨..", "B:C", "Spring 🎧", "08")
+    ]:
+        values = dict(title=title, album_artist=artist, album=album, track=track)
+        parts = ("{album_artist}", "{album}", "{track:02d} - {title}")
+        dest = "/".join(format_part(list(Formatter().parse(part)), values) for part in parts) + ".flac"
+        yield "archive", [title, artist, album, track, dest]
     quality, = extract(revision, source, "music_library", ["quality_badge"])
     lyrics, = extract(revision, source, "music_matching", ["apple_ttml"])
     names = [["", file] for file in ("01 - 中文.wav", "1. Title.flac", "1984.wav", "01_海.flac",

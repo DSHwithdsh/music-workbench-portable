@@ -50,6 +50,10 @@ int run(int argc, char** argv)
     if (dir < 0) throw std::runtime_error("cannot open test directory");
     mw::Control control;
     mw::Request request{source, dir, dir, info.stamp, operation, argv[4]};
+    if (operation == "archive") {
+        if (argc != 7) return 2;
+        request.folders = {argv[5], argv[6]};
+    }
     if (operation == "picture" || operation == "stale-picture") {
         if (argc != 6) return 2;
         request.mode = "tags";

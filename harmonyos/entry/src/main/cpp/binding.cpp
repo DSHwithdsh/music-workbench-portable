@@ -161,21 +161,32 @@ void readRequest(napi_env env, const napi_value* argv, Work& work)
     work.directory = descriptor(env, argv[2]);
     work.id = readNumber(env, argv[3]);
     mw::require(work.id > 0, "无效任务编号");
-    work.request = {work.source, work.cache, work.directory, readText(env, argv[4], 256),
-                    readText(env, argv[5], 16), readText(env, argv[6], 180), readNumber(env, argv[7])};
+    auto option = [env, argv](const char* field) {
+        napi_value value = nullptr;
+        mw::require(napi_get_named_property(env, argv[4], field, &value) == napi_ok, "任务参数缺失");
+        return value;
+    };
+    work.request = {work.source, work.cache, work.directory, readText(env, option("stamp"), 256),
+                    readText(env, option("mode"), 16), readText(env, option("stem"), 180),
+                    readNumber(env, option("compression"))};
+    const auto edits = option("edits");
     uint32_t length = 0;
-    mw::require(napi_get_array_length(env, argv[8], &length) == napi_ok && length == mw::FieldCount,
+    mw::require(napi_get_array_length(env, edits, &length) == napi_ok && length == mw::FieldCount,
                 "修改字段数量无效");
     for (size_t i = 0; i < mw::FieldCount; ++i) {
         napi_value value = nullptr;
-        mw::require(napi_get_element(env, argv[8], i, &value) == napi_ok, "修改字段缺失");
+        mw::require(napi_get_element(env, edits, i, &value) == napi_ok, "修改字段缺失");
         work.request.edits[i] = readText(env, value, i == mw::FieldCount - 1 ? 1024 * 1024 : 4096);
     }
-    work.request.firstTick = readNumber(env, argv[9]);
-    work.request.endTick = readNumber(env, argv[10]);
-    if (readNumber(env, argv[11]) >= 0) {
-        work.request.picture = descriptor(env, argv[11]);
-        work.request.pictureStamp = readText(env, argv[12], 256);
+    work.request.firstTick = readNumber(env, option("firstTick"));
+    work.request.endTick = readNumber(env, option("endTick"));
+    if (readNumber(env, option("picture")) >= 0) {
+        work.request.picture = descriptor(env, option("picture"));
+        work.request.pictureStamp = readText(env, option("pictureStamp"), 256);
+    }
+    if (work.request.mode == "archive") {
+        work.request.folders[0] = readText(env, option("artistFolder"), 180);
+        work.request.folders[1] = readText(env, option("albumFolder"), 180);
     }
     work.control = std::make_shared<mw::Control>();
     std::lock_guard<std::mutex> lock(registryMutex);
@@ -187,7 +198,7 @@ napi_value start(napi_env env, napi_callback_info info)
 {
     auto work = std::make_unique<Work>(Op);
     try {
-        constexpr size_t expected = Op == Operation::Convert ? 13 : (Op == Operation::Capabilities ? 0 : 1);
+        constexpr size_t expected = Op == Operation::Convert ? 5 : (Op == Operation::Capabilities ? 0 : 1);
         size_t count = expected;
         napi_value argv[expected ? expected : 1]{};
         mw::require(napi_get_cb_info(env, info, &count, argv, nullptr, nullptr) == napi_ok && count == expected,

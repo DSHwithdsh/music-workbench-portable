@@ -139,12 +139,93 @@ void rollbackOwned(int dir, const std::string& name, int fd)
     }
 }
 
+void validateName(const std::string& name)
+{
+    require(!name.empty() && name.size() <= 180 && name.front() != '.' &&
+        name.find_first_of("/\\:*?\"<>|") == std::string::npos &&
+        std::none_of(name.begin(), name.end(), [](unsigned char c) { return c < 32; }),
+        "输出文件名无效");
+}
+
+int archiveFolder(int parent, const std::string& name)
+{
+    if (mkdirat(parent, name.c_str(), 0755) != 0 && errno != EEXIST) {
+        throw std::runtime_error("无法创建归档目录，请检查授权");
+    }
+    OwnedFd folder(openat(parent, name.c_str(), O_DIRECTORY | O_NOFOLLOW | O_RDONLY | O_CLOEXEC));
+    require(folder.get() >= 0, "归档目录不可用，不能使用符号链接");
+    return folder.release();
+}
+
+bool sameFolder(int parent, const std::string& name, int opened)
+{
+    struct stat now{};
+    const auto expected = fileStatus(opened);
+    return fstatat(parent, name.c_str(), &now, AT_SYMLINK_NOFOLLOW) == 0 && S_ISDIR(now.st_mode) &&
+        now.st_dev == expected.st_dev && now.st_ino == expected.st_ino;
+}
+
+void noSidecar(int dir, const std::string& stem)
+{
+    for (const char* suffix : {".lrc", ".ttml", ".LRC", ".TTML"}) {
+        struct stat item{};
+        require(fstatat(dir, (stem + suffix).c_str(), &item, AT_SYMLINK_NOFOLLOW) < 0 && errno == ENOENT,
+            "目标已有同名歌词或无法确认，请先检查目录");
+    }
+}
+
+std::string archiveCopy(const Request& req, const Info& input, Control& control)
+{
+    validateName(req.stem);
+    for (const auto& name : req.folders) validateName(name);
+    std::string suffix;
+    if (input.format == "AAC" || input.format == "ALAC") suffix = ".m4a";
+    else if (input.format == "MP3") suffix = ".mp3";
+    else if (input.format == "FLAC") suffix = ".flac";
+    else if (input.format == "WAV") suffix = ".wav";
+    else if (input.format == "Opus") suffix = ".opus";
+    else if (input.format == "WavPack") suffix = ".wv";
+    else throw std::runtime_error("该音频格式暂不能归档");
+    const auto name = req.stem + suffix;
+    const int base = req.destinationDir;
+    OwnedFd artist(archiveFolder(base, req.folders[0]));
+    OwnedFd album(archiveFolder(artist.get(), req.folders[1]));
+    const int dir = album.get();
+    auto check = [&] {
+        require(sameFolder(base, req.folders[0], artist.get()) &&
+            sameFolder(artist.get(), req.folders[1], dir), "归档目录已变化，请重新预览");
+        noSidecar(dir, req.stem);
+        ensureUnchanged(req);
+    };
+    check();
+    OwnedFd out(openat(dir, name.c_str(), O_CREAT | O_EXCL | O_RDWR | O_CLOEXEC | O_NOFOLLOW, 0600));
+    require(out.get() >= 0, "归档目标已存在或不可写，原件保留");
+    try {
+        copyFile(req.source, out.get(), control, 1, 64);
+        require(fsync(out.get()) == 0, "归档同步失败");
+        std::vector<uint8_t> before(256 * 1024), after(before.size());
+        for (int64_t pos = 0; pos < input.size;) {
+            control.checkpoint(65 + static_cast<int>(34.0 * pos / input.size));
+            const auto bytes = std::min<int64_t>(input.size - pos, before.size());
+            readAt(req.source, before.data(), bytes, pos);
+            readAt(out.get(), after.data(), bytes, pos);
+            require(std::equal(before.begin(), before.begin() + bytes, after.begin()), "归档副本校验失败");
+            pos += bytes;
+        }
+        check();
+        require(stillOwned(dir, name, out.get()) && fileStatus(out.get()).st_size == input.size,
+            "归档副本已被替换或移动");
+        control.checkpoint(100);
+        return req.folders[0] + "/" + req.folders[1] + "/" + name;
+    } catch (...) {
+        rollbackOwned(dir, name, out.get());
+        throw;
+    }
+}
+
 std::string publish(const Request& req, int staged, const std::string& extension, Control& control)
 {
-    require(!req.stem.empty() && req.stem.size() <= 180 && req.stem.front() != '.' &&
-        req.stem.find_first_of("/\\:*?\"<>|") == std::string::npos &&
-        std::none_of(req.stem.begin(), req.stem.end(), [](unsigned char c) { return c < 32; }),
-        "输出文件名无效");
+    validateName(req.stem);
     for (int i = 0; i < 1000; ++i) {
         const auto name = req.stem + (i == 0 ? "" : " (" + std::to_string(i + 1) + ")") + extension;
         const int dir = req.destinationDir;
@@ -174,6 +255,7 @@ std::string process(const Request& req, Control& control)
     require(S_ISDIR(fileStatus(req.destinationDir).st_mode), "请选择输出目录");
     require(S_ISDIR(fileStatus(req.scratchDir).st_mode), "暂存目录不可用");
     const Info input = inspect(req.source);
+    if (req.mode == "archive") return archiveCopy(req, input, control);
     OwnedFd stage(scratch(req.scratchDir));
     const int out = stage.get();
     std::string extension;

@@ -57,6 +57,7 @@ struct Request {
     int endTick = -1;   // exclusive, -1 denotes the end of the original stream
     int picture = -1;   // optional local cover, never a remote URI
     std::string pictureStamp{};
+    std::array<std::string, 2> folders{};
 };
 
 std::string versions();

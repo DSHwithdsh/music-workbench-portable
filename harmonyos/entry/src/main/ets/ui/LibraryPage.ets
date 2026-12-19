@@ -1,3 +1,4 @@
+import { OrganizerPage } from './OrganizerPage';
 import { Workspace } from '../core/Workspace';
 import { Track, Album, duration } from '../core/Library';
 import { Action, EmptyState, IconAction, Caption } from './Controls';
@@ -84,6 +85,8 @@ export struct TrackList {
         Caption({ value: '已选 ' + this.model.selectedTracks.length.toString() + ' / ' + this.model.visible.length.toString() + ' 首' })
         Blank()
         if (!this.inConverter) {
+          Action({ label: '整理', run: () => { this.model.previewArchive(); },
+            available: this.model.selectedTracks.length > 0 && !this.model.scanning && !this.model.picking })
           Action({ label: '查看标签', run: () => this.model.go(3), primary: false, available: !!this.model.focus })
           Action({ label: '本地转码', run: () => {
             if (!this.model.toConvert.length && this.model.selectedTracks.every((t: Track) => t.info.format === 'FLAC')) {
@@ -134,6 +137,15 @@ export struct LibraryPage {
   }
 
   build() {
+    if (this.model.organizer.view > 0) {
+      OrganizerPage({ model: this.model })
+    } else {
+      this.library()
+    }
+  }
+
+  @Builder
+  library() {
     Column({ space: 14 }) {
       if (this.model.tracks.length) {
         Row({ space: 10 }) {

@@ -196,6 +196,22 @@ def suite(binary, directory):
     assert run("inspect", after_apple) == run("inspect", apple).replace("TITLE=潮汐", "TITLE=新曲名")
     assert png() in after_apple.read_bytes()
     run("tags", apple, dest, "多值", 1, "单值", reject="多值字段")
+    archive = dest / run("archive", tagged, dest, "02 - 潮汐", "工作台实验室", "海岸线 #1")
+    assert archive.relative_to(dest).as_posix() == "工作台实验室/海岸线 #1/02 - 潮汐.flac"
+    assert archive.read_bytes() == tagged.read_bytes()
+    run("archive", tagged, dest, "02 - 潮汐", "工作台实验室", "海岸线 #1", reject="目标已存在")
+    run("archive", tagged, dest, "02 - 潮汐", "..", "海岸线", reject="文件名无效")
+    run("archive", tagged, dest, "02 - 潮汐", "外置", "a/b", reject="文件名无效")
+    (archive.parent / "03 - 第三首.lrc").write_bytes(b"keep")
+    run("archive", tagged, dest, "03 - 第三首", "工作台实验室", "海岸线 #1", reject="同名歌词")
+    outside = root / "另一目录"
+    outside.mkdir()
+    (dest / "目录链接").symlink_to(outside, target_is_directory=True)
+    run("archive", tagged, dest, "目标", "目录链接", "专辑", reject="符号链接")
+    (archive.parent.parent / "专辑链接").symlink_to(outside, target_is_directory=True)
+    run("archive", tagged, dest, "目标", "工作台实验室", "专辑链接", reject="符号链接")
+    assert not list(outside.iterdir()) and archive.read_bytes() == tagged.read_bytes()
+    print("Archive: exact copy, occupied and lyric collisions, invalid names and both symlink levels passed")
     picture = root / "合成图 #1.png"
     picture.write_bytes(png())
     clean_flac = dest / run("flac", source, dest, "无图")

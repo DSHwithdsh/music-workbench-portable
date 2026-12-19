@@ -1,6 +1,7 @@
 import { fileIo as fs } from '@kit.CoreFileKit';
 import { BusinessError } from '@kit.BasicServicesKit';
-import nativeAudio from 'libworkbench.so';
+import nativeAudio, { JobOptions } from 'libworkbench.so';
+import { ArchiveItem } from '../core/Organize';
 import { CueSheet, CuePart } from '../core/Cue';
 import { emptyEdits, Track, transcodeStem } from '../core/Library';
 import { errorCode, openFolder, openTrack, PictureRef, readSidecar } from './Files';
@@ -21,6 +22,7 @@ export class Job {
   sheet?: CueSheet;
   part?: CuePart;
   picture?: PictureRef;
+  archive?: ArchiveItem;
   @Trace state: string = '等待中';
   @Trace progress: number = 0;
   @Trace message: string = '';
@@ -42,6 +44,7 @@ export class Job {
   get title(): string {
     if (this.part) return 'CUE → ' + this.mode.slice(4).toUpperCase();
     if (this.mode === 'tags') return '标签副本';
+    if (this.mode === 'archive') return '归档副本';
     if (this.mode === 'lrc') return '导出 LRC';
     const setting = preset(this.mode);
     return this.source.info.format + ' → ' + (setting.capability ? setting.title : this.mode.toUpperCase());
@@ -70,6 +73,15 @@ export class Queue {
     if (this.closed || !this.settings.output || !items.length) return;
     const batch = items.map((item: Track) => new Job(item, mode, this.settings, edits, undefined, undefined, picture));
     this.add(batch);
+  }
+
+  archive(plan: ArchiveItem[]): void {
+    if (this.closed || !this.settings.output || !plan.length) return;
+    this.add(plan.map((item: ArchiveItem) => {
+      const job = new Job(item.track, 'archive', this.settings, emptyEdits());
+      job.archive = item;
+      return job;
+    }));
   }
 
   split(sheet: CueSheet, format: string): void {
@@ -113,6 +125,7 @@ export class Queue {
     if (this.closed) return;
     const retry = new Job(job.source, job.mode, this.settings, job.edits, job.sheet, job.part, job.picture);
     retry.compression = job.compression;
+    retry.archive = job.archive;
     this.add([retry]);
   }
 
@@ -154,9 +167,14 @@ export class Queue {
       if (job.picture) files.push(await openTrack(job.picture.uri));
       if (this.closed || this.current?.state === '取消中') throw new Error('任务已取消');
       const stem = job.part?.stem ?? transcodeStem(job.edits[0] || job.source.field(0), job.source.name);
-      const result = nativeAudio.run(files[0].fd, files[1].fd, files[2].fd, job.id, job.source.info.stamp,
-        job.mode, stem, job.compression, job.edits, job.part?.firstTick ?? -1, job.part?.endTick ?? -1,
-        job.picture ? files[3].fd : -1, job.picture?.stamp ?? '');
+      const options: JobOptions = {
+        stamp: job.source.info.stamp, mode: job.mode, stem: job.archive?.stem ?? stem,
+        compression: job.compression, edits: job.edits, firstTick: job.part?.firstTick ?? -1,
+        endTick: job.part?.endTick ?? -1, picture: job.picture ? files[3].fd : -1,
+        pictureStamp: job.picture?.stamp ?? '', artistFolder: job.archive?.artist ?? '',
+        albumFolder: job.archive?.album ?? ''
+      };
+      const result = nativeAudio.run(files[0].fd, files[1].fd, files[2].fd, job.id, options);
       this.timer = setInterval(() => {
         const progress = nativeAudio.control(job.id, 'progress');
         if (progress >= 0) job.progress = progress;

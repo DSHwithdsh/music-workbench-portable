@@ -96,6 +96,14 @@ assert.equal(harmonyVersion('v0.1.0+harmonyos'), '0.1.0');
 for (const tag of ['v1.2.3+windows', 'v0.4.1+macos', 'v3.0.0', 'v0.0.1-beta+harmonyos',
                    'v02.3.4+harmonyos', 'v0.1.0+harmonyos.1']) assert.equal(harmonyVersion(tag), '');
 console.log('PASS library · albums · statistics · quality · names · lyrics · links · platform tags');
+const { archivePlan, sameSizes, duplicateSets } = require(resolve(directory, 'Organize.js'));
+const copies = [t[0], t[1], item('Za', '甲', '演奏会', '02')];
+assert.deepEqual(archivePlan(copies).map(a => !!a.reason), [true, false, true]);
+assert.equal(archivePlan(copies)[0].relative, '测试组合/演奏会/02 - Za.flac');
+assert.equal(sameSizes(copies).length, 3);
+assert.equal(sameSizes([t[0]]).length, 0);
+assert.deepEqual(duplicateSets(copies, ['x', 'y', 'x'])[0].tracks, [copies[0], copies[2]]);
+assert.equal(duplicateSets(copies, ['', 'x', '']).length, 0);
 if (parity) {
   const reference = JSON.parse(readFileSync(parity, 'utf8'));
   for (const [name, data] of Object.entries(reference)) {
@@ -103,7 +111,12 @@ if (parity) {
     for (const [format, sampleRate, bits, expected] of data.quality)
       assert.equal(quality({ format, sampleRate, bits }), expected);
     for (const [time, expected] of data.lyrics) assert.equal(stampFor(time), expected);
-    console.log('PASS', name, data.names.length, 'filenames,', data.quality.length, 'format badges,',
+    for (const [title, artist, album, track, expected] of data.archive) {
+      const song = item(title, artist, album, track);
+      song.info.fields[3] = [artist];
+      assert.equal(archivePlan([song])[0].relative, expected);
+    }
+    console.log('PASS', name, data.archive.length, 'archive names,', data.names.length, 'filenames,', data.quality.length, 'format badges,',
                 data.lyrics.length, 'TTML timestamps');
   }
 }
