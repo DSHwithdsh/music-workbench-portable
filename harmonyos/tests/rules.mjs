@@ -196,3 +196,42 @@ for (const bad of ['','INDEX 01 00:00:00',sheet.replace('夜曲.flac','../夜曲
   sheet.replace('09:74','60:00'),sheet.replace('INDEX 01','INDEX 00'), sheet + '\nFILE "other.wav" WAVE',
   sheet + '\nINDEX 01 00:12:00']) assert.throws(() => read(bad));
 console.log('PASS single-file CUE · INDEX 01 · gap boundaries · metadata and path checks');
+
+const { shareSuffix, insideShareCard, TapPermit, TAP_LIFETIME_MS } = require(resolve(directory, 'Sharing.js'));
+function shareItem(name = '01 - 乐曲 #1 & 100%.wav', format = 'WAV') {
+  const value = new library.Track('file://docs/my-folder/' + encodeURIComponent(name), name, 'my-folder',
+    { stamp: '2/574/162/1/765', format, size: 162 });
+  value.libraryKey = '4/87';
+  value.libraryUri = 'file://docs/my-folder';
+  return value;
+}
+for (const [file, codec, expected] of [
+  ['乐曲.WAV', 'WAV', '.wav'], ['一.flac', 'FLAC', '.flac'], ['一.m4a', 'ALAC', '.m4a'],
+  ['二.M4A', 'AAC', '.m4a'], ['三.mp3', 'MP3', '.mp3'], ['一.mp4', 'ALAC', ''],
+  ['一.flac', 'MP3', ''], ['../乐曲.WAV', 'WAV', ''], ['错\u202e.wav', 'WAV', '']
+]) assert.equal(shareSuffix(shareItem(file, codec)), expected, file);
+for (const mutation of [t => { t.uri = 'https://example.com/x.wav' }, t => { t.info.stamp = '' },
+  t => { t.info.size = 0 }, t => { t.info.size = Infinity }, t => { t.name = '.wav' }]) {
+  const track = shareItem();
+  mutation(track);
+  assert.equal(shareSuffix(track), '');
+}
+const shareBaseline = shareItem();
+const permit = new TapPermit(shareBaseline, 12, 1234);
+assert.ok(permit.take(shareBaseline, 12, 1234 + TAP_LIFETIME_MS - 1));
+assert.ok(!permit.take(shareBaseline, 12, 1234));
+for (const [win, time] of [[11, 1234], [12, 1233], [12, 1234 + TAP_LIFETIME_MS], [12, NaN]]) {
+  assert.ok(!new TapPermit(shareBaseline, 12, 1234).take(shareBaseline, win, time));
+}
+for (const mutate of [t => { t.info.stamp += '2' }, t => { t.uri += '2' }, t => { t.libraryKey += '2' },
+  t => { t.libraryUri += '2' }]) {
+  const track = shareItem();
+  mutate(track);
+  assert.ok(!new TapPermit(shareBaseline, 12, 1234).take(track, 12, 1234));
+}
+assert.ok(insideShareCard(0, -30, 0, -30, 500, 240));
+for (const [x, y] of [[-1, -30], [0, -31], [500, 0], [15, 210], [NaN, 0]]) {
+  assert.ok(!insideShareCard(x, y, 0, -30, 500, 240));
+}
+assert.ok(!insideShareCard(1, 1, 0, 0, Infinity, 240));
+console.log('PASS local audio share types · window, time, point, media and source checks · one use');

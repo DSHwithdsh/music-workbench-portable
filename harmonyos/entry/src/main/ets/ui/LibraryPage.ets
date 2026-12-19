@@ -1,3 +1,5 @@
+import { ShareSong } from './ShareSong';
+import { Lifecycle } from '../adapters/Lifecycle';
 import { OrganizerPage } from './OrganizerPage';
 import { Workspace } from '../core/Workspace';
 import { Track, Album, duration } from '../core/Library';
@@ -93,6 +95,9 @@ export struct TrackList {
         Caption({ value: '已选 ' + this.model.selectedTracks.length.toString() + ' / ' + this.model.visible.length.toString() + ' 首' })
         Blank()
         if (!this.inConverter) {
+          if (this.model.sharing.panel || (this.model.sharing.knock && Lifecycle.main)) {
+            ShareSong({ model: this.model })
+          }
           Action({ label: '整理', run: () => { this.model.previewArchive(); },
             available: this.model.selectedTracks.length > 0 && !this.model.scanning && !this.model.picking })
           Action({ label: '查看标签', run: () => this.model.go(3), primary: false, available: !!this.model.focus })

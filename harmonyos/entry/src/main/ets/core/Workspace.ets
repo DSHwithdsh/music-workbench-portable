@@ -7,6 +7,8 @@ import { Lifecycle } from '../adapters/Lifecycle';
 import { fromRoot, LibraryLocations } from '../adapters/LibraryLocations';
 import { LibraryRoot } from './Locations';
 import { Settings } from '../adapters/Settings';
+import { sweepShareCopies } from '../adapters/TransferStore';
+import { SongShare } from '../adapters/SongShare';
 import { Playback } from '../adapters/Playback';
 import { Organizer } from '../adapters/Organizer';
 import { Queue } from '../adapters/Queue';
@@ -25,6 +27,7 @@ export const PAGES: string[] = ['搜索与发现', '下载与任务', '本地转
 export class Workspace {
   readonly organizer: Organizer = new Organizer();
   readonly settings: Settings = new Settings();
+  readonly sharing: SongShare = new SongShare(this.settings);
   readonly locations: LibraryLocations = new LibraryLocations(this.settings);
   readonly playback: Playback = new Playback(this.settings);
   readonly queue: Queue = new Queue(this.settings);
@@ -168,6 +171,7 @@ export class Workspace {
 
   async start(context: common.UIAbilityContext): Promise<void> {
     this.context = context;
+    Lifecycle.inactive = () => this.sharing.close();
     Lifecycle.beforeClose = () => this.beforeClose();
     let visible = true;
     Lifecycle.visibility = (shown: boolean) => {
@@ -188,6 +192,8 @@ export class Workspace {
     this.queue.sourceAvailable = (item: Track) => this.locations.connected(item);
     this.queue.cache = context.cacheDir;
     this.playback.cache = context.cacheDir;
+    this.sharing.cache = context.cacheDir;
+    sweepShareCopies(context.cacheDir);
     this.queue.saved = (edits: string[], source: Track, picture?: PictureRef) => {
       if (this.focus !== source || this.picture?.ref.stamp !== picture?.stamp) return;
       // A completed copy leaves the source unchanged. Edits made during conversion stay dirty.
@@ -265,6 +271,7 @@ export class Workspace {
     if (this.disposed) return;
     this.disposed = true;
     this.cancelled = true;
+    this.sharing.close();
     this.locations.close();
     this.queue.close();
     this.organizer.reset();
@@ -283,7 +290,10 @@ export class Workspace {
   }
 
   go(index: number): void {
-    if (this.page !== index) this.organizer.reset();
+    if (this.page !== index) {
+      this.sharing.close();
+      this.organizer.reset();
+    }
     this.page = index;
     this.showLog = false;
     this.status = '';
@@ -347,6 +357,7 @@ export class Workspace {
   private onLibraryLost(root: LibraryRoot): void {
     const belongs = (item: Track): boolean => fromRoot(item, root);
     this.organizer.reset();
+    this.sharing.close();
     if (this.playback.track && belongs(this.playback.track)) this.playback.stop();
     this.queue.disconnectSource(root);
     if (this.sheet && belongs(this.sheet.source)) this.sheet = undefined;
@@ -562,6 +573,7 @@ export class Workspace {
 
   focusOn(track: Track, discard: boolean = false): void {
     if (this.focus === track) return;
+    this.sharing.close();
     if (!discard && this.dirty) {
       this.confirmFocus = track;
       return;
