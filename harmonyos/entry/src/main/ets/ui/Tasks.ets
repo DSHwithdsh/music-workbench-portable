@@ -1,0 +1,146 @@
+import { Workspace } from '../core/Workspace';
+import { Job } from '../adapters/Queue';
+import { folderName } from '../adapters/Files';
+import { Action, InfoBadge, Caption, EmptyState, Heading, OutputFolder } from './Controls';
+import { TrackList } from './LibraryPage';
+
+@ComponentV2
+export struct ConvertPage {
+  @Require @Param model: Workspace;
+
+  @Builder
+  profile(id: string, label: string) {
+    Action({ label: label, run: () => {
+      this.model.settings.profile = id;
+      this.model.settings.saveSoon();
+    }, primary: this.model.settings.profile === id })
+  }
+
+  @Builder
+  options() {
+    Column({ space: 10 }) {
+      Row({ space: 10 }) {
+        Heading({ title: '转码预设' })
+        Blank()
+        this.profile('flac', 'WAV → FLAC')
+        this.profile('wav', 'FLAC → WAV')
+      }.width('100%')
+      Row({ space: 10 }) {
+        if (this.model.settings.profile === 'flac') {
+          Caption({ value: '压缩等级 ' + this.model.settings.compression.toString() })
+          Slider({ min: 0, max: 8, step: 1, value: this.model.settings.compression })
+            .width(this.model.narrow ? 105 : 150).height(26).trackThickness(4)
+            .trackColor($r('app.color.track')).selectedColor($r('app.color.accent'))
+            .blockSize({ width: 14, height: 14 }).blockColor($r('app.color.accent'))
+            .onChange((value: number) => {
+              this.model.settings.compression = Math.round(value);
+              this.model.settings.saveSoon();
+            })
+          Blank()
+        }
+        Caption({ value: '原采样率与位深 · 逐帧校验' })
+      }.width('100%')
+    }.padding(16).borderRadius(14).backgroundColor($r('app.color.surface')).width('100%')
+  }
+
+  build() {
+    Column({ space: 12 }) {
+      if (this.model.height < 620) {
+        Row({ space: 10 }) {
+          this.profile('flac', 'WAV → FLAC')
+          this.profile('wav', 'FLAC → WAV')
+          Blank()
+          Action({ label: this.model.settings.output ? folderName(this.model.settings.output).slice(0, 12) : '选择目录', run: () => { this.model.chooseOutput(); }, primary: false, available: !this.model.queue.current })
+        }.width('100%')
+      } else {
+        this.options()
+        OutputFolder({ model: this.model })
+      }
+      if (this.model.tracks.length) {
+        if (this.model.visible.length !== this.model.tracks.length) {
+          Row() {
+            Caption({ value: '当前列表受音乐库筛选条件限制' })
+            Blank()
+            Action({ label: '显示全部', run: () => {
+              this.model.query = '';
+              this.model.format = '';
+              this.model.albumKey = '';
+            } })
+          }.width('100%')
+        }
+        TrackList({ model: this.model, inConverter: true })
+      } else {
+        EmptyState($r('sys.symbol.waveform'), '选择要转码的音频', '支持单声道、双声道整数 PCM WAV 和 FLAC。请先添加文件并选择输出目录。')
+      }
+    }.layoutWeight(1).width('100%')
+  }
+}
+
+@ComponentV2
+export struct TasksPage {
+  @Require @Param model: Workspace;
+
+  @Builder
+  jobRow(job: Job) {
+    Column({ space: 8 }) {
+      Row({ space: 10 }) {
+        SymbolGlyph(job.state === '已完成' ? $r('sys.symbol.checkmark_circle') : $r('sys.symbol.waveform'))
+          .fontSize(20).fontColor([job.state === '失败' ? $r('app.color.danger') : $r('app.color.accent')])
+        Text(job.source.title).fontSize(16).fontWeight(FontWeight.Medium).fontColor($r('app.color.ink'))
+          .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).layoutWeight(1)
+        if (!this.model.narrow) {
+          Caption({ value: job.title })
+        }
+        Text(job.state + (job.pending ? '  ' + job.progress.toString() + '%' : ''))
+          .fontSize(14).fontColor(job.state === '失败' ? $r('app.color.danger') : $r('app.color.accent'))
+        if (job.state === '进行中') {
+          Action({ label: '暂停', run: () => this.model.queue.pause(job) })
+        } else if (job.state === '已暂停') {
+          Action({ label: '继续', run: () => this.model.queue.resume(job), primary: true })
+        }
+        if (job.pending) {
+          Action({ label: '取消', run: () => this.model.queue.cancel(job), primary: false, available: job.state !== '取消中' })
+        } else if (job.state !== '已完成') {
+          Action({ label: '重试', run: () => this.model.queue.retry(job), primary: false, available: !!this.model.settings.output })
+        }
+      }.width('100%')
+      if (job.pending) {
+        Progress({ value: job.progress, total: 100, type: ProgressType.Linear })
+          .color($r('app.color.accent')).backgroundColor($r('app.color.track')).width('100%')
+      } else {
+        Text((job.state === '已完成' ? folderName(job.destination) + '  /  ' : '') + job.message)
+          .fontSize(13).fontColor($r('app.color.muted')).maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis })
+      }
+    }.padding(16).width('100%').alignItems(HorizontalAlign.Start)
+    .backgroundColor($r('app.color.surface')).borderRadius(14)
+  }
+
+  build() {
+    Column({ space: 14 }) {
+      Row({ space: 10 }) {
+        Heading({ title: '本地队列' })
+        InfoBadge({ text: this.model.queue.jobs.length.toString() + ' 项' })
+        Blank()
+        if (this.model.queue.jobs.some((item: Job) => !item.pending)) {
+          Action({ label: '清除已结束', run: () => this.model.queue.clearFinished() })
+        }
+        Action({ label: '新建转码', run: () => this.model.go(2), primary: true })
+      }.width('100%')
+      if (this.model.queue.jobs.length) {
+        List({ space: 10 }) {
+          ForEach(this.model.queue.jobs, (job: Job) => {
+            ListItem() { this.jobRow(job) }
+          }, (job: Job) => job.id.toString())
+        }.layoutWeight(1).width('100%')
+      } else {
+        EmptyState($r('sys.symbol.list_bullet'), '还没有任务', '转码、标签副本和歌词导出的进度会显示在这里。')
+      }
+      Row({ space: 10 }) {
+        InfoBadge({ text: '下载未接入' })
+        Caption({ value: 'AMDL 服务适配中，当前不发起下载或登录。' })
+        Blank()
+        Action({ label: '查看日志', run: () => { this.model.go(6); this.model.showLog = true; } })
+      }.width('100%')
+    }.width('100%').layoutWeight(1)
+  }
+}

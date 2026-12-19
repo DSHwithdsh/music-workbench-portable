@@ -5,6 +5,7 @@
     "description": "$string:module_desc",
     "mainElement": "EntryAbility",
     "deviceTypes": ["2in1"],
+    "requestPermissions": [{ "name": "ohos.permission.FILE_ACCESS_PERSIST" }],
     "deliveryWithInstall": true,
     "installationFree": false,
     "pages": "$profile:main_pages",

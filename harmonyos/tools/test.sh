@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+# Host-only tests. Use a source copy on a filesystem supporting symlinks.
+set -euo pipefail
+root=$(cd "$(dirname "$0")/.." && pwd -P)
+studio=${DEVECO_HOME:-/Applications/DevEco-Studio.app/Contents}
+export PATH="$studio/tools/node/bin:$studio/sdk/default/openharmony/native/build-tools/cmake/bin:$PATH"
+tsc=${MWB_TSC:-"$studio/tools/hvigor/hvigor-ohos-plugin/node_modules/typescript/bin/tsc"}
+out=${MWB_TEST_ROOT:-"$root/build/host-tests"}
+mkdir -p "$out"
+out=$(cd "$out" && pwd -P)
+export TMPDIR="$out/tmp/" TMP="$out/tmp/" TEMP="$out/tmp/" PYTHONDONTWRITEBYTECODE=1
+export CLANG_MODULE_CACHE_PATH="$out/clang-cache"
+mkdir -p "$TMPDIR"
+cd "$root"
+if [[ ! -f .deps/flac-1.5.0/.verified || ! -f .deps/taglib-2.3.2/.verified ]]; then
+  python3 tools/prepare.py "$@"
+fi
+cmake -S entry/src/main/cpp -B "$out/native" -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo
+cmake --build "$out/native" --target core_test -j 4
+python3 tests/test_core.py "$out/native/core_test"
+python3 tests/theme.py
+node "$tsc" --strict --skipLibCheck --target ES2020 --module commonjs --outDir "$out/rules" entry/src/main/ets/core/*.ts
+if [[ -n "${MWB_REFERENCE_ROOT:-}" ]]; then
+  python3 "$MWB_REFERENCE_ROOT/harmonyos/tests/reference_rules.py" > "$out/reference.json"
+  node tests/rules.mjs "$out/rules" "$out/reference.json"
+else
+  node tests/rules.mjs "$out/rules"
+fi
+if [[ "${MWB_LONG_TEST:-}" == 1 ]]; then
+  python3 tests/large_file.py "$out/native/core_test"
+fi

@@ -1,0 +1,430 @@
+import { common } from '@kit.AbilityKit';
+import { fileIo as fs } from '@kit.CoreFileKit';
+import { image } from '@kit.ImageKit';
+import { BusinessError } from '@kit.BasicServicesKit';
+import { Settings } from '../adapters/Settings';
+import { Playback } from '../adapters/Playback';
+import { Queue } from '../adapters/Queue';
+import { authorizeOutput, choose, dropUris, errorCode, filePath, forgetOutput, openFolder,
+  readCover, readLyrics, readTrack, walk } from '../adapters/Files';
+import { ttml } from '../adapters/LyricReader';
+import { Album, albums, emptyEdits, filterTracks, MusicLink, parseLinks, Track } from './Library';
+import { shift } from './Lyrics';
+
+export const PAGES: string[] = ['搜索与发现', '下载与任务', '本地转码', '标签与歌词', '音乐库', '扩展中心', '设置'];
+
+@ObservedV2
+export class Workspace {
+  readonly settings: Settings = new Settings();
+  readonly playback: Playback = new Playback(this.settings);
+  readonly queue: Queue = new Queue(this.settings);
+  @Trace page: number = 4;
+  @Trace width: number = 1100;
+  @Trace height: number = 700;
+  @Trace tracks: Track[] = [];
+  @Trace focus?: Track;
+  @Trace selected: string[] = [];
+  @Trace cover?: image.PixelMap;
+  @Trace scanning: boolean = false;
+  @Trace picking: boolean = false;
+  @Trace scanned: number = 0;
+  @Trace status: string = '';
+  @Trace query: string = '';
+  @Trace format: string = '';
+  @Trace sort: number = 0;
+  @Trace byAlbum: boolean = false;
+  @Trace albumKey: string = '';
+  @Trace discovery: string = '';
+  @Trace links: MusicLink[] = [];
+  @Trace linkError: string = '';
+  @Trace drafts: string[] = emptyEdits();
+  @Trace lyricTab: boolean = false;
+  @Trace preview: boolean = false;
+  @Trace confirmFocus?: Track;
+  @Trace confirmReset: boolean = false;
+  @Trace showLog: boolean = false;
+  @Trace draftSaved: boolean = false;
+  private context?: common.UIAbilityContext;
+  private cancelled: boolean = false;
+  private disposed: boolean = false;
+  private coverRequest: number = 0;
+  private statusTimer: number = -1;
+
+  @Computed get visible(): Track[] {
+    const result = filterTracks(this.tracks, this.query, this.format, this.sort);
+    if (!this.albumKey) return result;
+    return result.filter((track: Track) => track.albumKey === this.albumKey);
+  }
+
+  @Computed get albumList(): Album[] {
+    return albums(filterTracks(this.tracks, this.query, this.format, 2));
+  }
+
+  @Computed get formats(): string[] {
+    const result: string[] = [''];
+    for (const track of this.tracks) {
+      if (!result.includes(track.info.format)) result.push(track.info.format);
+    }
+    return result;
+  }
+
+  @Computed get selectedUris(): Set<string> {
+    return new Set<string>(this.selected);
+  }
+
+  @Computed get selectedTracks(): Track[] {
+    const uris = this.selectedUris;
+    return this.visible.filter((track: Track) => uris.has(track.uri));
+  }
+
+  @Computed get toConvert(): Track[] {
+    const expected = this.settings.profile === 'flac' ? 'WAV' : 'FLAC';
+    return this.selectedTracks.filter((track: Track) => track.info.format === expected && !!track.info.stamp);
+  }
+
+  @Computed get changes(): number[] {
+    const result: number[] = [];
+    for (let i = 0; i < this.drafts.length; ++i) {
+      const value = this.drafts[i].trim();
+      if (value && value !== this.focus?.field(i)) result.push(i);
+    }
+    return result;
+  }
+
+  @Computed get lyrics(): string {
+    return this.drafts[8] || this.focus?.field(8) || '';
+  }
+
+  @Computed get dirty(): boolean {
+    return !!this.changes.length && !this.draftSaved;
+  }
+
+  @Computed get writable(): boolean {
+    return !!this.focus?.canEdit && !!this.focus.info.stamp;
+  }
+
+  resetDraft(): void {
+    this.preview = false;
+    this.draftSaved = false;
+    const original = emptyEdits();
+    const active = this.focus;
+    if (active) {
+      for (let i = 0; i < original.length; ++i) original[i] = active.field(i);
+    }
+    this.drafts = original;
+  }
+
+  resolveSwitch(accept: boolean): void {
+    const target = this.confirmFocus;
+    this.confirmFocus = undefined;
+    this.confirmReset = false;
+    if (!accept) return;
+    if (target) this.focusOn(target, true);
+    else this.resetDraft();
+  }
+
+  @Computed get compact(): boolean { return this.width < 925; }
+  @Computed get narrow(): boolean { return this.width < 760; }
+
+  async start(context: common.UIAbilityContext): Promise<void> {
+    this.context = context;
+    this.queue.cache = context.cacheDir;
+    this.queue.saved = (edits: string[], source: Track) => {
+      if (this.focus !== source) return;
+      // A completed copy leaves the source unchanged. Edits made during conversion stay dirty.
+      if (this.drafts.every((value: string, i: number) => edits[i] ===
+        (this.changes.includes(i) ? value.trim() : ''))) this.draftSaved = true;
+    };
+    this.settings.open(context);
+    const previous = this.settings.output;
+    if (previous) {
+      this.settings.persistent = await authorizeOutput(previous, true);
+      if (!this.settings.persistent) {
+        this.settings.output = '';
+        this.notify('上次的输出目录不可用，请确认存储设备并重新选择');
+      }
+    }
+    this.settings.log('工作台就绪');
+  }
+
+  close(): void {
+    this.disposed = true;
+    this.cancelled = true;
+    this.queue.close();
+    this.playback.stop();
+    this.coverRequest++;
+    this.cover?.release().catch(() => {});
+    if (this.statusTimer !== -1) clearTimeout(this.statusTimer);
+    this.settings.save();
+  }
+
+  notify(message: string): void {
+    this.status = message;
+    if (this.statusTimer !== -1) clearTimeout(this.statusTimer);
+    this.statusTimer = setTimeout(() => { this.status = ''; }, 5500);
+  }
+
+  go(index: number): void {
+    this.page = index;
+    this.showLog = false;
+    this.status = '';
+  }
+
+  async browse(folder: boolean): Promise<void> {
+    if (!this.context || this.picking || this.scanning) return;
+    this.picking = true;
+    try {
+      const uris = await choose(this.context, folder);
+      if (uris.length) await this.importUris(uris, folder);
+    } catch (error) {
+      this.notify('未能打开选择器' + errorCode(error as BusinessError));
+    } finally {
+      this.picking = false;
+    }
+  }
+
+  async drop(event: DragEvent): Promise<void> {
+    if (this.picking || this.scanning) return;
+    try {
+      const uris = dropUris(event);
+      if (uris.length === 0) {
+        this.notify('请拖入本机音乐文件或文件夹');
+        return;
+      }
+      await this.importUris(uris, false, true);
+    } catch (_) {
+      this.notify('无法读取拖放内容，请使用“添加文件”');
+    }
+  }
+
+  private async importUris(uris: string[], folder: boolean, mixed: boolean = false): Promise<void> {
+    this.scanning = true;
+    this.scanned = 0;
+    this.cancelled = false;
+    let skipped = 0;
+    const index = new Map<string, Track>();
+    const added: Track[] = [];
+    const seen = new Set<string>();
+    this.tracks.forEach((track: Track) => index.set(track.uri, track));
+    const visit = async (uri: string): Promise<void> => {
+      if (this.cancelled || seen.has(uri)) return;
+      seen.add(uri);
+      try {
+        const track = await readTrack(uri);
+        index.set(track.uri, track);
+        added.push(track);
+      } catch (error) {
+        skipped++;
+        if (skipped === 1) this.settings.log('文件读取失败' + errorCode(error as BusinessError));
+      }
+      this.scanned++;
+    };
+    try {
+      for (const uri of uris) {
+        if (this.cancelled) break;
+        if (folder || (mixed && (await fs.lstat(filePath(uri))).isDirectory())) {
+          skipped += await walk(uri, () => this.cancelled, visit);
+        } else {
+          await visit(uri);
+        }
+      }
+    } finally {
+      this.scanning = false;
+      if (!this.disposed) {
+        const list: Track[] = [];
+        index.forEach((t: Track) => list.push(t));
+        this.tracks = list;
+        if (added.length) {
+          this.query = '';
+          this.format = '';
+          this.albumKey = '';
+          this.byAlbum = false;
+          this.selected = added.map((t: Track) => t.uri);
+          this.focusOn(added[0]);
+          if (this.page !== 2 && this.page !== 3) this.go(4);
+        }
+        const message = (this.cancelled ? '已停止' : '导入完成') + ' · 读取 ' + added.length.toString() +
+          ' 首' + (skipped ? '，跳过 ' + skipped.toString() + ' 项' : '');
+        this.settings.log(message);
+        this.notify(message);
+      }
+    }
+  }
+
+  cancelScan(): void { this.cancelled = true; }
+
+  async chooseOutput(): Promise<void> {
+    if (this.picking || !this.context || this.queue.current) return;
+    this.picking = true;
+    try {
+      const paths = await choose(this.context, true);
+      if (!paths.length) return;
+      const folder = await openFolder(paths[0]);
+      await fs.close(folder);
+      const previous = this.settings.output;
+      const persistent = await authorizeOutput(paths[0], false);
+      if (previous && previous !== paths[0] && this.settings.persistent) {
+        await forgetOutput(previous).catch(() => {});
+      }
+      this.settings.output = paths[0];
+      this.settings.persistent = persistent;
+      this.settings.log(persistent ? '已记住输出目录' : '已选择临时输出目录');
+      this.settings.save();
+      this.notify(persistent ? '输出目录已保存' : '当前为临时授权，下次启动请重新选择');
+    } catch (error) {
+      this.notify('无法打开输出目录' + errorCode(error as BusinessError));
+    } finally {
+      this.picking = false;
+    }
+  }
+
+  async clearOutput(): Promise<void> {
+    if (this.queue.current || this.picking) return;
+    if (this.settings.persistent) {
+      try {
+        await forgetOutput(this.settings.output);
+      } catch (_) {
+        this.notify('未能撤销系统授权，请在系统设置中检查');
+      }
+    }
+    this.settings.output = '';
+    this.settings.persistent = false;
+    this.settings.save();
+  }
+
+  toggle(track: Track): void {
+    if (this.selected.includes(track.uri)) {
+      this.selected = this.selected.filter((uri: string) => uri !== track.uri);
+    } else {
+      this.selected = this.selected.concat([track.uri]);
+    }
+  }
+
+  selectVisible(): void {
+    const visible = this.visible.map((track: Track) => track.uri);
+    const selected = new Set<string>(this.selected);
+    const clear = visible.every((uri: string) => selected.has(uri));
+    visible.forEach((uri: string) => {
+      if (clear) selected.delete(uri);
+      else selected.add(uri);
+    });
+    const result: string[] = [];
+    selected.forEach((uri: string) => result.push(uri));
+    this.selected = result;
+  }
+
+  focusOn(track: Track, discard: boolean = false): void {
+    if (this.focus === track) return;
+    if (!discard && this.dirty) {
+      this.confirmFocus = track;
+      return;
+    }
+    this.focus = track;
+    this.resetDraft();
+    this.loadCover(track);
+  }
+
+  private async loadCover(track: Track): Promise<void> {
+    const id = ++this.coverRequest;
+    const old = this.cover;
+    this.cover = undefined;
+    if (old) await old.release().catch(() => {});
+    try {
+      const picture = await readCover(track);
+      if (id === this.coverRequest && !this.disposed) this.cover = picture;
+      else if (picture) await picture.release();
+    } catch (_) {
+      this.settings.log('封面预览不可用');
+    }
+  }
+
+  play(track?: Track): void {
+    const target = track ?? this.playback.track ?? this.focus;
+    if (target) this.playback.toggle(target);
+  }
+
+  step(delta: number, play: boolean): void {
+    const tracks = this.page === 4 && this.visible.length ? this.visible : this.tracks;
+    if (!tracks.length) return;
+    const current = play ? (this.playback.track ?? this.focus) : this.focus;
+    const index = tracks.findIndex((t: Track) => t.uri === current?.uri);
+    const next = tracks[(index + delta + tracks.length) % tracks.length];
+    this.focusOn(next);
+    if (play && !this.confirmFocus) this.play(next);
+  }
+
+  convert(): void {
+    if (!this.settings.output || !this.toConvert.length) return;
+    this.queue.enqueue(this.toConvert, this.settings.profile);
+    this.go(1);
+  }
+
+  draft(index: number, value: string): void {
+    const updated = this.drafts.slice();
+    updated[index] = value;
+    this.draftSaved = false;
+    this.drafts = updated;
+    this.preview = false;
+  }
+
+  async lyricsFile(): Promise<void> {
+    if (this.picking || !this.context || !this.focus) return;
+    this.picking = true;
+    const active = this.focus;
+    try {
+      const result = await choose(this.context, false, true);
+      if (!result.length) return;
+      const raw = await readLyrics(result[0]);
+      const text = /\.ttml$/i.test(result[0]) ? ttml(raw) : raw;
+      if (this.focus === active) {
+        this.draft(8, text);
+        this.notify('歌词已载入编辑稿，原文件未改动');
+      }
+    } catch (_) {
+      this.notify('未能读取歌词，请选择 1 MiB 内的 UTF-8 LRC 或 TTML');
+    } finally {
+      this.picking = false;
+    }
+  }
+
+  shiftLyrics(delta: number): void {
+    const updated = shift(this.lyrics, delta);
+    if (updated === this.lyrics) this.notify('未发现可调整的 LRC 时间戳');
+    else this.draft(8, updated);
+  }
+
+  saveCopy(lyricsOnly: boolean): void {
+    const track = this.focus;
+    if (!this.settings.output || !track || !track.info.stamp) return;
+    const edits = emptyEdits();
+    if (lyricsOnly) {
+      if (!this.lyrics) return;
+      edits[8] = this.lyrics;
+    } else {
+      if (!this.writable || !this.changes.length || !this.preview) return;
+      this.changes.forEach((i: number) => { edits[i] = this.drafts[i].trim(); });
+    }
+    this.queue.enqueue([track], lyricsOnly ? 'lrc' : 'tags', edits);
+    this.preview = false;
+    this.go(1);
+  }
+
+  discover(): void {
+    this.links = [];
+    this.linkError = '';
+    if (!this.discovery.trim()) return;
+    if (/https?:\/\//i.test(this.discovery)) {
+      try {
+        this.links = parseLinks(this.discovery);
+      } catch (error) {
+        this.linkError = (error as Error).message;
+      }
+    } else {
+      this.query = this.discovery.trim();
+      this.albumKey = '';
+      this.format = '';
+      this.byAlbum = false;
+      this.go(4);
+    }
+  }
+}

@@ -1,31 +1,198 @@
-import nativeAudio from 'libworkbench.so';
+import { common } from '@kit.AbilityKit';
+import { Workspace, PAGES } from '../core/Workspace';
+import { VERSION } from '../adapters/Settings';
+import { Action, InfoBadge, Caption, Heading, IconAction } from '../ui/Controls';
+import { LibraryPage } from '../ui/LibraryPage';
+import { ConvertPage, TasksPage } from '../ui/Tasks';
+import { ExtensionsPage } from '../ui/ExtensionsPage';
+import { SearchPage } from '../ui/SearchPage';
+import { SettingsPage } from '../ui/SettingsPage';
+import { TagsPage } from '../ui/Tags';
+import { PlayerBar } from '../ui/PlayerBar';
 
 @Entry
-@Component
+@ComponentV2
 struct Index {
-  @State selected: number = 4;
-  private titles: string[] = ['搜索与发现', '下载与任务', '本地转码', '标签与歌词', '音乐库', '扩展中心', '设置'];
+  @Local model: Workspace = new Workspace();
+  private icons: Resource[] = [$r('sys.symbol.magnifyingglass'), $r('sys.symbol.arrow_down_circle'),
+    $r('sys.symbol.waveform'), $r('sys.symbol.label'), $r('sys.symbol.music_note_list'),
+    $r('sys.symbol.puzzle'), $r('sys.symbol.gearshape')];
+
+  aboutToAppear(): void {
+    this.model.start(this.getUIContext().getHostContext() as common.UIAbilityContext);
+  }
+
+  aboutToDisappear(): void {
+    this.model.close();
+  }
+
+  @Builder
+  tab(index: number) {
+    Button({ type: ButtonType.Normal }) {
+      Row({ space: 12 }) {
+        SymbolGlyph(this.icons[index]).fontSize(19)
+          .fontColor([this.model.page === index ? $r('app.color.accent') : $r('app.color.muted')])
+        if (!this.model.compact) {
+          Text(PAGES[index]).fontSize(15).fontWeight(this.model.page === index ? FontWeight.Medium : FontWeight.Normal)
+            .fontColor(this.model.page === index ? $r('app.color.accent') : $r('app.color.ink'))
+          Blank()
+          if (index === 1 && this.model.queue.current) {
+            Text(this.model.queue.current.progress.toString() + '%').fontSize(12).fontColor($r('app.color.accent'))
+          }
+        }
+      }.width('100%').justifyContent(this.model.compact ? FlexAlign.Center : FlexAlign.Start)
+    }.id('page' + index.toString()).height(42).width('100%').borderRadius(10)
+    .padding({ left: this.model.compact ? 0 : 14, right: this.model.compact ? 0 : 10 })
+    .accessibilityText(PAGES[index]).keyboardShortcut((index + 1).toString(), [ModifierKey.CTRL])
+    .backgroundColor(this.model.page === index ? $r('app.color.tint') : Color.Transparent)
+    .onClick(() => { this.model.go(index); })
+  }
+
+  @Builder
+  navigation() {
+    Column({ space: 5 }) {
+      Row({ space: 10 }) {
+        Image($r('app.media.app_icon')).width(34).height(34)
+        if (!this.model.compact) {
+          Text('Music 工作台').fontSize(17).fontWeight(FontWeight.Bold).fontColor($r('app.color.ink'))
+        }
+      }.height(64).margin({ bottom: 6 })
+      this.tab(0)
+      this.tab(1)
+      Divider().color($r('app.color.line')).margin({ top: 8, bottom: 8 }).width('85%')
+      this.tab(2)
+      this.tab(3)
+      this.tab(4)
+      this.tab(5)
+      Blank()
+      this.tab(6)
+      if (!this.model.compact && this.model.height > 580) {
+        Row() {
+          Caption({ value: 'HarmonyOS PC' })
+          Blank()
+          Caption({ value: VERSION })
+        }.padding({ left: 14, right: 14 }).margin({ top: 8, bottom: 6 }).width('100%')
+      }
+    }.height('100%').width(this.model.compact ? 66 : 184).padding(this.model.compact ? 9 : 12)
+    .backgroundColor($r('app.color.rail'))
+  }
+
+  @Builder
+  pageHeader() {
+    Row({ space: 10 }) {
+      Text(PAGES[this.model.page]).fontSize(25).fontWeight(FontWeight.Bold).fontColor($r('app.color.ink'))
+      if (this.model.page === 4 && this.model.tracks.length && !this.model.narrow) {
+        InfoBadge({ text: this.model.tracks.length.toString() + ' 首' })
+      }
+      Blank()
+      if (this.model.scanning) {
+        Caption({ value: '已检查 ' + this.model.scanned.toString() + ' 项' })
+        Action({ label: '停止扫描', run: () => this.model.cancelScan() })
+      } else {
+        Button({ type: ButtonType.Normal }) {
+          Row({ space: 7 }) {
+            SymbolGlyph($r('sys.symbol.folder')).fontSize(16).fontColor([$r('app.color.ink')])
+            Text('扫描文件夹').fontSize(14).fontColor($r('app.color.ink'))
+          }
+        }.id('addFolder').height(36).padding({ left: 14, right: 14 }).borderRadius(10)
+        .backgroundColor($r('app.color.surface')).onClick(() => { this.model.browse(true); })
+        .keyboardShortcut('o', [ModifierKey.CTRL, ModifierKey.SHIFT]).enabled(!this.model.picking)
+        Button({ type: ButtonType.Normal }) {
+          Row({ space: 6 }) {
+            SymbolGlyph($r('sys.symbol.plus')).fontSize(15).fontColor([$r('app.color.on_action')])
+            Text('添加文件').fontSize(14).fontWeight(FontWeight.Medium).fontColor($r('app.color.on_action'))
+          }
+        }.id('addFiles').height(36).padding({ left: 14, right: 14 }).borderRadius(10)
+        .backgroundColor($r('app.color.action')).onClick(() => { this.model.browse(false); })
+        .keyboardShortcut('o', [ModifierKey.CTRL]).enabled(!this.model.picking)
+      }
+    }.height(this.model.height < 600 ? 60 : 76).width('100%')
+  }
+
+  @Builder
+  notes() {
+    Row({ space: 10 }) {
+      InfoBadge({ text: '0.1.0 开发版' })
+      Text('本地试听、WAV 与 FLAC 转换和标签副本现已开放。网络下载尚未接入。')
+        .fontSize(13).lineHeight(19).fontColor($r('app.color.ink')).layoutWeight(1)
+      IconAction({ icon: $r('sys.symbol.xmark'), label: '关闭本版本更新说明', run: () => {
+        this.model.settings.showNotes = false;
+        this.model.settings.save();
+      } })
+    }.padding({ left: 12, right: 6, top: 5, bottom: 5 }).width('100%')
+    .backgroundColor($r('app.color.surface')).borderRadius(12).margin({ bottom: 12 })
+  }
+
+  @Builder
+  content() {
+    if (this.model.page === 4) {
+      LibraryPage({ model: this.model })
+    } else if (this.model.page === 3) {
+      TagsPage({ model: this.model })
+    } else if (this.model.page === 2) {
+      ConvertPage({ model: this.model })
+    } else if (this.model.page === 1) {
+      TasksPage({ model: this.model })
+    } else if (this.model.page === 5) {
+      ExtensionsPage({ model: this.model })
+    } else if (this.model.page === 6) {
+      SettingsPage({ model: this.model })
+    } else {
+      SearchPage({ model: this.model })
+    }
+  }
+
+  @Builder
+  editConfirmation() {
+    Column() {
+      Column({ space: 14 }) {
+        Heading({ title: this.model.confirmReset ? '还原为原件标签？' : '放弃修改并切换曲目？' })
+        Text(this.model.confirmReset ? '将清除当前编辑稿中的修改，已生成的副本不受影响。' :
+          '当前曲目的修改尚未写入副本。你可以保留编辑稿并返回编辑。')
+          .fontSize(15).lineHeight(24).fontColor($r('app.color.muted'))
+        Row({ space: 12 }) {
+          Blank()
+          Action({ label: this.model.confirmReset ? '确认还原' : '放弃并切换',
+            run: () => this.model.resolveSwitch(true) })
+          Action({ label: '继续编辑', primary: true, run: () => {
+            this.model.resolveSwitch(false);
+            this.model.go(3);
+          } })
+        }.width('100%')
+      }.width(390).padding(24).borderRadius(20).backgroundColor($r('app.color.surface'))
+      .alignItems(HorizontalAlign.Start)
+    }.width('100%').height('100%').backgroundColor('#68000000').justifyContent(FlexAlign.Center)
+  }
 
   build() {
-    Row() {
-      Column({ space: 8 }) {
-        Row({ space: 12 }) {
-          Image($r('app.media.app_icon')).width(36).height(36)
-          Text('Music 工作台').fontSize(18).fontWeight(FontWeight.Bold).fontColor($r('app.color.ink'))
-        }.height(76)
-        ForEach(this.titles, (title: string, index: number) => {
-          Button(title, { type: ButtonType.Normal })
-            .width('100%').height(44).borderRadius(10)
-            .fontColor(index === this.selected ? $r('app.color.accent') : $r('app.color.muted'))
-            .backgroundColor(index === this.selected ? $r('app.color.tint') : Color.Transparent)
-            .onClick(() => { this.selected = index; })
-        })
-      }.width(204).height('100%').padding(16).backgroundColor($r('app.color.rail'))
-      Column({ space: 18 }) {
-        Text(this.titles[this.selected]).fontSize(26).fontWeight(FontWeight.Bold).fontColor($r('app.color.ink'))
-        Text('0.1.0 开发中 · 原生音频组件').fontColor($r('app.color.muted'))
-        Text(nativeAudio.versions()).fontColor($r('app.color.accent'))
-      }.layoutWeight(1).height('100%').padding(32).alignItems(HorizontalAlign.Start)
-    }.width('100%').height('100%').backgroundColor($r('app.color.canvas'))
+    Stack({ alignContent: Alignment.Bottom }) {
+      Row() {
+        this.navigation()
+        Column() {
+          Column() {
+            this.pageHeader()
+            if (this.model.settings.showNotes && this.model.page === 4 && this.model.height > 560) {
+              this.notes()
+            }
+            this.content()
+          }.layoutWeight(1).width('100%').padding({ left: this.model.compact ? 15 : 24,
+            right: this.model.compact ? 15 : 24, bottom: 16 })
+          PlayerBar({ model: this.model })
+        }.height('100%').layoutWeight(1)
+      }.width('100%').height('100%').backgroundColor($r('app.color.canvas'))
+      .enabled(!this.model.confirmFocus && !this.model.confirmReset)
+      .onDrop((event: DragEvent) => { this.model.drop(event); })
+      .onAreaChange((_before: Area, value: Area) => {
+        this.model.width = Number(value.width);
+        this.model.height = Number(value.height);
+      })
+      if (this.model.confirmFocus || this.model.confirmReset) {
+        this.editConfirmation()
+      } else if (this.model.status.length) {
+        Text(this.model.status).fontSize(14).fontColor($r('app.color.on_action')).backgroundColor($r('app.color.action'))
+          .padding({ left: 20, right: 20, top: 12, bottom: 12 }).borderRadius(12).margin({ bottom: 90 })
+          .hitTestBehavior(HitTestMode.None)
+      }
+    }.width('100%').height('100%')
   }
 }

@@ -1,0 +1,86 @@
+// Run with Node on tsc output, never on platform service modules.
+import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
+import { resolve } from 'node:path';
+import { readFileSync } from 'node:fs';
+const require = createRequire(import.meta.url);
+const [directory, parity] = process.argv.slice(2);
+const library = require(resolve(directory, 'Library.js'));
+const { stampFor, shift } = require(resolve(directory, 'Lyrics.js'));
+const { Statistics } = require(resolve(directory, 'Statistics.js'));
+const { Track, albums, filterTracks, transcodeStem, quality, parseLinks, harmonyVersion } = library;
+
+function item(title, artist, album, track, disc = '1', format = 'FLAC') {
+  return new Track('file://docs/example/' + title, title + '.flac', '文件夹', {
+    fields: [[title], [artist, '乙'], [album], ['测试组合'], [track], [disc], [], [], ['歌词']],
+    size: 100, stamp: 'stamp', format, sampleRate: 48000, bits: 16, channels: 2,
+    durationMs: 13000, bitrate: 1000, covers: 1
+  });
+}
+const t = [item('Za', '甲', '演奏会', '2/17', '2'), item('夜曲', '甲', '演奏会', '3/17'),
+           item('开场', '甲', '演奏会', '2'), item('日出', '丙', '小集', '1', '1', 'AAC')];
+assert.deepEqual(filterTracks(t, '演奏 甲 乙', '', 2).map(s => s.title), ['开场', '夜曲', 'Za']);
+assert.equal(filterTracks(t, 'ZA 测试').length, 1);
+assert.equal(filterTracks(t, '日出', 'FLAC').length, 0);
+assert.equal(filterTracks(t, '丙', 'AAC')[0], t[3]);
+assert.deepEqual(t.map(s => s.title), ['Za', '夜曲', '开场', '日出']);
+assert.equal(t[1].field(1), '甲 / 乙');
+assert.equal(albums(t).length, 2);
+assert.equal(albums(t)[0].count, 3);
+const stats = new Statistics(t);
+assert.equal(stats.artists, 3);
+assert.equal(stats.albums, 2);
+assert.equal(stats.size, 400);
+assert.equal(stats.durationMs, 52000);
+assert.equal(stats.lyrics, 4);
+assert.equal(stats.pictures, 4);
+assert.deepEqual(stats.types.map(a => [a.name, a.count]), [['FLAC', 3], ['AAC', 1]]);
+assert.equal(library.duration(3723123), '1:02:03');
+assert.equal(library.duration(61990), '1:01');
+assert.equal(library.audioName('歌.M4A'), true);
+assert.equal(library.audioName('._歌.flac'), false);
+assert.equal(library.audioName('a.wav.bak'), false);
+assert.equal(quality(t[0].info), 'Lossless');
+assert.equal(quality({ format: 'ALAC', sampleRate: 44100, bits: 24 }), 'Hi-Res Lossless');
+assert.equal(quality({ format: 'AAC', sampleRate: 96000, bits: 24 }), 'AAC');
+
+for (const [title, original, expected] of [
+  ['01', '01 - song.wav', '01'], ['', '01 - song.wav', 'song'], ['', '01 试音.wav', '试音'],
+  ['', '1984.wav', '1984'], ['A/B: C?* ', '', 'A_B_ C__'], ['CON.txt', '', '_CON.txt'],
+  ['LPT²', '', '_LPT²'], ['.hidden', '', '_.hidden'], ['..', '', '_'], ['  ', '音乐#1 %.wav', '音乐#1 %'],
+  ['😀'.repeat(100), '', '😀'.repeat(45)], ['楚'.repeat(150), '', '楚'.repeat(60)], ['a'.repeat(151), '', 'a'.repeat(150)]
+]) assert.equal(transcodeStem(title, original), expected);
+assert.equal(stampFor('00:01:23.05'), '[01:23.05]');
+assert.equal(stampFor('4.50s'), '[00:04.50]');
+assert.equal(stampFor('bad'), '');
+assert.equal(shift('[00:01.20]甲\n[00:59.997]乙', 100), '[00:01.30]甲\n[01:00.097]乙');
+assert.equal(shift('[00:00.02]a', -100), '[00:00.00]a');
+assert.equal(shift('plain lyrics', 100), 'plain lyrics');
+
+const link = 'https://music.apple.com/cn/album/test/100?i=99&l=zh';
+const result = parseLinks('[试听](' + link + ') https://music.apple.com/cn/song/99 ' +
+  'https://music.apple.com/us/playlist/test/pl.ab-1 https://music.apple.com/cn/artist/2 ' +
+  'https://music.apple.com/us/album/100');
+assert.deepEqual(result.map(i => i.kind), ['歌曲', '歌单', '艺人', '专辑']);
+assert.equal(result[0].identifier, '99');
+assert.equal(Object.hasOwn(result[0], 'url'), false);
+for (const s of ['https://music.apple.com.example.org/cn/song/1', 'file:///dev/null', 'http://music.apple.com/cn/song/1',
+                 'https://music.apple.com@other.invalid/cn/song/1', 'https://music.apple.com/cn/album/abc',
+                 'https://music.apple.com/cn/song/123\\file', link + ' broken']) {
+  assert.throws(() => parseLinks(s));
+}
+assert.equal(harmonyVersion('v0.1.0+harmonyos'), '0.1.0');
+for (const tag of ['v1.2.3+windows', 'v0.4.1+macos', 'v3.0.0', 'v0.0.1-beta+harmonyos',
+                   'v02.3.4+harmonyos', 'v0.1.0+harmonyos.1']) assert.equal(harmonyVersion(tag), '');
+console.log('PASS library · albums · statistics · quality · names · lyrics · links · platform tags');
+if (parity) {
+  const reference = JSON.parse(readFileSync(parity, 'utf8'));
+  for (const [name, data] of Object.entries(reference)) {
+    for (const [title, path, expected] of data.names) assert.equal(transcodeStem(title, path), expected);
+    for (const [format, sampleRate, bits, expected] of data.quality)
+      assert.equal(quality({ format, sampleRate, bits }), expected);
+    for (const [time, expected] of data.lyrics) assert.equal(stampFor(time), expected);
+    console.log('PASS', name, data.names.length, 'filenames,', data.quality.length, 'format badges,',
+                data.lyrics.length, 'TTML timestamps');
+  }
+}
