@@ -58,7 +58,8 @@ class LocalFile implements harmonyShare.ReceivableTarget {
     cb.onResult?.(harmonyShare.ShareResultCode.SHARE_SUCCESS);
   }
 
-  async reject(_reason: harmonyShare.ReceivableErrorCode): Promise<void> {
+  async reject(reason: harmonyShare.ReceivableErrorCode): Promise<void> {
+    ensure(reason === 1, 'receive reject code');
     this.rejected = true;
   }
 
@@ -77,7 +78,8 @@ class LocalTarget implements harmonyShare.SharableTarget {
   async share(data: systemShare.SharedData): Promise<void> {
     this.data = data;
   }
-  async reject(_reason: harmonyShare.SharableErrorCode): Promise<void> {
+  async reject(reason: harmonyShare.SharableErrorCode): Promise<void> {
+    ensure(reason === 1, 'send reject code');
     this.denied = true;
   }
   async clarifyNonShare(_info: harmonyShare.SharableErrorInfo): Promise<void> {}

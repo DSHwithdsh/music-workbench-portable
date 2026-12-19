@@ -62,3 +62,11 @@ hdc -t "$PC_EMULATOR" shell hilog -x -T MWBTransferTest
 [华为文件选择器](https://developer.huawei.com/consumer/cn/doc/HarmonyOS-references/js-apis-file-picker/) 从 26.0.0 起提供 `allowsMulFolderSelection`。仅在添加音乐库时按版本和系统能力启用。选输出位置、设置默认位置仍使用单目录。API 20 和系统仅返回一条 URI 时，可在确认框中「继续添加」。多目录仅允许记住选定的一项。
 
 API 26 商用 2in1 模拟器上，系统选择器两行高亮后实际回调仍为一条 URI，未证明一次原生多选。分别选择合成目录 Library-A 和 Library-B，再点「仅本次使用」，界面从 5 首增至 7 首、选中 2 首。默认 MWB-Audio 和输出 MWB-Guard 不变。临时改名 A 后只提示 A 断开，剩 6 首、选中 1 首。还原目录再检查连接，恢复 7 首。该测试只涉及模拟器文件系统。
+
+## API 20 拒绝回调的兼容修复
+
+使用与 API 26 相同的独立验证端 `ee8ee18d…` 在 6.0.0.48 SP31DEVC00E47R1P3 的 PC 模拟器运行。取消后，迟到的第二个接收回调等待超时，两次复现。隔离诊断显示读取 `harmonyShare.ReceivableErrorCode.NO_RECEIVABLE_ERROR` 时枚举对象为 undefined，同一台设备的发送拒绝值仍可读为 1。未使用真实手机、用户数据或账号。
+
+[华为 Share Kit 接口定义](https://developer.huawei.com/consumer/cn/doc/HarmonyOS-references/share-harmony-share/)和 SDK 26.0.0.105 的 `@hms.collaboration.harmonyShare.d.ts` 将该枚举标为自 6.0.0(20) 可用、拒绝码为 1。现向 `target.reject` 传入具有 `harmonyShare.ReceivableErrorCode` 类型的值 1，避免读取旧系统缺失的运行时对象。发送端仍使用其公开枚举。测试模拟对端同时核实收、发拒绝值。
+
+修复版验证端 `8db45719f523daf8b3ba85822225f9c25387e1e6329835d755cec653ccb34910` 在 API 20 完成 7 个接收场景和 2 个发送场景，记录 `PASS complete API 20`。API 20 不测试 26 才提供的屏幕触点位置。这里验证了真实窗口登记、合成回调与文件检查，实际手机碰传仍需真机。

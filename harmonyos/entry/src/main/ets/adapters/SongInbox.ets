@@ -161,7 +161,10 @@ export class SongInbox {
     } finally {
       if (!accepted) {
         try {
-          await target.reject(harmonyShare.ReceivableErrorCode.NO_RECEIVABLE_ERROR);
+          // The 6.0.0.48 PC image implements reject() but omits the runtime enum object.
+          // Use the documented numeric value (NO_RECEIVABLE_ERROR) on that system as well.
+          const unavailable: harmonyShare.ReceivableErrorCode = 1;
+          await target.reject(unavailable);
         } catch (_) {
           this.settings.log('系统已结束接收请求');
         }
