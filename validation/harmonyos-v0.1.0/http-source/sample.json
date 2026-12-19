@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "items": [
+    {
+      "title": "四个音符",
+      "artist": "合成测试",
+      "album": "传输样例",
+      "format": "WAV",
+      "bytes": 352844,
+      "sampleRate": 44100,
+      "bitDepth": 16,
+      "track": 1,
+      "disc": 1,
+      "object": "音阶 #1 & 100%.wav",
+      "allowExport": true,
+      "sha256": "3b950c9e9441984aa5f99d0fcf449023d0deac1f1cd7af58658488a41328daac"
+    }
+  ]
+}
