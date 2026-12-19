@@ -296,7 +296,7 @@ export class Queue {
         sampleRate: job.sampleRate, bitDepth: job.bitDepth,
         compression: job.compression, edits: job.edits, firstTick: job.part?.firstTick ?? -1,
         endTick: job.part?.endTick ?? -1, picture: job.picture ? files[3].fd : -1,
-        pictureStamp: job.picture?.stamp ?? '', artistFolder: job.archive?.artist ?? '',
+        delivery: false, pictureStamp: job.picture?.stamp ?? '', artistFolder: job.archive?.artist ?? '',
         albumFolder: job.archive?.album ?? '', destinationPath: filePath(job.destination)
       };
       const result = nativeAudio.run(files[0].fd, files[1].fd, files[2].fd, job.id, options);

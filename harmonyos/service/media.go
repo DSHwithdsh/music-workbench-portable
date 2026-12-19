@@ -50,6 +50,9 @@ func readTags(f *os.File, n int64, path string, m *metadata) error {
 		}
 	case ext == ".mp3" && (string(b[:3]) == "ID3" || b[0] == 255 && b[1]&0xe0 == 0xe0):
 		m.Format = "MP3"
+		if string(b[:3]) == "ID3" {
+			readID3(f, n, b[:10], m)
+		}
 	case ext == ".m4a" && string(b[4:8]) == "ftyp":
 		mr := mp4Reader{f: f, left: 2048, budget: 65536}
 		if !mr.boxes(0, n, 0, false, m) || m.Format == "" {
@@ -114,6 +117,8 @@ func readVorbis(f io.ReaderAt, size int64, m *metadata) {
 					textIfEmpty(&m.Artist, value)
 				case "TITLE":
 					textIfEmpty(&m.Title, value)
+				case "ALBUMARTIST", "ALBUM ARTIST":
+					textIfEmpty(&m.AlbumArtist, value)
 				case "ALBUM":
 					textIfEmpty(&m.Album, value)
 				case "ADAMID", "CNID":
@@ -224,6 +229,8 @@ func (r *mp4Reader) boxes(lo, hi int64, depth int, inList bool, m *metadata) boo
 				textIfEmpty(&m.Artist, string(d))
 			case "\xa9alb":
 				textIfEmpty(&m.Album, string(d))
+			case "aART":
+				textIfEmpty(&m.AlbumArtist, string(d))
 			case "trkn", "disk":
 				if len(d) >= 4 {
 					num := int(be.Uint16(d[2:]))

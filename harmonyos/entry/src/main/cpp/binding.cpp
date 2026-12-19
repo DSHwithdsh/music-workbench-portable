@@ -85,6 +85,7 @@ napi_value toObject(napi_env env, const mw::Info& info)
     napi_create_object(env, &object);
     napi_set_named_property(env, object, "stamp", text(env, info.stamp));
     napi_set_named_property(env, object, "format", text(env, info.format));
+    napi_set_named_property(env, object, "adamId", text(env, info.adamId));
     napi_set_named_property(env, object, "sampleRate", integer(env, info.sampleRate));
     napi_set_named_property(env, object, "bits", integer(env, info.bits));
     napi_set_named_property(env, object, "channels", integer(env, info.channels));
@@ -214,7 +215,8 @@ void readRequest(napi_env env, const napi_value* argv, Work& work)
         work.request.picture = descriptor(env, option("picture"));
         work.request.pictureStamp = readText(env, option("pictureStamp"), 256);
     }
-    if (work.request.mode == "archive") {
+    mw::require(napi_get_value_bool(env, option("delivery"), &work.request.delivery) == napi_ok, "无效的下载选项");
+    if (work.request.mode == "archive" || work.request.delivery) {
         work.request.folders[0] = readText(env, option("artistFolder"), 180);
         work.request.folders[1] = readText(env, option("albumFolder"), 180);
     }
@@ -305,6 +307,21 @@ napi_value fileKey(napi_env env, napi_callback_info info)
     }
 }
 
+napi_value downloadChild(napi_env env, napi_callback_info info)
+{
+    size_t count = 3;
+    napi_value argv[3]{};
+    try {
+        mw::require(napi_get_cb_info(env, info, &count, argv, nullptr, nullptr) == napi_ok && count == 3,
+            "查重参数有误");
+        return integer(env, mw::downloadChild(readNumber(env, argv[0]), readText(env, argv[1], 4096),
+            readText(env, argv[2], 4096)));
+    } catch (const std::exception& error) {
+        napi_throw_error(env, nullptr, error.what());
+        return nullptr;
+    }
+}
+
 napi_value stage(napi_env env, napi_callback_info info)
 {
     size_t count = 6;
@@ -332,6 +349,7 @@ napi_value init(napi_env env, napi_value exports)
 {
     napi_property_descriptor methods[] = {
         {"versions", nullptr, versions, nullptr, nullptr, nullptr, napi_default, nullptr},
+        {"downloadChild", nullptr, downloadChild, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"downloadStage", nullptr, stage, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"fileStamp", nullptr, fileKey<false>, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"directoryKey", nullptr, fileKey<true>, nullptr, nullptr, nullptr, napi_default, nullptr},

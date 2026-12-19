@@ -20,6 +20,7 @@ using Edits = std::array<std::string, FieldCount>;
 struct Info {
     std::string stamp;
     std::string format;
+    std::string adamId;
     int sampleRate = 0;
     int bits = 0;
     int channels = 0;
@@ -65,10 +66,13 @@ struct Request {
     std::string libraryKey{};
     std::string sourcePath{}; // only for a scanned, authorized directory
     std::string destinationPath{}; // check path identity, never use it for file creation
+    bool delivery = false; // download folder policy and sidecar collision protection
     bool directCreate = false; // exercise the PC publication path in host tests too
 };
 
-// All download bytes stay in a new file under a verified, user-selected directory.
+// Open an existing result under the same output root, never following links.
+int downloadChild(int directory, const std::string& path, const std::string& relative);
+// API 20-25 use anonymous app buffers. Check the chosen root for both storage paths.
 // The open operation returns a caller-owned FD. Other operations check its identity.
 int downloadStage(int directory, const std::string& path, const std::string& id,
                   int fd, int64_t bytes, const std::string& action);

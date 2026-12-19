@@ -131,21 +131,26 @@ export class AMDLClient {
     if (!canIUse('SystemCapability.Collaboration.RemoteCommunication')) {
       throw new Error('当前系统缺少安全连接组件，请升级系统');
     }
-    if (!this.legacy) this.legacy = rcp.createSession();
-    const config: rcp.Configuration = {
-      transfer: { autoRedirect: false, timeout: { connectMs: 4000, transferMs: 16000 } },
-      proxy: 'no-proxy',
-      security: {
-        remoteValidation: { content: this.trust.ca },
-        certificatePinning: { kind: 'public-key', publicKeyHash: this.trust.pin, hashAlgorithm: 'SHA-256' }
-      }
-    };
-    const fields: rcp.RequestHeaders = {};
-    for (const key of Object.keys(headers)) fields[key] = headers[key];
-    const req = new rcp.Request(url, post ? 'POST' : 'GET', fields, body || undefined, undefined, undefined, config);
-    const reply = await this.legacy.fetch(req);
-    return new Reply(reply.statusCode, reply.body ?? new ArrayBuffer(0), single(reply.headers['content-range']),
-      single(reply.headers['etag']), single(reply.headers['content-type']));
+    try {
+      if (!this.legacy) this.legacy = rcp.createSession();
+      const config: rcp.Configuration = {
+        transfer: { autoRedirect: false, timeout: { connectMs: 4000, transferMs: 16000 } },
+        proxy: 'no-proxy',
+        security: {
+          remoteValidation: { content: this.trust.ca },
+          certificatePinning: { kind: 'public-key', publicKeyHash: this.trust.pin, hashAlgorithm: 'SHA-256' }
+        }
+      };
+      const fields: rcp.RequestHeaders = {};
+      for (const key of Object.keys(headers)) fields[key] = headers[key];
+      const req = new rcp.Request(url, post ? 'POST' : 'GET', fields, body || undefined, undefined, undefined, config);
+      const reply = await this.legacy.fetch(req);
+      return new Reply(reply.statusCode, reply.body ?? new ArrayBuffer(0), single(reply.headers['content-range']),
+        single(reply.headers['etag']), single(reply.headers['content-type']));
+    } catch (error) {
+      if (this.closed) throw new Error('连接已结束');
+      throw error as Error;
+    }
   }
 
   private async send(url: string, post: boolean, headers: Record<string, string>, body: string, limit: number): Promise<Reply> {
@@ -166,6 +171,9 @@ export class AMDLClient {
       const bytes = response.result instanceof ArrayBuffer ? response.result as ArrayBuffer : new ArrayBuffer(0);
       return new Reply(response.responseCode, bytes, field(names, 'content-range'), field(names, 'etag'),
         field(names, 'content-type'));
+    } catch (error) {
+      if (this.closed) throw new Error('连接已结束');
+      throw error as Error;
     } finally {
       if (this.calls.delete(req)) req.destroy();
     }

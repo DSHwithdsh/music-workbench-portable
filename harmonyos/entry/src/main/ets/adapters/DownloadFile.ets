@@ -1,17 +1,22 @@
 import { util } from '@kit.ArkTS';
-import { deviceInfo } from '@kit.BasicServicesKit';
+import { BusinessError, deviceInfo } from '@kit.BasicServicesKit';
 import { fileIo as fs, fileUri, hash } from '@kit.CoreFileKit';
 import nativeAudio, { AudioInfo, JobOptions } from 'libworkbench.so';
 import { BLOCK_SIZE, ServiceItem } from '../core/Catalog';
-import { downloadFields, DownloadProof, ExportPlan } from '../core/DownloadPlan';
+import { candidateRank, downloadFields, DownloadLayout, DownloadProof, ExportPlan } from '../core/DownloadPlan';
 import { emptyEdits } from '../core/Library';
 import { preset } from '../core/Profiles';
-import { filePath, openFolder, openTrack, recheckOutput, releaseFile } from './Files';
+import { filePath, openFolder, openTrack, recheckOutput, releaseFile, walk } from './Files';
 import { Settings } from './Settings';
 
 // Only API 26 has passed create + unlink on a picked PC document directory.
 // In particular, API 20 allows creating a file but refuses its cleanup.
 export const PRIVATE_BUFFER: boolean = deviceInfo.sdkApiVersion < 26;
+
+class OutputError extends Error {
+  readonly storageFault: boolean = true;
+  constructor(message: string) { super(message); }
+}
 
 export function delay(ms: number): Promise<void> {
   return new Promise<void>((done: () => void) => { setTimeout(done, ms); });
@@ -22,10 +27,14 @@ async function read(fd: number, bytes: number): Promise<ArrayBuffer> {
   let pos = 0;
   while (pos < bytes) {
     const part = pos === 0 ? data : new ArrayBuffer(bytes - pos);
-    const count = await fs.read(fd, part);
-    if (count <= 0 || count > bytes - pos) throw new Error('文件长度不符，请检查存储设备');
-    if (pos) new Uint8Array(data).set(new Uint8Array(part, 0, count), pos);
-    pos += count;
+    try {
+      const count = await fs.read(fd, part);
+      if (count <= 0 || count > bytes - pos) throw new Error('文件长度不符，请检查存储设备');
+      if (pos) new Uint8Array(data).set(new Uint8Array(part, 0, count), pos);
+      pos += count;
+    } catch (error) {
+      throw new Error('无法完整读取文件，请检查存储设备');
+    }
   }
   return data;
 }
@@ -36,21 +45,77 @@ export async function connectionData(uri: string): Promise<ArrayBuffer> {
     const info = await fs.stat(file.fd);
     if (!info.isFile() || info.size < 128 || info.size > 8192) throw new Error('请选择下载服务生成的连接文件');
     return await read(file.fd, info.size);
+  } catch (error) {
+    throw new Error('请选择可以读取的工作台下载服务连接文件');
   } finally {
     await releaseFile(file);
   }
 }
 
 async function checksum(fd: number, size: number, check: () => void): Promise<string> {
-  const sha = hash.createHash('sha256');
-  const stamp = nativeAudio.fileStamp(fd);
-  for (let start = 0; start < size; start += BLOCK_SIZE) {
+  try {
+    const sha = hash.createHash('sha256');
+    const stamp = nativeAudio.fileStamp(fd);
+    for (let start = 0; start < size; start += BLOCK_SIZE) {
+      check();
+      sha.update(await read(fd, Math.min(BLOCK_SIZE, size - start)));
+    }
     check();
-    sha.update(await read(fd, Math.min(BLOCK_SIZE, size - start)));
+    if (nativeAudio.fileStamp(fd) !== stamp) throw new Error('校验期间文件已变化');
+    return sha.digest().toLowerCase();
+  } catch (error) {
+    check();
+    throw new Error('无法完成文件校验，请检查文件是否变化');
   }
-  check();
-  if (nativeAudio.fileStamp(fd) !== stamp) throw new Error('校验期间文件已变化');
-  return sha.digest().toLowerCase();
+}
+
+async function closeDescriptor(fd: number): Promise<void> {
+  try { await fs.close(fd); } catch (_) { /* The descriptor has no persistent owner. */ }
+}
+
+// A batch shares a single read-only walk. Keep only in-memory filenames
+// and sizes. Read the tags of possible matches through no-follow descriptors.
+export class OutputIndex {
+  private sizes: Map<number, string[]> = new Map<number, string[]>();
+  private loaded: boolean = false;
+  private count: number = 0;
+  private notified: boolean = false;
+  limited: boolean = false;
+
+  partial(config: Settings): void {
+    if (this.notified) return;
+    this.notified = true;
+    config.log('部分文件未能查重，无法确认的已有文件均保留');
+  }
+
+  release(): void {
+    this.sizes.clear();
+    this.loaded = false;
+  }
+
+  async paths(root: string, size: number, check: () => void): Promise<string[]> {
+    if (!this.loaded) {
+      const base = filePath(root).replace(/\/+$/, '') + '/';
+      const stopped = (): boolean => {
+        try { check(); } catch (_) { return true; }
+        return this.count >= 10000;
+      };
+      this.sizes.clear();
+      this.count = 0;
+      const unreadable = await walk(root, stopped, async (uri: string, length: number): Promise<void> => {
+        this.count++;
+        const path = filePath(uri);
+        if (length < 44 || !path.startsWith(base)) return;
+        const names = this.sizes.get(length) ?? [];
+        names.push(path.slice(base.length));
+        this.sizes.set(length, names);
+      });
+      check();
+      this.limited = unreadable > 0 || this.count >= 10000;
+      this.loaded = true;
+    }
+    return this.sizes.get(size) ?? [];
+  }
 }
 
 export class Product {
@@ -59,28 +124,36 @@ export class Product {
   readonly stamp: string;
   readonly plan: ExportPlan;
   readonly sha: string;
-  constructor(uri: string, name: string, stamp: string, plan: ExportPlan, sha: string) {
-    this.uri = uri;
+  readonly bytes: number;
+  private readonly root: string;
+  private readonly identity: string;
+
+  constructor(root: string, identity: string, name: string, stamp: string, plan: ExportPlan, sha: string, bytes: number) {
+    this.root = root;
+    this.identity = identity;
+    this.uri = fileUri.getUriFromPath(filePath(root).replace(/\/+$/, '') + '/' + name);
     this.name = name;
     this.stamp = stamp;
     this.plan = plan;
     this.sha = sha;
+    this.bytes = bytes;
   }
 
   async unchanged(check?: () => void): Promise<boolean> {
+    let dir: fs.File | undefined;
+    let fd = -1;
     try {
-      const f = await openTrack(this.uri);
-      try {
-        if (nativeAudio.fileStamp(f.fd) !== this.stamp) return false;
-        if (!check) return true;
-        const st = await fs.stat(f.fd);
-        return st.isFile() && (await checksum(f.fd, st.size, check)) === this.sha &&
-          nativeAudio.fileStamp(f.fd) === this.stamp;
-      } finally {
-        await releaseFile(f);
-      }
+      dir = await openFolder(this.root);
+      if (nativeAudio.directoryKey(dir.fd) !== this.identity) return false;
+      fd = nativeAudio.downloadChild(dir.fd, filePath(this.root).replace(/\/+$/, ''), this.name);
+      if (nativeAudio.fileStamp(fd) !== this.stamp) return false;
+      if (!check) return true;
+      return (await checksum(fd, this.bytes, check)) === this.sha && nativeAudio.fileStamp(fd) === this.stamp;
     } catch (_) {
       return false;
+    } finally {
+      if (fd >= 0) await closeDescriptor(fd);
+      if (dir) await releaseFile(dir);
     }
   }
 }
@@ -102,8 +175,15 @@ export class DownloadFile {
 
   private readonly fill: string[];
 
-  constructor(cfg: Settings, source: ServiceItem) {
-    this.fill = downloadFields(source);
+  private readonly layout: DownloadLayout;
+  private readonly source: ServiceItem;
+  readonly index: OutputIndex;
+
+  constructor(cfg: Settings, source: ServiceItem, index: OutputIndex) {
+    this.layout = new DownloadLayout(source, cfg.folderLayout);
+    this.source = source;
+    this.index = index;
+    this.fill = cfg.fillAfterDownload ? downloadFields(source) : emptyEdits();
     this.destination = cfg.output;
     this.identity = cfg.outputKey;
     this.compression = cfg.compression;
@@ -153,19 +233,27 @@ export class DownloadFile {
 
   async write(data: ArrayBuffer): Promise<void> {
     this.stage('check');
-    let pos = 0;
-    while (pos < data.byteLength) {
-      const written = await fs.write(this.fd, pos ? data.slice(pos) : data);
-      if (written < 1 || written > data.byteLength - pos) throw new Error('写入中断，请检查剩余空间');
-      this.offset += written;
-      pos += written;
+    try {
+      let pos = 0;
+      while (pos < data.byteLength) {
+        const written = await fs.write(this.fd, pos ? data.slice(pos) : data);
+        if (written < 1 || written > data.byteLength - pos) throw new Error('写入中断，请检查剩余空间');
+        this.offset += written;
+        pos += written;
+      }
+    } catch (error) {
+      throw new OutputError('写入中断，请检查目录权限和剩余空间');
     }
     this.stage('check');
   }
 
   async flush(): Promise<void> {
     if (this.fd < 0) return;
-    await fs.fsync(this.fd);
+    try {
+      await fs.fsync(this.fd);
+    } catch (error) {
+      throw new OutputError('无法保存下载进度，请检查存储设备');
+    }
     this.stage('check');
   }
 
@@ -185,39 +273,91 @@ export class DownloadFile {
   }
 
   private proofKey(sha: string, plan: ExportPlan): string {
-    const hashKey = hash.createHash('sha256');
-    const text = this.identity + '\n' + sha + '\n' + plan.mode + '\n' + plan.rate.toString() + '\n' +
-      plan.bits.toString() + '\n' + (plan.mode === 'flac' ? this.compression.toString() : '') + '\n' + plan.stem +
-      (plan.mode === 'receive' ? '' : '\n' + JSON.stringify(this.fill));
-    hashKey.update(new util.TextEncoder().encodeInto(text).buffer as ArrayBuffer);
-    return hashKey.digest().toLowerCase();
+    try {
+      const hashKey = hash.createHash('sha256');
+      const text = this.identity + '\n' + sha + '\n' + plan.mode + '\n' + plan.rate.toString() + '\n' +
+        plan.bits.toString() + '\n' + (plan.mode === 'flac' ? this.compression.toString() : '') + '\n' + plan.stem +
+        (plan.mode === 'receive' ? '' : '\n' + JSON.stringify(this.fill));
+      hashKey.update(new util.TextEncoder().encodeInto(text).buffer as ArrayBuffer);
+      return hashKey.digest().toLowerCase();
+    } catch (error) {
+      throw new Error('无法生成查重记录，请稍后重试');
+    }
   }
 
-  private async product(plan: ExportPlan, name: string, check: () => void): Promise<Product> {
-    const uri = fileUri.getUriFromPath(this.path + '/' + name);
-    const f = await openTrack(uri);
+  private async product(plan: ExportPlan, name: string, check: () => void, expectedSize: number = 0): Promise<Product> {
+    if (!this.dir) throw new Error('请检查输出目录');
+    const fd = nativeAudio.downloadChild(this.dir.fd, this.path, name);
     try {
-      const stamp = nativeAudio.fileStamp(f.fd);
-      const st = await fs.stat(f.fd);
-      if (!st.isFile() || st.size < 44 || st.size > 16 * 1024 * 1024 * 1024) throw new Error('无法确认成品文件');
-      const sha = await checksum(f.fd, st.size, check);
-      if (nativeAudio.fileStamp(f.fd) !== stamp) throw new Error('成品文件已更改');
-      return new Product(uri, name, stamp, plan, sha);
+      const stamp = nativeAudio.fileStamp(fd);
+      const st = await fs.stat(fd);
+      if (!st.isFile() || st.size < 44 || st.size > 16 * 1024 * 1024 * 1024 ||
+        (expectedSize > 0 && expectedSize !== st.size)) throw new Error('无法确认成品文件');
+      const sha = await checksum(fd, st.size, check);
+      if (nativeAudio.fileStamp(fd) !== stamp) throw new Error('成品文件已更改');
+      return new Product(this.destination, this.identity, name, stamp, plan, sha, st.size);
+    } catch (error) {
+      if ((error as BusinessError).code) throw new OutputError('读取成品失败，请检查所选磁盘');
+      throw error as Error;
     } finally {
-      await releaseFile(f);
+      await closeDescriptor(fd);
     }
+  }
+
+  private async candidate(name: string): Promise<number> {
+    if (!this.dir) return 0;
+    let fd = -1;
+    try {
+      fd = nativeAudio.downloadChild(this.dir.fd, this.path, name);
+      const info = await nativeAudio.inspect(fd);
+      return candidateRank(this.source, info.adamId, info.fields[1][0] ?? '', info.fields[0][0] ?? '');
+    } catch (_) {
+      return 0;
+    } finally {
+      if (fd >= 0) await closeDescriptor(fd);
+    }
+  }
+
+  private async compare(plan: ExportPlan, name: string, sha: string, size: number,
+    check: () => void): Promise<Product | undefined> {
+    try {
+      const product = await this.product(plan, name, check, size);
+      if (product.sha === sha && await product.unchanged()) return product;
+    } catch (_) {
+      check();
+    }
+    return undefined;
   }
 
   async duplicate(plan: ExportPlan, sha: string, check: () => void): Promise<Product | undefined> {
     const key = this.proofKey(sha, plan);
     const receipt = this.config.proofs.find((p: DownloadProof) => p.key === key);
-    if (!receipt && plan.mode !== 'receive') return undefined;
-    try {
-      const product = await this.product(plan, plan.name(receipt?.suffix ?? 1), check);
-      const expected = plan.mode === 'receive' ? sha : receipt?.sha;
-      if (product.sha === expected && await product.unchanged()) return product;
-    } catch (_) {
+    const expected = plan.mode === 'receive' ? sha : receipt?.sha;
+    if (!expected) return undefined;
+    const size = plan.mode === 'receive' ? this.source.bytes : (receipt?.bytes ?? 0);
+    const target = this.layout.prefix + plan.name(receipt?.suffix ?? 1);
+    const first = await this.compare(plan, target, expected, size, check);
+    if (first || !size) return first;
+    check();
+    // A previous file may have been renamed or put into an album.
+    const names = await this.index.paths(this.destination, size, check);
+    if (this.index.limited || names.length > 64) this.index.partial(this.config);
+    await this.checkOutput();
+    const matchingId: string[] = [];
+    const matchingName: string[] = [];
+    const others: string[] = [];
+    for (const name of names.slice(0, 64)) {
+      if (name === target || !name.toLowerCase().endsWith(plan.ext)) continue;
       check();
+      const rank = await this.candidate(name);
+      if (rank === 2) matchingId.push(name);
+      else if (rank === 1) matchingName.push(name);
+      else others.push(name);
+    }
+    for (const name of matchingId.concat(matchingName, others)) {
+      check();
+      const found = await this.compare(plan, name, expected, size, check);
+      if (found) return found;
     }
     return undefined;
   }
@@ -233,7 +373,7 @@ export class DownloadFile {
       stamp: info.stamp, mode: plan.mode, stem: plan.stem, compression: this.compression,
       sampleRate: plan.rate, bitDepth: plan.bits, edits: plan.mode === 'receive' ? emptyEdits() : this.fill,
       firstTick: -1, endTick: -1,
-      picture: -1, pictureStamp: '', artistFolder: '', albumFolder: '',
+      picture: -1, pictureStamp: '', delivery: true, artistFolder: this.layout.first, albumFolder: this.layout.second,
       sourcePath: PRIVATE_BUFFER ? '' : this.path + '/MWB-' + this.task + '.part', destinationPath: this.path,
       libraryPath: '', libraryKey: ''
     };
@@ -248,11 +388,12 @@ export class DownloadFile {
     }
     const result = await this.product(plan, this.published, () => {});
     if (plan.mode === 'receive' && result.sha !== sha) throw new Error('成品校验失败，请检查输出目录');
-    const match = / \((\d+)\)$/.exec(result.name.slice(plan.stem.length, -plan.ext.length));
+    const base = result.name.slice(this.layout.prefix.length);
+    const match = / \((\d+)\)$/.exec(base.slice(plan.stem.length, -plan.ext.length));
     const suffix = match ? Number(match[1]) : 1;
-    if (plan.name(suffix) !== result.name || !await result.unchanged()) throw new Error('成品文件已变化');
+    if (this.layout.prefix + plan.name(suffix) !== result.name || !await result.unchanged()) throw new Error('成品文件已变化');
     const key = this.proofKey(sha, plan);
-    const receipt: DownloadProof = { key: key, sha: result.sha, suffix: suffix };
+    const receipt: DownloadProof = { key: key, sha: result.sha, suffix: suffix, bytes: result.bytes };
     this.config.proofs = [receipt].concat(this.config.proofs.filter((p: DownloadProof) => p.key !== key)).slice(0, 56);
     this.config.saveSoon();
     this.published = '';
@@ -267,7 +408,7 @@ export class DownloadFile {
       } catch (_) {
         clean = false;
       }
-      await fs.close(this.fd).catch(() => {});
+      await closeDescriptor(this.fd);
       this.fd = -1;
     }
     if (this.dir) await releaseFile(this.dir);

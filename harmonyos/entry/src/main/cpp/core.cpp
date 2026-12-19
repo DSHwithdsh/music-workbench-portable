@@ -1,4 +1,5 @@
 #include "local_media.h"
+#include <cstring>
 #include <FLAC/format.h>
 #include <taglib.h>
 extern "C" {
@@ -245,6 +246,19 @@ constexpr bool exclusiveMove = false;
 constexpr bool exclusiveMove = true;
 #endif
 
+// Do not pair a new track with someone else's lyrics or metadata. The
+// Windows publisher also treats these adjacent files as name collisions.
+bool sidecarExists(int dir, const std::string& stem, const std::string& suffix)
+{
+    for (const auto& extension : {".lrc", ".LRC", ".ttml", ".TTML", ".txt", ".TXT", ".amdl.json"}) {
+        const auto name = stem + (std::strcmp(extension, ".amdl.json") == 0 ? suffix : "") + extension;
+        struct stat st{};
+        if (fstatat(dir, name.c_str(), &st, AT_SYMLINK_NOFOLLOW) == 0) return true;
+        storageCheck(errno == ENOENT, "无法核对同名歌词或下载记录");
+    }
+    return false;
+}
+
 std::string copyAndCommit(const Request& req, int dir, int source, const std::string& suffix, Control& control,
                           const std::function<void()>& check, bool archive)
 {
@@ -255,9 +269,11 @@ std::string copyAndCommit(const Request& req, int dir, int source, const std::st
     const bool atomic = exclusiveMove && !req.directCreate;
     const int limit = archive ? 1 : 1000;
     for (int i = 0; i < limit; ++i) {
-        const auto name = req.stem + (i == 0 ? "" : " (" + std::to_string(i + 1) + ")") + suffix;
+        const auto base = req.stem + (i == 0 ? "" : " (" + std::to_string(i + 1) + ")");
+        const auto name = base + suffix;
         checkDestination(req);
         check();
+        if (req.delivery && sidecarExists(dir, base, suffix)) continue;
         if (atomic) {
             struct stat existing{};
             if (fstatat(dir, name.c_str(), &existing, AT_SYMLINK_NOFOLLOW) == 0) continue;
@@ -298,6 +314,7 @@ std::string copyAndCommit(const Request& req, int dir, int source, const std::st
             checkDestination(req);
             check();
             storageCheck(stillOwned(dir, created, out.get()), "输出文件已移走或被替换，请检查目录");
+            if (req.delivery) storageCheck(!sidecarExists(dir, base, suffix), "保存期间出现了同名歌词或下载记录");
             control.committed();
             return name;
         } catch (...) {
@@ -346,7 +363,28 @@ std::string archiveCopy(const Request& req, const Info& input, Control& control)
 std::string publish(const Request& req, int staged, const std::string& extension, Control& control)
 {
     validateName(req.stem);
-    return copyAndCommit(req, req.destinationDir, staged, extension, control, [&] { ensureUnchanged(req); }, false);
+    if (!req.delivery || (req.folders[0].empty() && req.folders[1].empty())) {
+        return copyAndCommit(req, req.destinationDir, staged, extension, control, [&] { ensureUnchanged(req); }, false);
+    }
+    // Use one component for flat_album and two for artist_album. Neither
+    // arbitrary service paths nor untrusted slash-containing names reach mkdirat.
+    const auto& first = req.folders[0];
+    const auto& second = req.folders[1];
+    validateName(first);
+    if (!second.empty()) validateName(second);
+    const auto root = req.destinationDir;
+    checkDestination(req);
+    OwnedFd parent(archiveFolder(root, first));
+    storageCheck(sameFolder(root, first, parent.get()), "艺人目录已变化");
+    OwnedFd album(second.empty() ? -1 : archiveFolder(parent.get(), second));
+    const int target = second.empty() ? parent.get() : album.get();
+    auto check = [&] {
+        storageCheck(sameFolder(root, first, parent.get()) &&
+            (second.empty() || sameFolder(parent.get(), second, target)), "下载目录已变化，请重新选择");
+        ensureUnchanged(req);
+    };
+    const auto relative = first + "/" + (second.empty() ? "" : second + "/");
+    return relative + copyAndCommit(req, target, staged, extension, control, check, false);
 }
 
 // Decode once into a private PCM file when required. The normal FLAC/ALAC
@@ -434,6 +472,42 @@ std::string convertAudio(const Request& req, const Info& input, int out, Control
     return aac ? ".m4a" : ".mp3";
 }
 } // namespace
+
+namespace {
+int readChild(int parent, const std::string& relative, size_t start, int depth)
+{
+    require(depth <= 32, "曲目目录层级过深");
+    const auto slash = relative.find('/', start);
+    const bool last = slash == std::string::npos;
+    const auto name = relative.substr(start, last ? std::string::npos : slash - start);
+    require(!name.empty() && name.front() != '.' && name.size() <= 255 &&
+        name.find('\0') == std::string::npos && name.find('\\') == std::string::npos &&
+        name != "tag-backups", "曲目相对位置无效");
+    const int flags = O_NOFOLLOW | O_CLOEXEC | O_RDONLY | (last ? O_NONBLOCK : O_DIRECTORY);
+    OwnedFd next(openat(parent, name.c_str(), flags));
+    require(next.get() >= 0, "无法打开已有曲目");
+    if (last) {
+        require(S_ISREG(fileStatus(next.get()).st_mode) && stillOwned(parent, name, next.get()),
+                "已有曲目已变化");
+        return next.release();
+    }
+    OwnedFd result(readChild(next.get(), relative, slash + 1, depth + 1));
+    require(sameFolder(parent, name, next.get()), "曲目所在目录已变化");
+    return result.release();
+}
+} // namespace
+
+int downloadChild(int directory, const std::string& path, const std::string& relative)
+{
+    Request dest{};
+    dest.destinationDir = directory;
+    dest.destinationPath = path;
+    checkDestination(dest);
+    require(relative.size() <= 4096, "曲目路径过长");
+    OwnedFd file(readChild(directory, relative, 0, 0));
+    checkDestination(dest);
+    return file.release();
+}
 
 int downloadStage(int directory, const std::string& path, const std::string& id,
                   int fd, int64_t bytes, const std::string& action)

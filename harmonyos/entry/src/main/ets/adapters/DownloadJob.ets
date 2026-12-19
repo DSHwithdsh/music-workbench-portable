@@ -6,7 +6,7 @@ import { ExportPlan, plans } from '../core/DownloadPlan';
 import { fileSize } from '../core/Library';
 import { preset } from '../core/Profiles';
 import { AMDLClient, RemoteTask } from './AMDLClient';
-import { DownloadFile, Product, delay } from './DownloadFile';
+import { DownloadFile, OutputIndex, Product, delay } from './DownloadFile';
 import { Settings } from './Settings';
 
 interface NativeError extends Error {
@@ -44,10 +44,10 @@ export class DownloadJob {
   @Trace canRetry: boolean = false;
   @Trace clean: boolean = true;
 
-  constructor(client: AMDLClient, item: ServiceItem, modes: string[], config: Settings) {
+  constructor(client: AMDLClient, item: ServiceItem, modes: string[], config: Settings, index: OutputIndex) {
     this.file = item;
     this.client = client;
-    this.output = new DownloadFile(config, item);
+    this.output = new DownloadFile(config, item, index);
     this.outputs = plans(item, modes);
     this.config = config;
     this.skip = config.skipExisting;
@@ -296,11 +296,12 @@ export class DownloadJob {
           (error as BusinessError).code ? '文件访问失败，请检查目录和剩余空间' : problem.message || '请重试';
         this.canRetry = true;
       }
-      if (problem.storageFault || checking) this.message = '请检查所选存储设备和目录权限';
+      if (checking || (problem.storageFault && !problem.message)) this.message = '请检查所选存储设备和目录权限';
       // A failed integrity check must start at byte zero. Network interruption
       // keeps the descriptor and exact offset for retry in the current session.
       if (!unsafe && !this.stop && this.canRetry && !this.needsAck &&
-        (this.output.offset === this.file.bytes || checking || problem.storageFault || (error as BusinessError).code)) {
+        (this.output.offset === this.file.bytes || (this.output.offset === 0 && this.task?.state === 'ready') ||
+          checking || problem.storageFault || (error as BusinessError).code)) {
         await this.cleanup();
         this.bytes = 0;
         this.progress = 0;

@@ -43,7 +43,10 @@ func (lib *library) importCollection(in io.Reader) error {
 	}
 	var list struct {
 		Header struct {
-			ID   string `json:"id"`
+			ID         string `json:"id"`
+			Attributes struct {
+				Artist string `json:"artistName"`
+			} `json:"attributes"`
 			Type string `json:"type"`
 		} `json:"albumData"`
 		Tracks []struct {
@@ -107,6 +110,8 @@ func (lib *library) importCollection(in io.Reader) error {
 					continue
 				}
 				a.AlbumID = group.ID
+				textIfEmpty(&a.AlbumArtist, track.Attributes.AlbumArtist)
+				textIfEmpty(&a.AlbumArtist, group.Attributes.Artist)
 			}
 			if d := track.Relationships.Artists.Data; len(d) > 0 && decimal.MatchString(d[0].ID) && a.ArtistID == "" {
 				a.ArtistID = d[0].ID

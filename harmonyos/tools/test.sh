@@ -29,10 +29,13 @@ node "$tsc" --strict --skipLibCheck --target ES2020 --module commonjs --outDir "
 if [[ -n "${MWB_REFERENCE_ROOT:-}" ]]; then
   python3 "$MWB_REFERENCE_ROOT/harmonyos/tests/reference_rules.py" > "$out/reference.json"
   python3 "$MWB_REFERENCE_ROOT/harmonyos/tests/reference_downloads.py" > "$out/download-reference.json"
+  python3 "$MWB_REFERENCE_ROOT/harmonyos/tests/reference_publish.py" > "$out/publish-reference.json"
+  node tests/publish.mjs "$out/rules" "$out/publish-reference.json"
   node tests/download.mjs "$out/rules" "$out/download-reference.json"
   node tests/rules.mjs "$out/rules" "$out/reference.json"
 else
   node tests/download.mjs "$out/rules"
+  node tests/publish.mjs "$out/rules"
   node tests/rules.mjs "$out/rules"
 fi
 if [[ "${MWB_LONG_TEST:-}" == 1 ]]; then

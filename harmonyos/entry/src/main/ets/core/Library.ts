@@ -5,6 +5,7 @@ export const FIELD_NAMES: string[] =
 export interface Details {
   stamp: string;
   format: string;
+  adamId?: string;
   sampleRate: number;
   bits: number;
   channels: number;

@@ -2,10 +2,12 @@ import { LengthMetrics } from '@kit.ArkUI';
 import { Workspace } from '../core/Workspace';
 import { Downloads } from '../adapters/Downloads';
 import { PRIVATE_BUFFER } from '../adapters/DownloadFile';
+import { folderName } from '../adapters/Files';
 import { CATEGORIES, EXPORT_TYPES, ServiceItem, serviceQuality } from '../core/Catalog';
+import { DownloadLayout, ExportPlan, plans } from '../core/DownloadPlan';
 import { fileSize, two } from '../core/Library';
 import { Preset } from '../core/Profiles';
-import { Action, Caption, Heading, InfoBadge, OutputFolder } from './Controls';
+import { Action, Caption, Heading, InfoBadge } from './Controls';
 import { AMDLConnection } from './AMDLConnection';
 
 @ComponentV2
@@ -164,6 +166,26 @@ export struct DownloadPage {
     } })
   }
 
+  private preview(): string {
+    const song = this.downloads.chosen[0];
+    if (!song || !this.downloads.modes.length) return '';
+    try {
+      const layout = new DownloadLayout(song, this.model.settings.folderLayout);
+      const names = plans(song, this.downloads.modes).map((p: ExportPlan) => p.name(1));
+      return '首曲预览  ' + layout.prefix + names.join('、');
+    } catch (_) {
+      return '所选格式不适用于这首歌，请选择原文件';
+    }
+  }
+
+  @Builder
+  layoutMode(name: string, id: string) {
+    Action({ label: name, primary: this.model.settings.folderLayout === id, run: () => {
+      this.model.settings.folderLayout = id;
+      this.model.settings.saveSoon();
+    } })
+  }
+
   @Builder
   review() {
     Column({ space: 12 }) {
@@ -184,10 +206,30 @@ export struct DownloadPage {
                 this.mode(item.title, item.id)
               }, (item: Preset) => item.id)
             }.width('100%')
-            Text('转码副本只补全空白标签，保留已有封面。AAC 和 MP3 音源只能保存原文件。')
-              .fontColor($r('app.color.muted')).fontSize(14).lineHeight(22)
+            Caption({ value: 'AAC 和 MP3 音源只能保存原文件。原文件保留全部原始内容。' })
+            Divider().color($r('app.color.line'))
+            Flex({ wrap: FlexWrap.Wrap, alignItems: ItemAlign.Center,
+              space: { main: LengthMetrics.vp(8), cross: LengthMetrics.vp(8) } }) {
+              Text('保存方式').fontSize(15).fontColor($r('app.color.ink')).margin({ right: 8 })
+              this.layoutMode('艺人 / 专辑', 'artist_album')
+              this.layoutMode('艺人 - 专辑', 'flat_album')
+              this.layoutMode('直接保存', 'flat')
+            }.width('100%')
+            if (this.downloads.modes.length) {
+              Text(this.preview()).fontSize(14).lineHeight(21).fontColor($r('app.color.muted'))
+                .maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis }).id('dlPreview')
+            }
             Row({ space: 12 }) {
-              Text('跳过内容一致的已有文件').fontSize(15).fontColor($r('app.color.ink')).layoutWeight(1)
+              Text('转码后补全空白标签').fontSize(15).fontColor($r('app.color.ink')).layoutWeight(1)
+              Toggle({ type: ToggleType.Switch, isOn: this.model.settings.fillAfterDownload })
+                .id('dlFill').selectedColor($r('app.color.action')).accessibilityText('转码后补全空白标签')
+                .onChange((value: boolean) => {
+                  this.model.settings.fillAfterDownload = value;
+                  this.model.settings.saveSoon();
+                })
+            }.width('100%')
+            Row({ space: 12 }) {
+              Text('在输出目录及子目录中跳过内容一致的文件').fontSize(15).fontColor($r('app.color.ink')).layoutWeight(1)
               Toggle({ type: ToggleType.Switch, isOn: this.model.settings.skipExisting })
                 .selectedColor($r('app.color.action')).accessibilityText('跳过已有文件').onChange((value: boolean) => {
                   this.model.settings.skipExisting = value;
@@ -200,15 +242,22 @@ export struct DownloadPage {
               fileSize(this.downloads.chosen.reduce((size: number, file: ServiceItem) => Math.max(size, file.bytes), 0)) +
               '。转码另需临时空间，成品保存到所选目录。' })
           }
-          OutputFolder({ model: this.model })
           if (this.downloads.failure) {
             this.status()
           }
         }.width('100%')
       }.layoutWeight(1).width('100%').align(Alignment.TopStart)
       Row({ space: 10 }) {
-        Caption({ value: this.downloads.modes.length ? '已选 ' + this.downloads.modes.length.toString() + ' 种输出' : '请选择输出格式' })
-        Blank()
+        SymbolGlyph($r('sys.symbol.folder')).fontSize(19).fontColor([$r('app.color.accent')])
+        Column({ space: 3 }) {
+          Text(this.model.settings.output ? folderName(this.model.settings.output) :
+            (this.model.settings.unavailableOutput ? '原目录不可用，请重新选择' : '选择输出目录'))
+            .fontColor($r('app.color.ink')).fontSize(15).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+          Caption({ value: this.downloads.modes.length ? '已选 ' + this.downloads.modes.length.toString() +
+            ' 种输出 · 同名自动编号' : '请选择输出格式' })
+        }.layoutWeight(1).alignItems(HorizontalAlign.Start)
+        Action({ label: this.model.settings.output ? '更换目录' : '选择目录', run: () => { this.model.chooseOutput(); },
+          available: !this.model.writing && !this.model.picking })
         Action({ label: '开始下载', primary: true, run: () => this.downloads.enqueue(),
           available: !!this.downloads.modes.length && !!this.model.settings.output && !this.model.picking })
       }.width('100%')

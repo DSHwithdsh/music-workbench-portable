@@ -2,6 +2,9 @@
 #include <fileref.h>
 #include <flacproperties.h>
 #include <mp4properties.h>
+#include <mp4file.h>
+#include <mp4tag.h>
+#include <mp4item.h>
 #include <mpegproperties.h>
 #include <opusproperties.h>
 #include <tfilestream.h>
@@ -122,6 +125,24 @@ Info inspect(int fd)
     info.bitrate = audio->bitrate();
     require(info.channels > 0 && info.sampleRate > 0 && info.durationMs > 0, "音频流为空或已损坏");
     const auto props = source.file.properties();
+    // Windows music_library.py prefers cnID, then adamId / TXXX:adamId.
+    // A catalogue identifier is only a candidate for a digest comparison.
+    if (auto* mp4 = dynamic_cast<TagLib::MP4::File*>(source.file.file())) {
+        if (mp4->tag() && mp4->tag()->contains("cnID")) {
+            const auto id = mp4->tag()->item("cnID").toLongLong();
+            if (id > 0) info.adamId = std::to_string(id);
+        }
+    }
+    for (const char* key : {"CNID", "ADAMID", "TXXX:ADAMID"}) {
+        if (!info.adamId.empty()) break;
+        for (const auto& entry : props.value(key)) {
+            auto id = entry.to8Bit(true);
+            if (!id.empty() && id.size() <= 20 && id.find_first_not_of("0123456789") == std::string::npos) {
+                info.adamId = std::move(id);
+                break;
+            }
+        }
+    }
     for (size_t i = 0; i < FieldCount; ++i) {
         size_t length = 0;
         for (const auto& value : props.value(Fields[i])) {

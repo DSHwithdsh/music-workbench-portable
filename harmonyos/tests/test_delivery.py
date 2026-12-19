@@ -64,6 +64,45 @@ def check(binary, root):
     assert original_tags.splitlines()[1:] == after_tags.splitlines()[1:]
     assert original_tags.splitlines()[0].split()[-2:] == after_tags.splitlines()[0].split()[-2:]
     print("PASS download transcode fills blanks and keeps existing multi-values, title and cover")
+    # Same source and name, three Windows layouts. Do not inherit lyrics or
+    # reports from an existing track, including a conflict discovered late.
+    for policy in [False, True]:
+        library = root / ("direct" if policy else "atomic")
+        library.mkdir()
+        for first, second in [("合成艺人", "专辑 # 1"), ("合成艺人 - 专辑 # 1", ""), ("", "")]:
+            dest = library / first / second
+            dest.mkdir(parents=True, exist_ok=True)
+            for pos, side in enumerate([".lrc", ".ttml", ".txt", ".wav.amdl.json", ".LRC"], 1):
+                suffix = "" if pos == 1 else f" ({pos})"
+                (dest / ("原标题" + suffix + side)).write_text("keep")
+            saved = execute("download", source, library, "原标题", "receive", first, second, direct=policy)
+            assert saved == str((dest / "原标题 (6).wav").relative_to(library))
+            assert (library / saved).read_bytes() == original
+            assert int(execute("read-child", library, saved)) == len(original)
+            assert execute("download", source, library, "原标题", "receive", first, second,
+                           direct=policy) == saved.replace("(6)", "(7)")
+            converted = execute("download", source, library, "无损", "flac", first, second, direct=policy)
+            assert (library / converted).is_file() and (library / converted).parent == dest
+            for child in dest.iterdir():
+                if child.is_file() and child.suffix.lower() in {".lrc", ".txt", ".ttml", ".json"}:
+                    assert child.read_text() == "keep"
+        (library / "alias").symlink_to(root, target_is_directory=True)
+        (library / "copy.wav").symlink_to(source)
+        for bad in ["alias/源.wav", "../源.wav", "copy.wav", "/源.wav", "./copy.wav",
+                    ".staging/test.wav", "合成艺人/../copy.wav", "合成艺人", "tag-backups/源.wav"]:
+            execute("read-child", library, bad, ok=False)
+        for outer, inner in [("alias", ""), ("", "专辑"), ("..", ""), ("A", "../X"),
+                             ("x/y", ""), ("ok", ".staging"), (".", "other")]:
+            execute("download", source, library, "bad", "receive", outer, inner, direct=policy, ok=False)
+        assert not (root / "bad.wav").exists()
+    tagged = folder / "含编号.flac"
+    data = enriched.read_bytes()
+    assert b"CUSTOM=keep me" in data
+    tagged.write_bytes(data.replace(b"CUSTOM=keep me", b"ADAMID=1234567"))
+    assert execute("catalog-id", tagged) == "1234567"
+    tagged.write_bytes(data.replace(b"CUSTOM=keep me", b"ADAMID=invalid"))
+    assert execute("catalog-id", tagged) == ""
+    print("PASS layouts, sidecar collisions, existing-file traversal and catalogue identifiers")
     assert source.read_bytes() == original
     print("PASS download staging (anonymous and selected folder), identity, length, collision, replacement and byte-identical WAV/FLAC/ALAC")
 

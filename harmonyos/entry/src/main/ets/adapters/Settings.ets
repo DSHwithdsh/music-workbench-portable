@@ -1,4 +1,4 @@
-import { decodeProofs, DownloadProof, encodeProofs } from '../core/DownloadPlan';
+import { decodeProofs, DownloadProof, encodeProofs, storedLayout } from '../core/DownloadPlan';
 import { STORES } from '../core/Catalog';
 import { Immersive } from './Immersive';
 import { common, ConfigurationConstant } from '@kit.AbilityKit';
@@ -35,6 +35,8 @@ export class Settings {
   @Trace showNotes: boolean = false;
   @Trace storefront: string = 'us';
   @Trace skipExisting: boolean = true;
+  @Trace folderLayout: string = 'artist_album';
+  @Trace fillAfterDownload: boolean = false;
   @Trace guideSeen: boolean = true;
   @Trace writeFailed: boolean = false;
   @Trace recovery: Interrupted[] = [];
@@ -72,7 +74,11 @@ export class Settings {
       this.showNotes = p.getSync('harmonyos_last_seen', '') !== VERSION;
       const store = p.getSync('storefront', 'us');
       if (typeof store === 'string' && STORES.includes(store)) this.storefront = store;
+      const priorDownloads = p.hasSync('skip_existing_downloads');
       this.skipExisting = p.getSync('skip_existing_downloads', true) === true;
+      const layout = p.getSync('folder_layout', '');
+      this.folderLayout = storedLayout(typeof layout === 'string' ? layout : '', priorDownloads);
+      this.fillAfterDownload = p.getSync('auto_tag_after_download', priorDownloads) === true;
       // Upgrades from builds that predate this guide must not block existing libraries or recovery.
       this.guideSeen = p.getSync('harmonyos_guide_seen', p.hasSync('theme') || p.hasSync('harmonyos_last_seen')) !== false;
       const proofs = p.getSync('download_receipts_v1', '');
@@ -149,6 +155,8 @@ export class Settings {
       p.putSync('download_receipts_v1', encodeProofs(this.proofs));
       p.putSync('storefront', this.storefront);
       p.putSync('skip_existing_downloads', this.skipExisting);
+      p.putSync('folder_layout', this.folderLayout);
+      p.putSync('auto_tag_after_download', this.fillAfterDownload);
       p.putSync('harmonyos_guide_seen', this.guideSeen);
       p.putSync('theme', this.theme);
       p.putSync('local_statistics', this.statistics);

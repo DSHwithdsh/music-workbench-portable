@@ -44,7 +44,7 @@
 | --- | --- |
 | [apple_music_ui.py · collection_tracks / resolve_download_items](https://github.com/DSHwithdsh/music-workbench-portable/blob/95dc59f41551221fd5b7d5ae0a5c0f763698c027/src/apple_music_ui.py#L81-L168) | 先查 Apple 目录，点击专辑可展开。链接查询保留整张专辑的 ID，独立服务可以读取 `albumData` 和 `tracks[].trackData` 补齐已知文件的归属。只选有文件的歌曲，支持局部专辑，按曲目排队。服务没有文件的部分不会凭公开目录创建空任务 |
 | [music_core.py · parse_links / download_item](https://github.com/DSHwithdsh/music-workbench-portable/blob/95dc59f41551221fd5b7d5ae0a5c0f763698c027/src/music_core.py#L296-L334) | 保留分享链接、Markdown、多行、地区、单曲参数及去重规则。鸿蒙按地区、类型和编号去重，额外支持服务内的艺人查询。桌面两端解析函数对 33 个共同输入分别生成预期值 |
-| [find_library_duplicates / Pipeline.prepare_downloads](https://github.com/DSHwithdsh/music-workbench-portable/blob/95dc59f41551221fd5b7d5ae0a5c0f763698c027/src/music_core.py#L337-L368) | Windows 支持按编号、归一化艺人和歌名、完整曲序查找候选。鸿蒙先限于已选输出目录，结合原件或近期成品摘要回读核实。没有仅读文件名就跳过，也没有实现跨任意库的同一性推断 |
+| [find_library_duplicates / Pipeline.prepare_downloads](https://github.com/DSHwithdsh/music-workbench-portable/blob/95dc59f41551221fd5b7d5ae0a5c0f763698c027/src/music_core.py#L337-L368) | Windows 支持按编号、归一化艺人和歌名、完整曲序查找候选。鸿蒙按单曲检查选定输出树中的同长度文件，编号、艺人和标题用于排序，以原件或近期成品摘要回读核实。没有仅读文件名就跳过，也没有实现跨任意库的同一性推断 |
 | [parse_download_line / failed_download_urls](https://github.com/DSHwithdsh/music-workbench-portable/blob/95dc59f41551221fd5b7d5ae0a5c0f763698c027/src/music_core.py#L369-L448) | 服务以结构化任务状态和实际接收字节驱动 UI。仅重试失败曲目，回执失败重核成品。与旧 CLI 文本解析保持接口隔离 |
 | [Pipeline.after_download](https://github.com/DSHwithdsh/music-workbench-portable/blob/95dc59f41551221fd5b7d5ae0a5c0f763698c027/src/music_core.py#L1050) | 一次收取后可生成多种输出，原文件按字节保留。转码只补缺失的标签，保留多值和封面。成品可加入音乐库再归档。未自动联网补词、自动上传或接入服务器助手 |
 

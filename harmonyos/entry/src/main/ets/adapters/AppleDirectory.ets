@@ -114,6 +114,9 @@ export class AppleDirectory {
       }
       const raw = util.TextDecoder.create('utf-8').decodeToString(new Uint8Array(response.result as ArrayBuffer));
       return storeRows(raw, country);
+    } catch (error) {
+      if ((error as Error).message === '目录暂时限制访问，请稍后再试') throw error as Error;
+      throw new Error('Apple 曲库暂时连不上，请检查网络或稍后再试');
     } finally {
       const i = this.active.indexOf(req);
       if (i !== -1) {
@@ -193,17 +196,21 @@ export class AppleDirectory {
       let rows: RecordItem[] = [];
       if (!ref && category === 0) {
         let completed = 0;
+        let limited = false;
         for (const part of [1, 2]) {
           try {
             const page = await this.read(catalogueURL(term, country, part), country);
             rows = rows.concat(page);
             completed++;
-          } catch (_) {
+          } catch (error) {
+            limited = limited || (error as Error).message === '目录暂时限制访问，请稍后再试';
             // A failed collection request must not hide a successful song search.
           }
           if (generation !== this.generation) return;
         }
-        if (!completed || (completed !== 2 && !rows.length)) throw new Error('无法查询目录');
+        if (!completed || (completed !== 2 && !rows.length)) {
+          throw new Error(limited ? '目录暂时限制访问，请稍后再试' : '无法查询目录');
+        }
       } else {
         rows = await this.read(catalogueURL(term, country, category, ref), country);
       }
@@ -224,10 +231,11 @@ export class AppleDirectory {
       if (this.parent?.ref.kind === 'album' && this.parent.count && this.parent.count !== rows.length) {
         this.message = '专辑共 ' + this.parent.count.toString() + ' 首，当前显示 ' + rows.length.toString() + ' 首';
       }
-    } catch (_) {
+    } catch (error) {
       if (generation !== this.generation) return;
       this.error = true;
-      this.message = 'Apple 曲库暂时连不上，请检查网络或稍后再试';
+      this.message = (error as Error).message === '目录暂时限制访问，请稍后再试' ?
+        '目录暂时限制访问，请稍后再试' : 'Apple 曲库暂时连不上，请检查网络或稍后再试';
     } finally {
       if (generation === this.generation) this.busy = false;
     }

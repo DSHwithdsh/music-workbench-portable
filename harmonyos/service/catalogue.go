@@ -36,20 +36,21 @@ var (
 )
 
 type metadata struct {
-	Title    string `json:"title"`
-	Artist   string `json:"artist"`
-	Album    string `json:"album"`
-	SongID   string `json:"adamId"`
-	AlbumID  string `json:"collectionId"`
-	ArtistID string `json:"artistId"`
-	Playlist string `json:"playlistId"`
-	Country  string `json:"country"`
-	Track    int    `json:"track"`
-	Disc     int    `json:"disc"`
-	Format   string `json:"format"`
-	Rate     int    `json:"sampleRate"`
-	Bits     int    `json:"bitDepth"`
-	Size     int64  `json:"bytes"`
+	Title       string `json:"title"`
+	Artist      string `json:"artist"`
+	Album       string `json:"album"`
+	AlbumArtist string `json:"albumArtist,omitempty"`
+	SongID      string `json:"adamId"`
+	AlbumID     string `json:"collectionId"`
+	ArtistID    string `json:"artistId"`
+	Playlist    string `json:"playlistId"`
+	Country     string `json:"country"`
+	Track       int    `json:"track"`
+	Disc        int    `json:"disc"`
+	Format      string `json:"format"`
+	Rate        int    `json:"sampleRate"`
+	Bits        int    `json:"bitDepth"`
+	Size        int64  `json:"bytes"`
 }
 type listing struct {
 	metadata
@@ -157,12 +158,12 @@ func (lib *library) search(q requestFilter) page {
 		if !matched {
 			continue
 		}
-		text := t.Title + " " + t.Artist + " " + t.Album
+		text := t.Title + " " + t.Artist + " " + t.Album + " " + t.AlbumArtist
 		switch q.Kind {
 		case "song":
 			text = t.Title
 		case "artist":
-			text = t.Artist
+			text = t.Artist + " " + t.AlbumArtist
 		case "album":
 			text = t.Album
 		}
@@ -214,6 +215,7 @@ func (lib *library) add(a *asset) error {
 	a.Title = clean(a.Title)
 	a.Artist = clean(a.Artist)
 	a.Album = clean(a.Album)
+	a.AlbumArtist = clean(a.AlbumArtist)
 	if len(lib.tracks) >= maxEntries || a.Title == "" || !allowedFormat[a.Format] ||
 		a.Size < 44 || a.Size > maxBytes || a.Disc < 0 || a.Disc > 9999 || a.Track < 0 || a.Track > 99999 ||
 		a.Rate < 0 || a.Rate > 768000 || a.Bits < 0 || a.Bits > 64 ||
@@ -347,11 +349,12 @@ func (lib *library) scan() error {
 type amItem struct {
 	ID         string `json:"id"`
 	Attributes struct {
-		Name   string `json:"name"`
-		Artist string `json:"artistName"`
-		Album  string `json:"albumName"`
-		Disc   int    `json:"discNumber"`
-		Track  int    `json:"trackNumber"`
+		Name        string `json:"name"`
+		Artist      string `json:"artistName"`
+		Album       string `json:"albumName"`
+		AlbumArtist string `json:"albumArtistName"`
+		Disc        int    `json:"discNumber"`
+		Track       int    `json:"trackNumber"`
 	} `json:"attributes"`
 	Relationships struct {
 		Artists struct {
@@ -390,6 +393,10 @@ func (lib *library) events(in io.Reader) error {
 		}
 		a := ev.Track.Attributes
 		m := metadata{SongID: ev.Track.ID, Title: a.Name, Artist: a.Artist, Album: a.Album, Track: a.Track, Disc: a.Disc, AlbumID: ev.Album.ID, Playlist: ev.Playlist.ID}
+		m.AlbumArtist = a.AlbumArtist
+		if m.AlbumArtist == "" && ev.Album.ID != "" {
+			m.AlbumArtist = ev.Album.Attributes.Artist
+		}
 		if m.Album == "" {
 			m.Album = ev.Album.Attributes.Name
 		}

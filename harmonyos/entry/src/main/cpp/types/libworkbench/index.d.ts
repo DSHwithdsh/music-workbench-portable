@@ -1,6 +1,7 @@
 export interface AudioInfo {
   stamp: string;
   format: string;
+  adamId: string;
   sampleRate: number;
   bits: number;
   channels: number;
@@ -13,6 +14,7 @@ export interface AudioInfo {
 
 export const versions: () => string;
 export const encoders: () => Promise<number>;
+export const downloadChild: (directory: number, path: string, relative: string) => number;
 export const downloadStage: (directory: number, path: string, id: string, fd: number,
   bytes: number, action: string) => number;
 export const fileStamp: (fd: number) => string;
@@ -33,6 +35,7 @@ export interface JobOptions {
   endTick: number;
   picture: number;
   pictureStamp: string;
+  delivery: boolean;
   artistFolder: string;
   albumFolder: string;
   sourcePath: string;

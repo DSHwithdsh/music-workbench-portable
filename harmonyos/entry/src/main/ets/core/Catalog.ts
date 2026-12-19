@@ -183,6 +183,7 @@ export function catalogueURL(term: string, country: string, category: number, re
 }
 
 export interface ServiceItem {
+  albumArtist?: string;
   asset_id: string;
   title: string;
   artist: string;
@@ -239,6 +240,7 @@ export function servicePage(raw: string, offset: number, refs: Reference[]): Ser
   for (const a of data.items) {
     if (!a || typeof a.asset_id !== 'string' || !/^[0-9a-f]{32}$/.test(a.asset_id) || seen.has(a.asset_id) ||
       !Number.isInteger(a.bytes) || a.bytes < 44 || a.bytes > MAX_AUDIO || !EXPORT_TYPES.includes(a.format) ||
+      (a.albumArtist !== undefined && typeof a.albumArtist !== 'string') ||
       !label(a.title) || typeof a.artist !== 'string' || typeof a.album !== 'string' ||
       !Number.isInteger(a.disc) || a.disc < 0 || a.disc > 9999 ||
       !Number.isInteger(a.track) || a.track < 0 || a.track > 99999 ||
@@ -250,6 +252,7 @@ export function servicePage(raw: string, offset: number, refs: Reference[]): Ser
     a.title = label(a.title);
     a.artist = label(a.artist);
     a.album = label(a.album);
+    if (a.albumArtist !== undefined) a.albumArtist = label(a.albumArtist);
     seen.add(a.asset_id);
   }
   return data;

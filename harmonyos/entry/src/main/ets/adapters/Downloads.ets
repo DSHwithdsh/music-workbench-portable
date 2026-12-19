@@ -2,7 +2,7 @@ import { BusinessError } from '@kit.BasicServicesKit';
 import { appendDraft, canonical, Reference, references, ServiceItem } from '../core/Catalog';
 import { defaultChoice, plans, trackOrder } from '../core/DownloadPlan';
 import { AMDLClient } from './AMDLClient';
-import { delay } from './DownloadFile';
+import { delay, OutputIndex } from './DownloadFile';
 import { DownloadJob } from './DownloadJob';
 import { Settings } from './Settings';
 
@@ -250,6 +250,7 @@ export class Downloads {
       return;
     }
     const batch: DownloadJob[] = [];
+    const index = new OutputIndex();
     let duplicates = 0;
     let unsupported = 0;
     for (const item of items) {
@@ -259,7 +260,7 @@ export class Downloads {
       }
       try {
         plans(item, this.modes);
-        batch.push(new DownloadJob(client, item, this.modes, this.config));
+        batch.push(new DownloadJob(client, item, this.modes, this.config, index));
       } catch (_) {
         unsupported++;
       }
@@ -290,6 +291,9 @@ export class Downloads {
       if (job.canRetry && !this.closed) await this.checkAfterFailure?.();
     } finally {
       this.current = undefined;
+      if (!this.jobs.some((other: DownloadJob) => other.output.index === job.output.index && other.state === '等待中')) {
+        job.output.index.release();
+      }
     }
     if (this.closed || this.actions) return;
     if (this.client && !this.client.active) await this.expired();

@@ -21,6 +21,12 @@ int run(int argc, char** argv)
     const std::string operation = argv[1];
     const int source = open(argv[2], O_RDONLY | O_NOFOLLOW);
     if (source < 0) throw std::runtime_error("cannot open source");
+    if (operation == "read-child" && argc == 4) {
+        mw::OwnedFd dir(source);
+        mw::OwnedFd file(mw::downloadChild(dir.get(), argv[2], argv[3]));
+        std::cout << mw::fileStatus(file.get()).st_size << "\n";
+        return 0;
+    }
     if (operation == "test-part" && argc == 5) {
         const std::string root = argv[2], id = argv[3], action = argv[4];
         const std::string path = root + "/MWB-" + id + ".part";
@@ -106,6 +112,11 @@ int run(int argc, char** argv)
         return 0;
     }
     auto info = mw::inspect(source);
+    if (operation == "catalog-id") {
+        std::cout << info.adamId << "\n";
+        close(source);
+        return 0;
+    }
     if (operation == "inspect") {
         std::cout << info.format << " " << info.sampleRate << " " << info.bits << " " << info.channels
                   << " " << info.durationMs << " " << info.covers << " " << mw::cover(source).size() << "\n";
@@ -160,6 +171,11 @@ int run(int argc, char** argv)
         request.edits[4] = "1";
     }
     if (operation == "flac" && argc > 5) request.compression = std::stoi(argv[5]);
+    if (operation == "download" && argc == 8) {
+        request.delivery = true;
+        request.mode = argv[5];
+        request.folders = {argv[6], argv[7]};
+    }
     if (operation == "deliver") {
         if (argc != 6) return 2;
         request.mode = argv[5];

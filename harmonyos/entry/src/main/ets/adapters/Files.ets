@@ -196,7 +196,7 @@ export function dropUris(event: DragEvent): string[] {
 
 // A bounded, interruptible walk over the granted directory. No traversal of links or backups.
 export async function walk(uri: string, cancelled: () => boolean,
-  visit: (uri: string) => Promise<void>, sidecar?: (uri: string, name: string) => void): Promise<number> {
+  visit: (uri: string, size: number) => Promise<void>, sidecar?: (uri: string, name: string) => void): Promise<number> {
   const folders: string[] = [filePath(uri)];
   let skipped = 0;
   while (folders.length && !cancelled()) {
@@ -224,7 +224,7 @@ export async function walk(uri: string, cancelled: () => boolean,
         if (stat.isDirectory()) {
           children.push(path);
         } else if (stat.isFile() && audioName(name)) {
-          await visit(fileUri.getUriFromPath(path));
+          await visit(fileUri.getUriFromPath(path), stat.size);
         } else if (stat.isFile() && sidecar && /\.(lrc|ttml|png|jpe?g)$/i.test(name)) {
           sidecar(fileUri.getUriFromPath(path), name);
         }

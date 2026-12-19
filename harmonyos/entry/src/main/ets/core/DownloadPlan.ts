@@ -2,6 +2,42 @@ import { Reference, ServiceItem, canonical, matchesReference } from './Catalog';
 import { emptyEdits, transcodeStem } from './Library';
 import { preset } from './Profiles';
 
+// The Windows 0.4.1 launcher defaults to artist_album. Do not accept
+// path strings or legacy staging locations from a remote service.
+export const DOWNLOAD_LAYOUTS: string[] = ['artist_album', 'flat_album', 'flat'];
+
+export function storedLayout(raw: string, previous: boolean): string {
+  return DOWNLOAD_LAYOUTS.includes(raw) ? raw : (previous ? 'flat' : 'artist_album');
+}
+
+export class DownloadLayout {
+  readonly first: string;
+  readonly second: string;
+  readonly prefix: string;
+
+  constructor(item: ServiceItem, layout: string) {
+    if (!DOWNLOAD_LAYOUTS.includes(layout)) throw new Error('请选择下载目录层级');
+    const artist = transcodeStem(item.albumArtist?.trim() || item.artist.trim() || '未知艺人', '');
+    const album = transcodeStem(item.album.trim() || '未知专辑', '');
+    this.first = layout === 'flat' ? '' : (layout === 'flat_album' ? transcodeStem(artist + ' - ' + album, '') : artist);
+    this.second = layout === 'artist_album' ? album : '';
+    this.prefix = (this.first ? this.first + '/' : '') + (this.second ? this.second + '/' : '');
+  }
+}
+
+// Candidate matching follows the desktop preference for catalogue ID,
+// then a nonempty pair of artist and title. Only verified bytes can skip a job.
+function normalized(text: string): string {
+  return text.normalize('NFKC').trim().toLowerCase().replace(/ß/g, 'ss').replace(/ς/g, 'σ').replace(/\s+/g, ' ');
+}
+export function candidateRank(item: ServiceItem, id: string, artist: string, title: string): number {
+  if (item.adamId && id === item.adamId) return 2;
+  const requestedArtist = normalized(item.artist);
+  const requestedTitle = normalized(item.title);
+  return requestedArtist && requestedTitle && requestedArtist === normalized(artist) &&
+    requestedTitle === normalized(title) ? 1 : 0;
+}
+
 export class ExportPlan {
   readonly id: string;
   readonly mode: string;
@@ -38,6 +74,7 @@ export function downloadFields(file: ServiceItem): string[] {
   tags[0] = file.title;
   tags[1] = file.artist;
   tags[2] = file.album;
+  tags[3] = file.albumArtist ?? '';
   if (file.track > 0) tags[4] = file.track.toString();
   if (file.disc > 0) tags[5] = file.disc.toString();
   return tags;
@@ -85,25 +122,38 @@ export function defaultChoice(items: ServiceItem[]): string[] {
   return ids;
 }
 
-// One-way keys, content hashes and numeric duplicate suffixes only. Never store names,
+// One-way keys, content hashes and numeric sizes and suffixes only. Never store names,
 // addresses, query text, pairing information or service identifiers in this index.
 export interface DownloadProof {
   key: string;
   sha: string;
   suffix: number;
+  bytes?: number;
 }
 
 export function decodeProofs(raw: string): DownloadProof[] {
   const records: DownloadProof[] = [];
   if (raw.length > 7900) return records;
   for (const row of raw.split('\n')) {
-    const m = /^([0-9a-f]{64}) ([0-9a-f]{64}) ([1-9]\d{0,3})$/.exec(row);
+    const m = /^([0-9a-f]{64}) ([0-9a-f]{64}) ([1-9]\d{0,3})(?: ([1-9]\d{1,10}))?$/.exec(row);
     if (m && Number(m[3]) <= 1000 && records.length < 56) {
-      records.push({ key: m[1], sha: m[2], suffix: Number(m[3]) });
+      const entry: DownloadProof = { key: m[1], sha: m[2], suffix: Number(m[3]) };
+      if (m[4]) {
+        const bytes = Number(m[4]);
+        if (bytes < 44 || bytes > 16 * 1024 * 1024 * 1024) continue;
+        entry.bytes = bytes;
+      }
+      records.push(entry);
     }
   }
   return records;
 }
 export function encodeProofs(records: DownloadProof[]): string {
-  return records.slice(0, 56).map((p: DownloadProof) => p.key + ' ' + p.sha + ' ' + p.suffix.toString()).join('\n');
+  let text = '';
+  for (const p of records.slice(0, 56)) {
+    const line = p.key + ' ' + p.sha + ' ' + p.suffix.toString() + (p.bytes !== undefined ? ' ' + p.bytes.toString() : '');
+    if (text.length + line.length + 1 > 7900) break;
+    text += (text ? '\n' : '') + line;
+  }
+  return text;
 }
