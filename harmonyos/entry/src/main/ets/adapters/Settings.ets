@@ -2,6 +2,7 @@ import { common, ConfigurationConstant } from '@kit.AbilityKit';
 import { preferences } from '@kit.ArkData';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { DEPTHS, optionValue, preset, RATES, readOption, restorePresets, SavedPreset } from '../core/Profiles';
+import { Interrupted, restoreJournal } from '../core/Recovery';
 import { two } from '../core/Library';
 import { LibraryRoot, savedLibrary } from '../core/Locations';
 
@@ -28,6 +29,8 @@ export class Settings {
   @Trace statistics: boolean = true;
   @Trace showNotes: boolean = false;
   @Trace writeFailed: boolean = false;
+  @Trace recovery: Interrupted[] = [];
+  @Trace journalFailed: boolean = false;
   private store?: preferences.Preferences;
   private context?: common.UIAbilityContext;
   private timer: number = -1;
@@ -39,6 +42,8 @@ export class Settings {
       this.store = p;
       this.volume = this.number('volume', 40, 0, 100);
       this.compression = this.number('flac_compression', 5, 0, 8);
+      const journal = p.getSync('pending_transcodes_v1', '');
+      if (typeof journal === 'string' && journal) this.recovery = restoreJournal(journal);
       this.theme = this.number('theme', 0, 0, THEMES.length - 1);
       const profile = p.getSync('active_transcode_preset', 'flac');
       this.profile = typeof profile === 'string' ? preset(profile).id : 'flac';
@@ -91,6 +96,25 @@ export class Settings {
     this.entries = [time + '  ' + message].concat(this.entries).slice(0, 80);
     hilog.info(0x0000, 'MusicWorkbench', '%{public}s', message);
     this.saveSoon();
+  }
+
+  // A checkpoint precedes starting the next native job. Only a full track
+  // can be restarted, never append to a potentially incomplete output.
+  checkpoint(items: Interrupted[]): void {
+    if (!this.store) {
+      this.journalFailed = true;
+      return;
+    }
+    try {
+      const rows = this.recovery.concat(items);
+      const text = rows.length ? JSON.stringify(rows) : '';
+      if (text.length > 8 * 1024 * 1024) throw new Error('队列记录过大');
+      this.store.putSync('pending_transcodes_v1', text);
+      this.store.flushSync();
+      this.journalFailed = false;
+    } catch (_) {
+      this.journalFailed = true;
+    }
   }
 
   saveSoon(): void {

@@ -6,6 +6,7 @@ import { CueSheet, CuePart } from '../core/Cue';
 import { emptyEdits, Track, transcodeStem } from '../core/Library';
 import { errorCode, filePath, openFolder, openTrack, PictureRef, readSidecar, recheckOutput } from './Files';
 import { describeDsp, preset } from '../core/Profiles';
+import { Interrupted, RecoveryRow } from '../core/Recovery';
 import { Settings } from './Settings';
 import { LibraryRoot } from '../core/Locations';
 import { fromRoot } from './LibraryLocations';
@@ -106,8 +107,45 @@ export class Queue {
       new Job(sheet.source, 'cue-' + format, this.settings, part.edits, sheet, part)));
   }
 
+  private checkpoint(): void {
+    const items: Interrupted[] = [];
+    for (const job of this.jobs) {
+      if (!job.pending || job.state === '取消中' || preset(job.mode).id !== job.mode ||
+        job.storageInterrupted || job.sourceInterrupted) continue;
+      items.push({ stamp: job.source.info.stamp, libraryKey: job.source.libraryKey, destinationKey: job.destinationKey,
+        profile: job.mode, sampleRate: job.sampleRate, bitDepth: job.bitDepth, compression: job.compression });
+    }
+    this.settings.checkpoint(items);
+  }
+
+  discardRecovery(): void {
+    this.settings.recovery = [];
+    this.checkpoint();
+  }
+
+  restart(rows: RecoveryRow[]): void {
+    if (this.closed || !this.settings.output || this.current) return;
+    const batch: Job[] = [];
+    const accepted = new Set<number>();
+    for (const row of rows) {
+      const item = this.settings.recovery[row.index];
+      if (!row.source || !item || item.stamp !== row.source.info.stamp ||
+        this.sourceAvailable?.(row.source) === false || accepted.has(row.index)) continue;
+      const job = new Job(row.source, item.profile, this.settings, emptyEdits());
+      job.compression = item.compression;
+      job.sampleRate = item.sampleRate;
+      job.bitDepth = item.bitDepth;
+      batch.push(job);
+      accepted.add(row.index);
+    }
+    if (!batch.length) return;
+    this.settings.recovery = this.settings.recovery.filter((item: Interrupted, i: number) => !accepted.has(i));
+    this.add(batch);
+  }
+
   private add(batch: Job[]): void {
     this.jobs = this.jobs.concat(batch);
+    this.checkpoint();
     this.settings.log('加入本地队列 · ' + batch.length.toString() + ' 项');
     this.next();
   }
@@ -127,13 +165,14 @@ export class Queue {
     this.settings.log('已恢复本地任务');
   }
 
-  cancel(job: Job): void {
+  cancel(job: Job, save: boolean = true): void {
     if (job.state === '等待中') {
       job.state = '已取消';
     } else if (job === this.current && job.pending) {
       job.state = '取消中';
       nativeAudio.control(job.id, 'cancel');
     }
+    if (save) this.checkpoint();
   }
 
   disconnectSource(root: LibraryRoot): void {
@@ -165,7 +204,8 @@ export class Queue {
   }
 
   async cancelAndWait(): Promise<void> {
-    this.jobs.forEach((job: Job) => this.cancel(job));
+    this.jobs.forEach((job: Job) => this.cancel(job, false));
+    this.checkpoint();
     // Let the native worker finish its rollback before the process exits.
     while (this.current) {
       await new Promise<void>((resolve) => { setTimeout(resolve, 50); });
@@ -174,7 +214,7 @@ export class Queue {
 
   close(): void {
     this.closed = true;
-    this.jobs.forEach((job: Job) => this.cancel(job));
+    this.jobs.forEach((job: Job) => this.cancel(job, false));
     if (this.timer !== -1) clearInterval(this.timer);
   }
 
@@ -293,6 +333,7 @@ export class Queue {
       this.timer = -1;
       for (const file of files) await fs.close(file).catch(() => {});
       this.current = undefined;
+      if (!this.closed) this.checkpoint();
       this.next();
     }
   }

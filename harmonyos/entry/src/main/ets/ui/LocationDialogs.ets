@@ -83,7 +83,8 @@ export struct LibraryStatus {
         this.model.locations.reason = '';
         this.model.locations.missing = this.model.locations.disconnected[0];
       } })
-    }.width('100%').height(50).padding({ left: 16, right: 10 })
+    }.width('100%').height(this.model.height < 620 ? 40 : 50).padding({ left: 16, right: 10 })
+    .margin({ bottom: this.model.height < 620 ? 6 : 12 })
     .backgroundColor($r('app.color.surface')).borderRadius(12)
   }
 }

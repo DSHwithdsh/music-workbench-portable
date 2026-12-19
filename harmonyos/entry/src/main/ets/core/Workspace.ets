@@ -16,6 +16,7 @@ import { ttml } from '../adapters/LyricReader';
 import { Album, albums, emptyEdits, filterTracks, MusicLink, parseLinks, Track } from './Library';
 import { CueSheet, parseCue } from './Cue';
 import { Preset, presets, preset } from './Profiles';
+import { matchJournal, RecoveryRow } from './Recovery';
 import { shift } from './Lyrics';
 
 export const PAGES: string[] = ['搜索与发现', '下载与任务', '本地转码', '标签与歌词', '音乐库', '扩展中心', '设置'];
@@ -91,6 +92,10 @@ export class Workspace {
   @Computed get selectedTracks(): Track[] {
     const uris = this.selectedUris;
     return this.visible.filter((track: Track) => uris.has(track.uri));
+  }
+
+  @Computed get recoverable(): RecoveryRow[] {
+    return matchJournal(this.settings.recovery, this.tracks, this.encoders);
   }
 
   @Computed get profiles(): Preset[] { return presets(this.encoders); }
@@ -220,6 +225,10 @@ export class Workspace {
     }
     const root = this.settings.library;
     if (!this.disposed && root) await this.reconnectLibrary(root);
+    if (!this.disposed && this.settings.recovery.length) {
+      this.go(1);
+      this.settings.log('发现上次未确认完成的转码任务');
+    }
   }
 
   private beforeClose(): boolean {
@@ -458,7 +467,8 @@ export class Workspace {
           this.byAlbum = false;
           this.selected = connected.map((t: Track) => t.uri);
           this.focusOn(connected[0]);
-          if (this.page !== 2 && this.page !== 3) this.go(4);
+          const reviewing = this.page === 1 && this.settings.recovery.length > 0;
+          if (this.page !== 2 && this.page !== 3 && !reviewing) this.go(4);
         }
         const message = (this.cancelled ? '已停止' : '导入完成') + ' · 读取 ' + added.length.toString() +
           ' 首' + (skipped ? '，跳过 ' + skipped.toString() + ' 项' : '');

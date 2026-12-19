@@ -1,4 +1,3 @@
-import { LibraryStatus } from './LocationDialogs';
 import { OrganizerPage } from './OrganizerPage';
 import { Workspace } from '../core/Workspace';
 import { Track, Album, duration } from '../core/Library';
@@ -156,9 +155,6 @@ export struct LibraryPage {
   @Builder
   library() {
     Column({ space: 14 }) {
-      if (this.model.locations.disconnected.length) {
-        LibraryStatus({ model: this.model })
-      }
       if (this.model.tracks.length) {
         Row({ space: 10 }) {
           Search({ value: this.model.query, placeholder: '搜索曲目、艺术家或专辑' })

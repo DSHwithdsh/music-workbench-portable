@@ -3,7 +3,7 @@ import { Lifecycle } from '../adapters/Lifecycle';
 import { Workspace, PAGES } from '../core/Workspace';
 import { VERSION } from '../adapters/Settings';
 import { Action, InfoBadge, Caption, Heading, IconAction } from '../ui/Controls';
-import { LocationDialogs } from '../ui/LocationDialogs';
+import { LibraryStatus, LocationDialogs } from '../ui/LocationDialogs';
 import { LibraryPage } from '../ui/LibraryPage';
 import { ConvertPage, TasksPage } from '../ui/Tasks';
 import { ExtensionsPage } from '../ui/ExtensionsPage';
@@ -202,6 +202,9 @@ struct Index {
             this.pageHeader()
             if (this.model.settings.showNotes && this.model.page === 4 && this.model.height > 560) {
               this.notes()
+            }
+            if (this.model.locations.disconnected.length) {
+              LibraryStatus({ model: this.model })
             }
             this.content()
           }.layoutWeight(1).width('100%').padding({ left: this.model.compact ? 15 : 24,

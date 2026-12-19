@@ -1,4 +1,5 @@
 import { Workspace } from '../core/Workspace';
+import { RecoveryView } from './RecoveryView';
 import { AudioOptions } from './AudioOptions';
 import { describeDsp, Preset } from '../core/Profiles';
 import { Job } from '../adapters/Queue';
@@ -115,6 +116,7 @@ export struct ConvertPage {
 @ComponentV2
 export struct TasksPage {
   @Require @Param model: Workspace;
+  @Local review: boolean = false;
 
   @Builder
   jobRow(job: Job) {
@@ -152,6 +154,15 @@ export struct TasksPage {
   }
 
   build() {
+    if (this.review && this.model.settings.recovery.length) {
+      RecoveryView({ model: this.model, close: () => { this.review = false; } })
+    } else {
+      this.jobs()
+    }
+  }
+
+  @Builder
+  jobs() {
     Column({ space: 14 }) {
       Row({ space: 10 }) {
         Heading({ title: '本地队列' })
@@ -162,6 +173,16 @@ export struct TasksPage {
         }
         Action({ label: '新建转码', run: () => this.model.go(2), primary: true })
       }.width('100%')
+      if (this.model.settings.recovery.length) {
+        Row({ space: 10 }) {
+          Text('上次有 ' + this.model.settings.recovery.length.toString() + ' 项转码尚未确认完成')
+            .fontSize(14).fontColor($r('app.color.ink')).layoutWeight(1)
+          Action({ label: '核对任务', run: () => { this.review = true; } })
+        }.padding(12).width('100%').borderRadius(12).backgroundColor($r('app.color.tint'))
+      }
+      if (this.model.settings.journalFailed) {
+        Text('无法保存队列进度，意外退出后可能无法恢复。').fontSize(13).fontColor($r('app.color.warn'))
+      }
       if (this.model.settings.needsPicker && !this.model.settings.output) {
         Row({ space: 10 }) {
           Text('写入已停止。检查存储设备并重新选择目录后，可按项重试。').fontSize(14)
@@ -177,7 +198,7 @@ export struct TasksPage {
           }, (job: Job) => job.id.toString())
         }.layoutWeight(1).width('100%')
       } else {
-        EmptyState($r('sys.symbol.list_bullet'), '还没有任务', '转码、标签副本和歌词导出的进度会显示在这里。')
+        EmptyState($r('sys.symbol.list_bullet'), '当前队列为空', '转码、标签副本和歌词导出的进度会显示在这里。')
       }
       Row({ space: 10 }) {
         InfoBadge({ text: '下载未接入' })

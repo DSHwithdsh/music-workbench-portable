@@ -32,12 +32,35 @@ function item(title, artist, album, track, disc = '1', format = 'FLAC') {
 }
 const t = [item('Za', '甲', '演奏会', '2/17', '2'), item('夜曲', '甲', '演奏会', '3/17'),
            item('开场', '甲', '演奏会', '2'), item('日出', '丙', '小集', '1', '1', 'AAC')];
+const { restoreJournal, matchJournal } = require(resolve(directory, 'Recovery.js'));
 const { preset, presets, optionValue, readOption, DEPTHS, RATES, restorePresets, describeDsp } = require(resolve(directory, 'Profiles.js'));
 assert.deepEqual(presets(0).map(p => p.id), ['flac', 'wav', 'alac']);
 assert.equal(preset('bad').id, 'flac');
 assert.equal(presets(1).some(p => p.id === 'mp3_320'), false);
 assert.equal(presets(2).some(p => p.id === 'aac_256'), false);
 const pcm = { ...t[0].info, format: 'WAV', sampleRate: 44100 };
+const record = { stamp: '48/555/999/233/123', libraryKey: '48/998', destinationKey: '92/131',
+  profile: 'flac', sampleRate: 44100, bitDepth: 16, compression: 5 };
+assert.deepEqual(restoreJournal(JSON.stringify([{ ...record, file: 'ignored' }, null, { ...record, sampleRate: 1 },
+  { ...record, profile: 'tags' }, { ...record, stamp: 'path' }, { ...record, compression: 10 }])), [record]);
+assert.deepEqual(restoreJournal('['), []);
+assert.deepEqual(restoreJournal('{}'), []);
+assert.deepEqual(restoreJournal(JSON.stringify([{ ...record, libraryKey: undefined },
+  { ...record, libraryKey: '1/2/3' }, { ...record, destinationKey: '' }, { ...record, profile: 'aac_256', bitDepth: 24 },
+  { ...record, profile: 'cue-wav' }, { ...record, profile: 'archive' }])), []);
+const recoveryFile = new Track('file://example', '声源.wav', '', { ...pcm, stamp: record.stamp });
+assert.equal(matchJournal([record], [recoveryFile], 3)[0].source, undefined);
+recoveryFile.libraryKey = record.libraryKey;
+assert.equal(matchJournal([record], [recoveryFile], 3)[0].source, recoveryFile);
+assert.equal(matchJournal([{ ...record, profile: 'mp3_320' }], [recoveryFile], 1)[0].source, undefined);
+const linked = new Track('file://another', '链接.wav', '', { ...pcm, stamp: record.stamp });
+linked.libraryKey = '9/10';
+const matches = matchJournal([record, { ...record, libraryKey: '9/10' }, { ...record, libraryKey: '' }],
+  [recoveryFile, linked], 3);
+assert.deepEqual(matches.map(r => r.source), [recoveryFile, linked, recoveryFile]);
+recoveryFile.info.stamp += '9';
+assert.equal(matchJournal([record], [recoveryFile], 3)[0].source, undefined);
+console.log('PASS interrupted conversions · stored fields · stale source · wrong library · codec availability');
 for (const p of presets(3)) {
   assert.equal(p.accepts(t[0].info), p.id !== 'flac');
   assert.equal(p.accepts(pcm), p.id !== 'wav');
