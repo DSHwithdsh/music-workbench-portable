@@ -267,6 +267,8 @@ export class Workspace {
   }
 
   async drop(event: DragEvent): Promise<void> {
+    event.dragBehavior = DragBehavior.COPY;
+    event.setResult(DragResult.DRAG_FAILED);
     if (this.picking || this.scanning) return;
     try {
       const uris = dropUris(event);
@@ -274,6 +276,8 @@ export class Workspace {
         this.notify('请拖入本机音乐文件或文件夹');
         return;
       }
+      // This acknowledges a URI handoff only. Import may still reject an unsupported file.
+      event.setResult(DragResult.DRAG_SUCCESSFUL);
       await this.importUris(uris, false, true);
     } catch (_) {
       this.notify('无法读取拖放内容，请使用“添加文件”');
@@ -307,7 +311,17 @@ export class Workspace {
       for (const uri of uris) {
         if (this.cancelled) break;
         try {
-          if (folder || (mixed && (await fs.lstat(filePath(uri))).isDirectory())) {
+          // A grant from a different app can be URI-only. Its absolute path
+          // need not exist in this app's sandbox, so try opening the URI itself.
+          let directory = folder;
+          if (mixed) {
+            try {
+              directory = (await fs.lstat(filePath(uri))).isDirectory();
+            } catch (_) {
+              directory = false;
+            }
+          }
+          if (directory) {
             skipped += await walk(uri, () => this.cancelled, visit);
           } else {
             await visit(uri);

@@ -127,11 +127,16 @@ export function dropUris(event: DragEvent): string[] {
   }
   const values: string[] = [];
   for (const record of records) {
-    if (record instanceof unifiedDataChannel.File) {
-      values.push(record.uri);
-    } else if (record.getType() === uniformTypeDescriptor.UniformDataType.FILE_URI) {
-      const file = record.getEntry(uniformTypeDescriptor.UniformDataType.FILE_URI) as uniformDataStruct.FileUri;
-      if (file && file.oriUri) values.push(file.oriUri);
+    // getType() may report general.audio even when the UDMF entry is a file URI.
+    try {
+      if (record.getTypes().includes(uniformTypeDescriptor.UniformDataType.FILE_URI)) {
+        const file = record.getEntry(uniformTypeDescriptor.UniformDataType.FILE_URI) as uniformDataStruct.FileUri;
+        if (file && file.oriUri) values.push(file.oriUri);
+      } else if (record instanceof unifiedDataChannel.File && record.uri) {
+        values.push(record.uri);
+      }
+    } catch (_) {
+      continue;
     }
   }
   return values.filter((uri: string) => uri.startsWith('file://'));

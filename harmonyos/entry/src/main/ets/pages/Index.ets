@@ -209,6 +209,7 @@ struct Index {
         }.height('100%').layoutWeight(1)
       }.width('100%').height('100%').backgroundColor($r('app.color.canvas'))
       .enabled(!this.model.confirmExit && !this.model.confirmFocus && !this.model.confirmReset)
+      .onDragMove((event: DragEvent) => { event.dragBehavior = DragBehavior.COPY; })
       .onDrop((event: DragEvent) => { this.model.drop(event); })
       .onAreaChange((_before: Area, value: Area) => {
         this.model.width = Number(value.width);
