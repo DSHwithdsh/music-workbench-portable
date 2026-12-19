@@ -1,5 +1,6 @@
 #include "internal.h"
 #include <cstdio>
+#include <cstdlib>
 #include <memory>
 #include <chrono>
 #include <fcntl.h>
@@ -55,6 +56,7 @@ int run(int argc, char** argv)
     if (dir < 0) throw std::runtime_error("cannot open test directory");
     mw::Control control;
     mw::Request request{source, dir, dir, info.stamp, operation, argv[4]};
+    request.directCreate = std::getenv("MWB_TEST_DIRECT") != nullptr;
     request.sourcePath = argv[2];
     request.destinationPath = argv[3];
     if (operation == "archive") {

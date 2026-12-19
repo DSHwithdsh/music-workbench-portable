@@ -28,6 +28,7 @@ struct Work {
     std::string output;
     std::string error;
     bool storageFault = false;
+    bool incompleteCopy = false;
     std::shared_ptr<mw::Control> control;
 };
 
@@ -110,6 +111,10 @@ void execute(napi_env, void* data)
             case Operation::Cover: work.picture = mw::cover(work.source); break;
             case Operation::Convert: work.output = mw::process(work.request, *work.control); break;
         }
+    } catch (const mw::IncompleteCopy& error) {
+        work.error = error.what();
+        work.storageFault = true;
+        work.incompleteCopy = true;
     } catch (const mw::StorageError& error) {
         work.error = error.what();
         work.storageFault = true;
@@ -158,6 +163,7 @@ void complete(napi_env env, napi_status status, void* data)
             napi_value flag = nullptr;
             napi_get_boolean(env, true, &flag);
             napi_set_named_property(env, result, "storageFault", flag);
+            if (work->incompleteCopy) napi_set_named_property(env, result, "incompleteCopy", flag);
         }
         napi_reject_deferred(env, work->promise, result);
     }

@@ -13,6 +13,7 @@ import { fromRoot } from './LibraryLocations';
 
 interface NativeError extends Error {
   storageFault?: boolean;
+  incompleteCopy?: boolean;
 }
 
 let sequence: number = 0;
@@ -312,7 +313,12 @@ export class Queue {
       // A source error can arrive before the periodic directory check. Keep a
       // separate, healthy output grant when the music library goes offline.
       if (!this.closed && !job.sourceInterrupted && job.source.libraryUri) await this.refreshSources?.();
-      if (this.closed || this.current?.state === '取消中') {
+      if ((error as NativeError).incompleteCopy) {
+        // Cancellation is not a successful rollback if the provider refused cleanup.
+        this.interruptOutput(job.destination, job.destinationKey);
+        job.state = '请检查副本';
+        job.message = (error as NativeError).message;
+      } else if (this.closed || this.current?.state === '取消中') {
         job.state = '已取消';
         job.message = '原件保留';
       } else if (job.sourceInterrupted) {

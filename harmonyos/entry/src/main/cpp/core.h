@@ -65,6 +65,7 @@ struct Request {
     std::string libraryKey{};
     std::string sourcePath{}; // only for a scanned, authorized directory
     std::string destinationPath{}; // check path identity, never use it for file creation
+    bool directCreate = false; // exercise the PC publication path in host tests too
 };
 
 std::string versions();

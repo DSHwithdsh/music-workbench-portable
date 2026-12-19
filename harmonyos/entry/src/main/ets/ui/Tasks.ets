@@ -123,14 +123,14 @@ export struct TasksPage {
     Column({ space: 8 }) {
       Row({ space: 10 }) {
         SymbolGlyph(job.state === '已完成' ? $r('sys.symbol.checkmark_circle') : $r('sys.symbol.waveform'))
-          .fontSize(20).fontColor([job.state === '失败' ? $r('app.color.danger') : $r('app.color.accent')])
+          .fontSize(20).fontColor([(job.state === '失败' || job.state === '请检查副本') ? $r('app.color.danger') : $r('app.color.accent')])
         Text(job.part?.title ?? job.source.title).fontSize(16).fontWeight(FontWeight.Medium).fontColor($r('app.color.ink'))
           .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).layoutWeight(1)
         if (!this.model.narrow) {
           Caption({ value: job.title })
         }
         Text(job.state + (job.pending ? '  ' + job.progress.toString() + '%' : ''))
-          .fontSize(14).fontColor(job.state === '失败' ? $r('app.color.danger') : $r('app.color.accent'))
+          .fontSize(14).fontColor((job.state === '失败' || job.state === '请检查副本') ? $r('app.color.danger') : $r('app.color.accent'))
         if (job.state === '进行中') {
           Action({ label: '暂停', run: () => this.model.queue.pause(job) })
         } else if (job.state === '已暂停') {

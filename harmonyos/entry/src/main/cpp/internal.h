@@ -9,6 +9,9 @@ namespace mw {
 struct StorageError : std::runtime_error {
     using std::runtime_error::runtime_error;
 };
+struct IncompleteCopy : StorageError {
+    using StorageError::StorageError;
+};
 inline void storageCheck(bool condition, const char* message)
 {
     if (!condition) throw StorageError(message);

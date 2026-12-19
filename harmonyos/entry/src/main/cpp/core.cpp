@@ -174,7 +174,9 @@ bool stillOwned(int dir, const std::string& name, int fd)
 void rollbackOwned(int dir, const std::string& name, int fd)
 {
     if (stillOwned(dir, name, fd)) {
-        storageCheck(unlinkat(dir, name.c_str(), 0) == 0, "未能移除未完成的副本，请检查输出目录");
+        if (unlinkat(dir, name.c_str(), 0) != 0 && errno != ENOENT) {
+            throw IncompleteCopy("副本可能未完成，无法自动清理，请检查输出目录中的 " + name);
+        }
     }
 }
 
@@ -233,27 +235,15 @@ int moveExclusive(int dir, const std::string& source, const std::string& destina
 #endif
 }
 
-// Some PC document providers reject RENAME_NOREPLACE and do not offer hard
-// links. Test the operation on an empty file before copying any audio. Never
-// substitute a plain rename, which could overwrite a racing writer.
-bool supportsExclusiveMove(int dir)
-{
-#ifdef __APPLE__
-    (void)dir;
-    return true;
+// The 2in1 document provider rejected RENAME_NOREPLACE on both tested
+// images. API 20 also refused to remove a test file even after close. Do not
+// create probes in a user directory. Finish and verify the private file first,
+// then use one O_EXCL create. Never emulate no-replace with a plain rename.
+#if defined(__OHOS__)
+constexpr bool exclusiveMove = false;
 #else
-    const auto first = temporaryName();
-    const auto second = temporaryName();
-    OwnedFd probe(openat(dir, first.c_str(), O_CREAT | O_EXCL | O_RDWR | O_CLOEXEC | O_NOFOLLOW, 0600));
-    storageCheck(probe.get() >= 0, "无法创建测试文件，请检查设备和输出权限");
-    const bool supported = moveExclusive(dir, first, second) == 0;
-    const int code = errno;
-    rollbackOwned(dir, supported ? second : first, probe.get());
-    storageCheck(supported || code == EINVAL || code == ENOSYS || code == EOPNOTSUPP || code == EPERM || code == EACCES,
-        "无法确认输出存储状态，请检查设备");
-    return supported;
+constexpr bool exclusiveMove = true;
 #endif
-}
 
 std::string copyAndCommit(const Request& req, int dir, int source, const std::string& suffix, Control& control,
                           const std::function<void()>& check, bool archive)
@@ -262,7 +252,7 @@ std::string copyAndCommit(const Request& req, int dir, int source, const std::st
     require(size > 0, "处理结果为空");
     checkDestination(req);
     storageCheck(fits(dir, size), "输出空间不足，请更换目录");
-    const bool atomic = supportsExclusiveMove(dir);
+    const bool atomic = exclusiveMove && !req.directCreate;
     const int limit = archive ? 1 : 1000;
     for (int i = 0; i < limit; ++i) {
         const auto name = req.stem + (i == 0 ? "" : " (" + std::to_string(i + 1) + ")") + suffix;

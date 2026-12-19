@@ -11,13 +11,14 @@ import time
 from test_core import tone
 
 
-def stop_during_copy(child, directory):
+def stop_during_copy(child, directory, direct):
     end = time.monotonic() + 20
     while time.monotonic() < end:
         if child.poll() is not None:
             break
         try:
-            names = [p for p in os.listdir(directory) if p.startswith('.mwb-') and p.endswith('.partial')]
+            names = [p for p in os.listdir(directory) if
+                     (p == '成品.wav' if direct else p.startswith('.mwb-') and p.endswith('.partial'))]
         except FileNotFoundError:
             continue
         if names:
@@ -25,20 +26,24 @@ def stop_during_copy(child, directory):
             _, status = os.waitpid(child.pid, os.WUNTRACED)
             if os.WIFSTOPPED(status):
                 partial = directory / names[0]
-                assert partial.is_file() and not (directory / '成品.wav').exists()
+                assert partial.is_file() and (directory / '成品.wav').exists() == direct
                 return partial
             child.returncode = os.waitstatus_to_exitcode(status)
             break
     raise RuntimeError('failed to observe pending output, status ' + str(child.poll()))
 
 
-def simulate(binary, source, directory, kind):
+def simulate(binary, source, directory, kind, direct=False):
     directory.mkdir()
     album = directory / '合成' / '专辑'
     args = [binary, 'archive', source, directory, '成品', '合成', '专辑']
-    with subprocess.Popen(args, stderr=subprocess.PIPE, stdout=subprocess.PIPE, text=True) as child:
+    env = os.environ.copy()
+    env.pop('MWB_TEST_DIRECT', None)
+    if direct:
+        env['MWB_TEST_DIRECT'] = '1'
+    with subprocess.Popen(args, env=env, stderr=subprocess.PIPE, stdout=subprocess.PIPE, text=True) as child:
         try:
-            partial = stop_during_copy(child, album)
+            partial = stop_during_copy(child, album, direct)
             result = album / '成品.wav'
             if kind == 'kill':
                 child.kill()
@@ -46,14 +51,16 @@ def simulate(binary, source, directory, kind):
                 assert not result.exists() and partial.is_file()
                 return
             if kind == 'volume':
-                moved = directory.with_name('已移走')
+                moved = directory.with_name(directory.name + '-已移走')
                 directory.rename(moved)
                 directory.mkdir()
                 (directory / '其他介质').write_text('保留')
             elif kind == 'subfolder':
                 album.rename(album.with_name('旧专辑'))
                 album.mkdir()
-            elif kind == 'source':
+            elif kind == 'source' or kind == 'no-cleanup':
+                if kind == 'no-cleanup':
+                    album.chmod(0o555)
                 previous = source.with_suffix('.original')
                 source.rename(previous)
                 source.write_bytes(b'replacement')
@@ -71,14 +78,19 @@ def simulate(binary, source, directory, kind):
                 assert [p.name for p in directory.iterdir()] == ['其他介质']
             elif kind == 'subfolder':
                 assert '归档目录已变化' in error and not list(directory.rglob('*.wav'))
-            elif kind == 'source':
-                assert '移走或替换' in error and not result.exists() and source.read_bytes() == b'replacement'
+            elif kind == 'source' or kind == 'no-cleanup':
+                assert source.read_bytes() == b'replacement'
+                if kind == 'no-cleanup':
+                    album.chmod(0o755)
+                    assert '无法自动清理' in error and result.exists()
+                else:
+                    assert '移走或替换' in error and not result.exists()
                 source.unlink()
                 previous.rename(source)
             elif kind == 'occupied':
                 assert '目标已存在' in error and result.read_bytes() == b'other writer'
             else:
-                assert '临时文件' in error and partial.read_bytes() == b'untouched' and not result.exists()
+                assert '临时文件' in error and partial.read_bytes() == b'untouched' and result.exists() == direct
             if kind != 'swapped':
                 assert not list(directory.rglob('*.partial'))
         finally:
@@ -96,20 +108,27 @@ def run(binary, base):
     assert full.returncode == 1 and '暂存空间不足' in full.stderr
     for kind in ('kill', 'volume', 'subfolder', 'occupied', 'swapped', 'source'):
         simulate(binary, source, base / kind, kind)
+    for kind in ('volume', 'subfolder', 'swapped', 'source'):
+        simulate(binary, source, base / ('direct-' + kind), kind, True)
+    if os.geteuid() != 0:
+        simulate(binary, source, base / 'direct-no-cleanup', 'no-cleanup', True)
     short = base / '短音.wav'
     tone(short)
     output = base / '并发'
     output.mkdir()
     sentinel = output / '同名.flac'
     sentinel.write_bytes(b'preserve')
-    def convert(_):
-        return subprocess.check_output([binary, 'flac', short, output, '同名'], text=True).strip()
+    def convert(index):
+        env = os.environ.copy()
+        if index % 2:
+            env['MWB_TEST_DIRECT'] = '1'
+        return subprocess.check_output([binary, 'flac', short, output, '同名'], text=True, env=env).strip()
     with ThreadPoolExecutor(max_workers=4) as pool:
         names = set(pool.map(convert, range(12)))
     assert names == {f'同名 ({i}).flac' for i in range(2, 14)}
     assert sentinel.read_bytes() == b'preserve'
     assert not list(output.glob('.mwb-*'))
-    print('Storage: insufficient cache, kill, root/album/source replacement, racing destination and staging replacement, 12 concurrent copies passed')
+    print('Storage: insufficient cache, kill, root/album/source replacement, racing destination and staging replacement, 12 concurrent exclusive copies (direct and renamed) passed')
 
 
 if __name__ == '__main__':
