@@ -2,7 +2,7 @@
 
 原生 Stage / ArkUI / ArkTS 工程，C++17 媒体核心由 Node-API 加载，设备类型仅 `2in1`。本分支为开发版本。当前调试产物未签名，适用于模拟器验证。真机需要与设备、应用身份匹配的开发者签名。
 
-[技术可行性](docs/feasibility.md) · [三端对照](docs/parity.md) · [验收记录](../validation/harmonyos-v0.1.0/README.md)
+[开发交接](HANDOVER.md) · [技术可行性](docs/feasibility.md) · [三端对照](docs/parity.md) · [验收记录](../validation/harmonyos-v0.1.0/README.md)
 
 ## 找歌与下载
 

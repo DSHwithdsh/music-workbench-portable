@@ -81,3 +81,10 @@ CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -buildvcs=false -o "$OU
 API 26 全新安装上表最后一行的文件。主应用启动后进入指南，跳过、连接独立 openEuler 服务、全选 6 首、选择输出目录、队列 6/6 完成。取回的 6 个原件全部逐字节比对通过。保持连接关闭窗口，应用进程结束。服务端 Linux ARM64 程序 SHA-256 为 `d357c352d450f1f387fa87ec5ae7dd427db9d5f4ef4433bf0c25ffffcfdcb238`。
 
 本轮安装命令使用 `hdc install`，针对独立的官方 PC 模拟器。尚未在用户 PC 上安装。自分发前还需对照[华为开发者中心版本说明](https://developer.huawei.com/consumer/cn/doc/App/agc-help-releasenotes-0000002271020145/)及[本地安装说明](https://developer.huawei.com/consumer/cn/doc/app/agc-help-local-installation-0000002825891543/)配置适用证书和 Profile。没有提交正式发布。
+
+## Windows 下载目录与查重 · bbb72d3
+
+- 宿主完整回归通过。双端各增加 18 个下载目录、6 个候选匹配规则样例。C++ 两种提交方式实测三种目录、同名歌词和文本保护、拒绝符号链接及父目录越界。Go 的 11 项测试含 MP3 ID3v2.3 / v2.4 和上游成品事件，macOS 数据竞争检查和 openEuler ARM64 实际运行通过。
+- API 26 开发中 HAP `46bd2886272d438ef7a7e12558f00b233bfbdbac9a1758509a7d761168f7f0fa`。在合成的艺人及专辑目录里预先放入歌词，同名 WAV 和 FLAC 均改为 (2)，歌词保持原样。将两份成品移到其他子目录并改名，再次提交[识别为相同内容](screenshots/amdl-moved.png)，可以加入音乐库。只修改 WAV 的一个字节后[仅重新收取 WAV](screenshots/amdl-changed.png)。取回后核对手动修改的 WAV、原 FLAC、歌词及新 WAV，全部符合预期。
+- 最后调试包 `89971129609bd05386ecf12df0629831da77fa4d44824d9eb73b05073d7533d7` 更新了目录按钮位置和异常处理。API 26 安装、启动及配对成功，最后一次自动输入合成专辑链接后读到空文本，尚需复测该版的专辑输出。开发工具仍提示 3 处系统媒体能力差异，运行时按能力选择。
+- 从 `bbb72d3` 重新导出源码执行 `MWB_BUILD_MODE=app bash tools/build.sh --offline`。未签名 APP 2,152,664 字节，SHA-256 `32f8095948ef6fa883ed60b8981654f31ec93ac4ae05ebed01f32fcc8a93af7f`。内嵌 HAP `8575bbe12cd2f6646143cf3362af4f8f8076477611b7e2bebe4f073322f13e3d`。结构与程序内容校验通过，此份 release 包尚未安装。Linux ARM64 服务 `cd17cff4e62baf340f00b6086e575bf8aeea9cf6265d90a4b11776dd4d11b71d`。所有版本均无真机验收。
