@@ -30,12 +30,13 @@ if [[ -n "${MWB_BUILD_ROOT:-}" ]]; then
   rsync -rlt --delete --exclude '._*' --exclude '.DS_Store' --exclude '.deps/' \
     --exclude 'node_modules/' --exclude 'oh_modules/' --exclude '.hvigor/' \
     --exclude '.cxx/' --exclude 'build/' --exclude '.idea/' --exclude 'local.properties' \
-    --exclude 'resources/rawfile/licenses/' "$root/" "$external/project/"
+    --exclude 'resources/rawfile/licenses/' --exclude 'entry/libs/arm64-v8a/*_mwb.so' "$root/" "$external/project/"
   root="$external/project"
 fi
 
 cd "$root"
 python3 tools/prepare.py "$@"
+python3 tools/build_media.py
 ohpm install --all
 hvigorw --mode module -p module=entry@default -p product=default \
   -p buildMode=debug assembleHap --no-daemon

@@ -22,10 +22,34 @@ set(utf8cpp_INCLUDE_DIR "${VENDOR}/taglib-2.3.2/3rdparty/utfcpp/source" CACHE PA
 add_subdirectory("${VENDOR}/taglib-2.3.2" taglib EXCLUDE_FROM_ALL)
 get_target_property(TAG_HEADERS tag INCLUDE_DIRECTORIES)
 
-add_library(music_core STATIC core.cpp metadata.cpp codec.cpp framing.cpp)
+add_library(music_core STATIC core.cpp metadata.cpp codec.cpp framing.cpp local_media.cpp alac.cpp)
 target_include_directories(music_core PRIVATE "${VENDOR}/taglib-2.3.2/taglib" ${TAG_HEADERS} "${CMAKE_CURRENT_BINARY_DIR}/taglib")
 target_link_libraries(music_core PUBLIC FLAC tag z)
 target_compile_options(music_core PRIVATE -Wall -Wextra -Werror)
+# FFmpeg is built without programs, protocols or network support. Host tests link
+# private archives, the HAP uses independently replaceable, unversioned libraries.
+if(OHOS)
+  set(MEDIA_ROOT "${VENDOR}/ffmpeg-pc")
+else()
+  set(MEDIA_ROOT "${VENDOR}/ffmpeg-host")
+endif()
+if(NOT EXISTS "${MEDIA_ROOT}/.built")
+  message(FATAL_ERROR "Run tools/build_media.py (add --host for host tests).")
+endif()
+target_include_directories(music_core SYSTEM PRIVATE "${MEDIA_ROOT}/public/usr/local/include")
+foreach(name avformat avcodec swresample avutil)
+  if(OHOS)
+    add_library(mwb_${name} SHARED IMPORTED)
+    set_target_properties(mwb_${name} PROPERTIES IMPORTED_LOCATION
+      "${CMAKE_CURRENT_SOURCE_DIR}/../../../libs/arm64-v8a/lib${name}_mwb.so")
+  else()
+    add_library(mwb_${name} STATIC IMPORTED)
+    set_target_properties(mwb_${name} PROPERTIES IMPORTED_LOCATION
+      "${MEDIA_ROOT}/lib${name}/lib${name}.a")
+  endif()
+  target_link_libraries(music_core PUBLIC mwb_${name})
+endforeach()
+
 if(OHOS)
   target_sources(music_core PRIVATE system_codec.cpp)
   target_compile_definitions(music_core PRIVATE MW_HARMONY_CODEC=1)

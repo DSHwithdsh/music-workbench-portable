@@ -41,7 +41,7 @@ export class Job {
     if (this.mode === 'tags') return '标签副本';
     if (this.mode === 'lrc') return '导出 LRC';
     const setting = preset(this.mode);
-    return setting.capability ? this.source.info.format + ' → ' + setting.title : setting.title;
+    return this.source.info.format + ' → ' + (setting.capability ? setting.title : this.mode.toUpperCase());
   }
 
   get pending(): boolean {

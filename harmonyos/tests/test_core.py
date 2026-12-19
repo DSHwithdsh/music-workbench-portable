@@ -162,6 +162,22 @@ def suite(binary, directory):
                 assert joined == full
         assert digest(source) == original
     print("80 CUE segments, both input and output formats, 16 sample-exact reassemblies passed")
+    for width, channels, rate in [(2, 1, 8000), (2, 2, 44100), (2, 1, 48000),
+                                  (3, 1, 44100), (3, 2, 96000), (3, 2, 192000)]:
+        stem = f"苹果无损 {width}-{channels}-{rate}"
+        raw = root / (stem + ".wav")
+        tone(raw, 0.831, rate, width, channels)
+        original = pcm(raw)
+        apple = dest / run("alac", raw, dest, stem)
+        assert run("inspect", apple).startswith(f"ALAC {rate} {width * 8} {channels} ")
+        assert original == pcm(dest / run("wav", apple, dest, stem))
+        intermediate = dest / run("flac", apple, dest, stem)
+        assert original == pcm(dest / run("wav", intermediate, dest, stem))
+        second = dest / run("alac", intermediate, dest, stem)
+        assert original == pcm(dest / run("wav", second, dest, stem))
+    for bits in (8, 32):
+        run("alac", root / f"原声 {bits} 位.wav", dest, "不可降位", reject="16 位和 24 位")
+    print("ALAC: 6 PCM formats, 18 exact round trips, 8/32-bit rejection passed")
     source = root / "原声 16 位.wav"
     collision = dest / "保留.flac"
     collision.write_bytes(b"untouched")
@@ -173,6 +189,12 @@ def suite(binary, directory):
     info = run("inspect", tagged)
     assert info.startswith(f"FLAC 44100 16 2 1000 1 {len(png())}") and "TITLE=潮汐" in info
     assert info.count("\nARTIST=") == 2 and "LYRICS=[00:00.00]" in info and "DISCNUMBER=1" in info
+    apple = dest / run("alac", tagged, dest, "带封面")
+    assert run("inspect", apple) == info.replace("FLAC ", "ALAC ", 1)
+    assert png() in apple.read_bytes() and original == digest(tagged)
+    invalid = root / "坏音轨.m4a"
+    invalid.write_bytes(apple.read_bytes()[:64] + b"broken")
+    run("wav", invalid, dest, "损坏音轨", reject="无法识别")
     edited = dest / run("tags", tagged, dest, "副本", 0, "新标题")
     updated = run("inspect", edited)
     assert updated == info.replace("TITLE=潮汐", "TITLE=新标题")

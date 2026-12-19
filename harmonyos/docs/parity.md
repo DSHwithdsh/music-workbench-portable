@@ -15,7 +15,7 @@ Windows 端源码路径以下相对 `src/`，Mac 端相对 `macos-v0.3/src/`。�
 | 启动、页面、键鼠 | portable_entry、apple_music_ui、Tk、windows_drop | mac_entry、mac_glass、mac_page_symbols 及 AppKit 列表、按钮、拖放和焦点桥接 | Stage 单主窗口、ArkUI 导航、桌面表格、原生文件选择与键盘操作，保留窗口系统装饰 |
 | 搜索发现 | music_catalog 的歌曲、专辑、艺人检索及分享链接解析 | 同名模块，另有 native_discover、mac_link_editor | 先支持本地检索与离线解析，在线目录接入单列验收 |
 | 下载与任务 | music_core.Pipeline、本地下载器、service_manager、WSL1 及登录 | mac_service、mac_docker_setup、Docker Desktop 和 ARM 下载器 | 暂不运行 AMDL。用户自有独立服务需先定义合法授权的任务协议。不得从本地工作流探测端口 |
-| 转码与 CUE | freac_engine 的 BoCA、FFmpeg、DSP、profile、parse_cue、split_cue | 同类流水线，mac_runtime 选择随包编码器 | WAV / FLAC 双向无损、单文件 CUE、队列与进度、系统 AAC-LC 128/256/320 和 MP3 320 已通过 API 26 模拟器测试。DSP 和多源 CUE 待做 |
+| 转码与 CUE | freac_engine 的 BoCA、FFmpeg、DSP、profile、parse_cue、split_cue | 同类流水线，mac_runtime 选择随包编码器 | WAV / FLAC / ALAC 无损互转、单文件 CUE、队列与进度、系统 AAC-LC 128/256/320 和 MP3 320 已通过 API 26 模拟器测试。DSP 和多源 CUE 待做 |
 | 标签、封面与歌词 | music_tags.TagWriter、music_matching、Mutagen、预览、备份及恢复 | 原生标签表格和表单，增加路径检查 | 先做好只读检查、受保护的新副本与原件隔离。不得直接覆盖源文件。在线匹配、封面编辑、批量事务另验 |
 | 音乐库 | music_library 扫描、专辑分组和多词检索。试听经 FFmpeg 解码后调用 MCI | 相同分组规则，native_library 及独立播放进程 | Picker 授权、异步扫描及 AVPlayer。外置盘撤权和断开按失败处理 |
 | 归档与冲突 | music_organizer 模板、侧车文件、独占创建 | 增加 UTF-8 字节上限及跨卷保护 | 复用安全曲名、冲突不覆盖。原库迁移、重复检查、附属文件联动另验 |

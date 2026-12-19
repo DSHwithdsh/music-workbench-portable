@@ -20,7 +20,7 @@ function item(title, artist, album, track, disc = '1', format = 'FLAC') {
 const t = [item('Za', '甲', '演奏会', '2/17', '2'), item('夜曲', '甲', '演奏会', '3/17'),
            item('开场', '甲', '演奏会', '2'), item('日出', '丙', '小集', '1', '1', 'AAC')];
 const { preset, presets } = require(resolve(directory, 'Profiles.js'));
-assert.deepEqual(presets(0).map(p => p.id), ['flac', 'wav']);
+assert.deepEqual(presets(0).map(p => p.id), ['flac', 'wav', 'alac']);
 assert.equal(preset('bad').id, 'flac');
 assert.equal(presets(1).some(p => p.id === 'mp3_320'), false);
 assert.equal(presets(2).some(p => p.id === 'aac_256'), false);
@@ -31,8 +31,10 @@ for (const p of presets(3)) {
   assert.equal(p.accepts({ ...pcm, channels: 6 }), false);
   assert.equal(p.accepts({ ...pcm, stamp: '' }), false);
   assert.equal(p.accepts(t[3].info), false);
-  assert.equal(p.accepts({ ...pcm, bits: 24, sampleRate: 96000 }), p.id === 'flac');
-  assert.equal(p.accepts({ ...pcm, bits: 24 }), p.id === 'flac');
+  assert.equal(p.accepts({ ...pcm, bits: 24, sampleRate: 96000 }), p.id === 'flac' || p.id === 'alac');
+  assert.equal(p.accepts({ ...pcm, bits: 24 }), p.id === 'flac' || p.id === 'alac');
+  assert.equal(p.accepts({ ...pcm, bits: 32 }), p.id === 'flac');
+  assert.equal(p.accepts({ ...pcm, format: 'ALAC' }), p.id === 'flac' || p.id === 'wav');
 }
 assert.deepEqual(filterTracks(t, '演奏 甲 乙', '', 2).map(s => s.title), ['开场', '夜曲', 'Za']);
 assert.equal(filterTracks(t, 'ZA 测试').length, 1);

@@ -1,6 +1,9 @@
 #include "internal.h"
 #include <FLAC/format.h>
 #include <taglib.h>
+extern "C" {
+#include <libavutil/avutil.h>
+}
 #include <algorithm>
 #include <cerrno>
 #include <fcntl.h>
@@ -10,7 +13,7 @@ std::string versions()
 {
     return std::string("libFLAC ") + FLAC__VERSION_STRING + "  ·  TagLib " +
         std::to_string(TAGLIB_MAJOR_VERSION) + "." + std::to_string(TAGLIB_MINOR_VERSION) +
-        "." + std::to_string(TAGLIB_PATCH_VERSION);
+        "." + std::to_string(TAGLIB_PATCH_VERSION) + "  ·  FFmpeg " + av_version_info();
 }
 
 void Control::checkpoint(int percent)
@@ -176,6 +179,29 @@ std::string process(const Request& req, Control& control)
                 "歌词为空、过长或包含无效字符");
         writeAt(out, text.data(), text.size(), 0);
         extension = ".lrc";
+    } else if (req.mode == "alac") {
+        require(input.format == "WAV" || input.format == "FLAC", "请选择 WAV 或 FLAC 作为 ALAC 来源");
+        require(input.bits == 16 || input.bits == 24, "ALAC 暂支持 16 位和 24 位整数 PCM");
+        OwnedFd decoded(input.format == "FLAC" ? scratch(req.scratchDir) : -1);
+        if (decoded.get() >= 0) transcode(req.source, decoded.get(), false, 0, control);
+        const int pcm = decoded.get() >= 0 ? decoded.get() : req.source;
+        encodeAlac(pcmSource(pcm), out, control);
+        control.checkpoint(68);
+        copyTags(req.source, out, Edits{}, TagMode::Transcode);
+        decodeAlac(out, pcm, true, 69, 84, control);
+        extension = ".m4a";
+    } else if (input.format == "ALAC" && (req.mode == "wav" || req.mode == "flac")) {
+        const bool toFlac = req.mode == "flac";
+        require(req.compression >= 0 && req.compression <= 8, "FLAC 压缩等级应为 0 到 8");
+        OwnedFd decoded(toFlac ? scratch(req.scratchDir) : -1);
+        const int pcm = toFlac ? decoded.get() : out;
+        decodeAlac(req.source, pcm, false, 1, toFlac ? 20 : 54, control);
+        if (toFlac) transcode(pcm, out, true, req.compression, control, 20);
+        control.checkpoint(55);
+        copyTags(req.source, out, Edits{}, TagMode::Transcode);
+        if (toFlac) verifyPcm(pcm, out, control);
+        else decodeAlac(req.source, out, true, 56, 84, control);
+        extension = toFlac ? ".flac" : ".wav";
     } else if (req.mode == "tags") {
         require(input.format == "WAV" || input.format == "FLAC", "当前仅支持写入 WAV 或 FLAC 副本");
         require(std::any_of(req.edits.begin(), req.edits.end(),

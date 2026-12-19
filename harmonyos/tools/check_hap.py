@@ -18,10 +18,11 @@ with zipfile.ZipFile(path) as hap:
     assert module["deviceTypes"] == ["2in1"]
     assert module["mainElement"] == "EntryAbility"
     assert len(hap.read("ets/modules.abc")) > 1024
-    for name in ("libworkbench.so", "libc++_shared.so"):
+    for name in ("libworkbench.so", "libc++_shared.so", "libavcodec_mwb.so",
+                 "libavutil_mwb.so", "libavformat_mwb.so", "libswresample_mwb.so"):
         data = hap.read("libs/arm64-v8a/" + name)
         assert data[:6] == b"\x7fELF\x02\x01" and int.from_bytes(data[18:20], "little") == 183
-    for name in ("libFLAC", "TagLib-MPL", "TagLib-LGPL", "utfcpp"):
+    for name in ("libFLAC", "TagLib-MPL", "TagLib-LGPL", "utfcpp", "FFmpeg", "FFmpeg-LGPL"):
         assert hap.read("resources/rawfile/licenses/" + name + ".txt")
     assert not any(n.endswith((".p12", ".p7b", ".jks", ".pem", ".key", ".db", ".log", ".py")) or
                    "/._" in n for n in names)

@@ -57,6 +57,10 @@ export struct ConvertPage {
           Caption({ value: 'WAV / FLAC · 16 位 · 44.1 / 48 kHz' })
           Blank()
           InfoBadge({ text: this.model.activeProfile.capability === 1 ? (this.model.narrow ? 'M4A · VBR' : '有损 · M4A · 实际码率可变') : '有损 · MP3' })
+        } else if (this.model.settings.profile === 'alac') {
+          Caption({ value: 'WAV / FLAC · 16 或 24 位 · 8–192 kHz' })
+          Blank()
+          InfoBadge({ text: '无损 · 逐帧校验' })
         } else {
           Caption({ value: '原采样率与位深 · 逐帧校验' })
         }
@@ -92,7 +96,7 @@ export struct ConvertPage {
         }
         TrackList({ model: this.model, inConverter: true })
       } else {
-        EmptyState($r('sys.symbol.waveform'), '选择要转码的音频', '支持单声道、双声道整数 PCM WAV 和 FLAC。请先添加文件并选择输出目录。')
+        EmptyState($r('sys.symbol.waveform'), '选择要转码的音频', '支持单声道、双声道整数 PCM WAV、FLAC 和 ALAC。请先添加文件并选择输出目录。')
       }
     }.layoutWeight(1).width('100%')
   }

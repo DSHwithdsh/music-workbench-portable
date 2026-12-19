@@ -114,7 +114,7 @@ struct Index {
   notes() {
     Row({ space: 10 }) {
       InfoBadge({ text: '0.1.0 开发版' })
-      Text('本地试听、WAV 与 FLAC 转换和标签副本现已开放。网络下载尚未接入。')
+      Text('支持本地试听、WAV / FLAC / ALAC 互转、分轨与标签副本。网络下载尚未接入。')
         .fontSize(13).lineHeight(19).fontColor($r('app.color.ink')).layoutWeight(1)
       IconAction({ icon: $r('sys.symbol.xmark'), label: '关闭本版本更新说明', run: () => {
         this.model.settings.showNotes = false;

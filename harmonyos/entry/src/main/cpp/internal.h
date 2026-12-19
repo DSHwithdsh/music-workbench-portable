@@ -37,6 +37,9 @@ struct PcmSource {
     int64_t bytes;
 };
 PcmSource pcmSource(int fd);
+void completeWave(const PcmSource& pcm);
+void encodeAlac(const PcmSource& source, int output, Control& control);
+void decodeAlac(int input, int wave, bool compare, int first, int last, Control& control);
 void finishMp3(int fd, uint32_t rate, uint32_t channels, int64_t samples, Control& control);
 void encodeSystem(const PcmSource& input, int output, bool aac, int kbps, Control& control);
 void extractWave(int source, int output, bool flac, int firstTick, int endTick, Control& control);

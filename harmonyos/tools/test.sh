@@ -12,9 +12,8 @@ export TMPDIR="$out/tmp/" TMP="$out/tmp/" TEMP="$out/tmp/" PYTHONDONTWRITEBYTECO
 export CLANG_MODULE_CACHE_PATH="$out/clang-cache"
 mkdir -p "$TMPDIR"
 cd "$root"
-if [[ ! -f .deps/flac-1.5.0/.verified || ! -f .deps/taglib-2.3.2/.verified ]]; then
-  python3 tools/prepare.py "$@"
-fi
+python3 tools/prepare.py "$@"
+python3 tools/build_media.py --host
 cmake -S entry/src/main/cpp -B "$out/native" -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo
 cmake --build "$out/native" --target core_test -j 4
 python3 tests/test_core.py "$out/native/core_test"

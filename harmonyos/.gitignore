@@ -28,3 +28,4 @@ local.properties
 *.log
 signingConfigs/
 entry/src/main/resources/rawfile/licenses/
+entry/libs/arm64-v8a/*_mwb.so

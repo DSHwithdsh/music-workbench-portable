@@ -305,6 +305,14 @@ std::pair<int64_t, int64_t> audioRange(int fd, bool flac)
 }
 } // namespace
 
+void completeWave(const PcmSource& pcm)
+{
+    Wave wave{pcm.channels, pcm.rate, pcm.bits, 44, pcm.bytes};
+    wave.validate();
+    require(pcm.offset == 44 && pcm.bytes > 0 && pcm.bytes % wave.stride() == 0, "音频帧未对齐");
+    waveHeader(pcm.fd, wave);
+}
+
 PcmSource pcmSource(int fd)
 {
     const Wave input = readWave(fd);

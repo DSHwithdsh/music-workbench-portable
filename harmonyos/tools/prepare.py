@@ -10,6 +10,10 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[1]
 DEPS = ROOT / ".deps"
 ARCHIVES = {
+    "ffmpeg-8.1.4": (
+        "https://ffmpeg.org/releases/ffmpeg-8.1.4.tar.xz",
+        "8155bdaf6640bfcec206d543a152832d1737a225eb64edf7d9e4f912f0f04bac",
+    ),
     "flac-1.5.0": (
         "https://downloads.xiph.org/releases/flac/flac-1.5.0.tar.xz",
         "f2c1c76592a82ffff8413ba3c4a1299b6c7ab06c734dee03fd88630485c2b920",
@@ -60,6 +64,8 @@ def main():
     licenses = ROOT / "entry/src/main/resources/rawfile/licenses"
     licenses.mkdir(parents=True, exist_ok=True)
     for source, name in [
+        ("ffmpeg-8.1.4/COPYING.LGPLv2.1", "FFmpeg-LGPL.txt"),
+        ("ffmpeg-8.1.4/LICENSE.md", "FFmpeg.txt"),
         ("flac-1.5.0/COPYING.Xiph", "libFLAC.txt"),
         ("taglib-2.3.2/COPYING.MPL", "TagLib-MPL.txt"),
         ("taglib-2.3.2/COPYING.LGPL", "TagLib-LGPL.txt"),
