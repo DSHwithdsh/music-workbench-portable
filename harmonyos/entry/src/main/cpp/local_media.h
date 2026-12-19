@@ -49,8 +49,9 @@ private:
     Packet packet;
     AVStream* stream = nullptr;
     int frequencyIndex, channels;
-    int64_t total, written = 0;
+    int64_t total, samples, written = 0;
 };
 
+int64_t aacDurationMs(int fd, int64_t fallback);
 void verifyAac(int fd, int rate, int channels, int64_t frames, Control& control);
 } // namespace mw::local

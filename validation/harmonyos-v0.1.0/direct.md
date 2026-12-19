@@ -26,7 +26,7 @@ https://raw.githubusercontent.com/DSHwithdsh/music-workbench-portable/6a5fb383fb
 | 6.0.0.48 API 20 | 21708 字节，2.043356 s，90112 帧 | `1a9937fc3a3bcafd9c9cb7946b6f9ca35ffcd8f2bdb11c4fe1626d8d33133279` |
 | 7.0.0.107 API 26 | 21708 字节，2.043356 s，90112 帧 | `4dcefcb15a112d56a368800848fb244f01175e6774f789fe8028902f6ded3364` |
 
-这些 AAC 数字是修正播放时间前的实测值。AAC 是有损编码，实际码率和输出字节依编码器而异。
+这些 AAC 数字是[修正播放时间](aac-playback.md)前的实测值。AAC 是有损编码，实际码率和输出字节依编码器而异。
 
 ## 错误处理与回归
 

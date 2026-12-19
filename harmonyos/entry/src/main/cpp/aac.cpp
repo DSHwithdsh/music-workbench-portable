@@ -1,7 +1,9 @@
 #include "local_media.h"
 extern "C" {
 #include <libavutil/opt.h>
+#include <libavutil/intreadwrite.h>
 }
+#include <algorithm>
 #include <cstring>
 
 namespace mw::local {
@@ -16,7 +18,7 @@ int64_t packedSamples(int64_t frames)
 
 AacWriter::AacWriter(int output, int rate, int channels, int64_t frames)
     : file(output, true), mux(nullptr, avformat_free_context), packet(av_packet_alloc()),
-      frequencyIndex(rate == 44100 ? 4 : 3), channels(channels), total(packedSamples(frames))
+      frequencyIndex(rate == 44100 ? 4 : 3), channels(channels), total(packedSamples(frames)), samples(frames)
 {
     require((rate == 44100 || rate == 48000) && (channels == 1 || channels == 2),
         "AAC 仅支持 44.1 或 48 kHz 单声道或双声道");
@@ -26,6 +28,7 @@ AacWriter::AacWriter(int output, int rate, int channels, int64_t frames)
     require(result >= 0 && mux && packet, "无法创建 AAC 封装器");
     file.attach(mux.get());
     mux->flags |= AVFMT_FLAG_BITEXACT;
+    require(av_opt_set_int(mux->priv_data, "use_editlist", 1, 0) >= 0, "无法设置 M4A 播放范围");
     stream = avformat_new_stream(mux.get(), nullptr);
     require(stream && av_opt_set_int(mux->priv_data, "movie_timescale", rate, 0) >= 0, "无法设置 M4A 时基");
     auto* codec = stream->codecpar;
@@ -34,6 +37,7 @@ AacWriter::AacWriter(int output, int rate, int channels, int64_t frames)
     codec->profile = AV_PROFILE_AAC_LOW;
     codec->sample_rate = rate;
     codec->frame_size = 1024;
+    codec->initial_padding = 1024;
     av_channel_layout_default(&codec->ch_layout, channels);
     // MPEG-4 AudioSpecificConfig for the verified LC profile.
     codec->extradata = static_cast<uint8_t*>(av_mallocz(2 + AV_INPUT_BUFFER_PADDING_SIZE));
@@ -59,9 +63,11 @@ void AacWriter::write(const uint8_t* data, int size)
         require(av_new_packet(packet.get(), bytes - header) >= 0, "无法分配 AAC 缓存");
         std::memcpy(packet->data, data + header, bytes - header);
         packet->stream_index = stream->index;
-        packet->pts = written;
-        packet->dts = written;
-        packet->duration = 1024;
+        // Retain every encoded byte. The edit list moves the first access
+        // unit into decoder pre-roll and sets the last partial duration.
+        packet->pts = written - 1024;
+        packet->dts = packet->pts;
+        packet->duration = std::min<int64_t>(1024, samples - packet->pts);
         packet->flags = AV_PKT_FLAG_KEY;
         require(av_interleaved_write_frame(mux.get(), packet.get()) >= 0, "无法写入 AAC 音轨");
         written += 1024;
@@ -78,6 +84,30 @@ void AacWriter::finish()
     require(mux->pb->error >= 0, "AAC 写入未完成，请检查剩余空间");
 }
 
+// TagLib can report the media duration including pre-roll. Prefer the
+// presentation timeline when a single AAC track has a usable MP4 edit list.
+int64_t aacDurationMs(int fd, int64_t fallback)
+{
+    try {
+        FileIo io(fd, false);
+        const auto input = io.open("mov");
+        const AVStream* audio = nullptr;
+        for (uint32_t i = 0; i < input->nb_streams; ++i) {
+            const auto* stream = input->streams[i];
+            if (stream->disposition & AV_DISPOSITION_ATTACHED_PIC) continue;
+            if (audio || stream->codecpar->codec_id != AV_CODEC_ID_AAC) return fallback;
+            audio = stream;
+        }
+        if (audio && audio->duration > 0 && audio->time_base.num > 0 && audio->time_base.den > 0) {
+            const auto ms = av_rescale_q(audio->duration, audio->time_base, AVRational{1, 1000});
+            if (ms > 0 && ms <= INT32_MAX) return ms;
+        }
+    } catch (const std::exception&) {
+        // Metadata is still usable for files that the narrow MOV reader cannot parse.
+    }
+    return fallback;
+}
+
 void verifyAac(int fd, int rate, int channels, int64_t frames, Control& control)
 {
     const int64_t total = packedSamples(frames);
@@ -92,7 +122,7 @@ void verifyAac(int fd, int rate, int channels, int64_t frames, Control& control)
     }
     require(stream && stream->time_base.num == 1 && stream->time_base.den == rate &&
         stream->codecpar->sample_rate == rate && stream->codecpar->ch_layout.nb_channels == channels &&
-        stream->duration == total && stream->nb_frames == total / 1024, "AAC 时长或帧数不完整");
+        stream->start_time == 0 && stream->duration == frames && stream->nb_frames == total / 1024, "AAC 时长或帧数不完整");
     Packet packet(av_packet_alloc());
     require(!!packet, "无法分配 AAC 复核缓存");
     int64_t seen = 0;
@@ -102,8 +132,14 @@ void verifyAac(int fd, int rate, int channels, int64_t frames, Control& control)
         require(result >= 0, "AAC 回读失败");
         if (packet->stream_index == stream->index) {
             control.checkpoint(82 + static_cast<int>(seen * 2 / total));
-            require(packet->pts == seen && packet->duration == 1024 && packet->size > 0 &&
+            require(packet->pts == seen - 1024 && packet->dts == packet->pts &&
+                packet->duration == std::min<int64_t>(1024, frames - packet->pts) && packet->size > 0 &&
                 !(packet->flags & AV_PKT_FLAG_CORRUPT), "AAC 时间戳或帧数据异常");
+            if (seen == 0) {
+                size_t size = 0;
+                const auto* skip = av_packet_get_side_data(packet.get(), AV_PKT_DATA_SKIP_SAMPLES, &size);
+                require(skip && size >= 10 && AV_RL32(skip) == 1024, "AAC 起始补偿不完整");
+            }
             seen += 1024;
         }
         av_packet_unref(packet.get());

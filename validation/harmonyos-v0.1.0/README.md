@@ -17,7 +17,7 @@
 - [早期独立 openEuler 服务与 API 26 模拟器联合验证](companion.md) · [真机复测步骤](../../harmonyos/tests/companion/README.md)
 - [两个正式版的 35 个 Python 函数与 openEuler ARM64 原版离线测试](reuse.md)
 - [工具链与三方库交叉编译](toolchain.md) · [API 20 分轮测试](emulator-20.md) · [API 26 分轮测试](emulator-26.md)
-- [无损编解码与 CUE](audio-core.md) · [ALAC](alac.md) · [采样率与位深](dsp.md) · [系统 AAC 和 MP3](system-codecs.md)
+- [无损编解码与 CUE](audio-core.md) · [ALAC](alac.md) · [采样率与位深](dsp.md) · [系统 AAC 和 MP3](system-codecs.md) · [AAC 播放时间](aac-playback.md)
 - [标签、歌词和封面副本](tag-copies.md) · [查重与归档](organize.md) · [跨窗口拖放与标签建议](desktop-input.md)
 - [存储与输出保护](storage.md) · [窗口、后台和恢复](lifecycle.md) · [音乐库与后台设计](../../harmonyos/docs/power-storage.md)
 - [沉浸光感、分享和碰传](harmonyos-7.md) · [独立 HTTPS 验证包](loopback.md) · [AMDL 与融合开发引擎评估](../../harmonyos/docs/amdl-local.md)

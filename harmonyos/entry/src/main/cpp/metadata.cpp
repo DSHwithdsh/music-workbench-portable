@@ -1,4 +1,4 @@
-#include "internal.h"
+#include "local_media.h"
 #include <fileref.h>
 #include <flacproperties.h>
 #include <mp4properties.h>
@@ -122,6 +122,7 @@ Info inspect(int fd)
     info.sampleRate = audio->sampleRate();
     info.channels = audio->channels();
     info.durationMs = audio->lengthInMilliseconds();
+    if (info.format == "AAC") info.durationMs = local::aacDurationMs(fd, info.durationMs);
     info.bitrate = audio->bitrate();
     require(info.channels > 0 && info.sampleRate > 0 && info.durationMs > 0, "音频流为空或已损坏");
     const auto props = source.file.properties();
