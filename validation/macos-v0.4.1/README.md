@@ -2,9 +2,13 @@
 
 **构建号 401.1，尚未发布。** [构建源码 336cd33](https://github.com/DSHwithdsh/music-workbench-portable/tree/336cd336ac5aa1c69937dba2c16ee8f60ec33331) · [六个文件的摘要和测试结果](candidate.json) · [发布说明草稿](RELEASE-NOTES.md) · [Windows 复验清单](WINDOWS-FOLLOWUP.md)
 
-本轮以 [Mac 0.4.0 正式版](https://github.com/DSHwithdsh/music-workbench-portable/releases/tag/v0.4.0%2Bmacos) 为升级起点，同步共同主线 `4e061c1`，对照 [Windows 0.4.1 正式标签](https://github.com/DSHwithdsh/music-workbench-portable/tree/95dc59f41551221fd5b7d5ae0a5c0f763698c027)。只构建 Apple Silicon 版本。所有图形界面、媒体、安装、网络共享和服务测试都在 GitHub 临时环境中完成。
+本轮以 [Mac 0.4.0 正式版](https://github.com/DSHwithdsh/music-workbench-portable/releases/tag/v0.4.0%2Bmacos) 为升级起点，同步共同主线 `4e061c1`，对照 [Windows 0.4.1 正式标签](https://github.com/DSHwithdsh/music-workbench-portable/tree/95dc59f41551221fd5b7d5ae0a5c0f763698c027)。只构建 Apple Silicon 版本。原候选版的图形界面、媒体、安装、网络共享和服务测试在 GitHub 临时环境中完成。
 
-## 本轮产物
+## 实机补测
+
+在 macOS 27.2.1 上，系统盘与 USB 外置盘的四种应用、曲库组合各通过 313/313 项。两份应用都通过窗口焦点和最小化恢复测试。实机测试还发现并修复了独立助手的两个问题。**下表中原助手 ZIP 和配套校验文件不能用于发布。** 主程序、扩展及其校验文件与原候选一致。见[实机结果与复验方法](LOCAL.md)。
+
+## 原 GitHub Actions 构建
 
 | 文件 | 字节数 | SHA-256 |
 | --- | ---: | --- |

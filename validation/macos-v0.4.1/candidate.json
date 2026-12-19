@@ -758,6 +758,13 @@
     "actual_migration_with_previous_extension": "APFS"
   },
   "status": "candidate_only",
+  "superseded_artifacts": {
+    "files": [
+      "mw-nd-assistant-1.0.0-macos-arm64.zip",
+      "mw-nd-assistant-1.0.0-macos-arm64.zip.sha256"
+    ],
+    "reason": "The original assistant fails to launch on macOS 27.2.1 and cannot publish uploads on some physical exFAT volumes. See LOCAL.md. Rebuild and verify before release."
+  },
   "limitations": [
     "ad hoc signed, no Developer ID or Apple notarization",
     "no real subscriber account, third-party lyric provider or listening test",

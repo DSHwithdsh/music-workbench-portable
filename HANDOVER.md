@@ -2,8 +2,9 @@
 
 ## macOS 0.4.1 候选版
 
+- **发布前需在 GitHub Actions 重新构建并复验独立助手。** 构建 50418615802 中的助手在 macOS 27.2.1 无法启动。本地已修复启动和部分 exFAT 卷上传失败，主程序和扩展无需调整。见 [实机复验](validation/macos-v0.4.1/LOCAL.md)。两种盘上的窗口焦点检查均通过，主程序与曲库的四种组合各通过 313/313。尚未发布。
 - 当前开发分支为 [dev/macos-0.4.1](https://github.com/DSHwithdsh/music-workbench-portable/tree/dev/macos-0.4.1)。基于已发布的 Mac 0.4.0 和主线 `4e061c1`，对照 [Windows 0.4.1](https://github.com/DSHwithdsh/music-workbench-portable/tree/95dc59f41551221fd5b7d5ae0a5c0f763698c027)。Windows 和 Mac 各自打包。Mac 0.4.1 尚未正式发布。
-- [成品源码 336cd33](https://github.com/DSHwithdsh/music-workbench-portable/tree/336cd336ac5aa1c69937dba2c16ee8f60ec33331) 对应 [构建 50418615802](https://github.com/DSHwithdsh/music-workbench-portable/actions/runs/50418615802)。[后续验收脚本](https://github.com/DSHwithdsh/music-workbench-portable/commit/d826e6bfc7df37a1607355c11754b1a0ea434eb3)为临时 Mac 弹出镜像增加等待，[空搜索页补测](https://github.com/DSHwithdsh/music-workbench-portable/commit/3161fe6f10cbbf34bf8e62c560db6adb8ec3d063)核对实际窗口，应用、扩展和助手的源码未变。
+- [成品源码 336cd33](https://github.com/DSHwithdsh/music-workbench-portable/tree/336cd336ac5aa1c69937dba2c16ee8f60ec33331) 对应 [原候选构建 50418615802](https://github.com/DSHwithdsh/music-workbench-portable/actions/runs/50418615802)。[后续验收脚本](https://github.com/DSHwithdsh/music-workbench-portable/commit/d826e6bfc7df37a1607355c11754b1a0ea434eb3)为临时 Mac 弹出镜像增加等待，[空搜索页补测](https://github.com/DSHwithdsh/music-workbench-portable/commit/3161fe6f10cbbf34bf8e62c560db6adb8ec3d063)核对实际窗口。
 - 主程序 0.4.1（401.1）、可选 Navidrome 扩展 1.1.0、独立服务器助手 1.0.0。对应 [Mac 使用说明](macos-v0.3/Mac使用说明.txt)、[独立助手文档](macos-v0.3/tools/navidrome_assistant/README.md)、[验收详情及复验方法](validation/macos-v0.4.1/README.md)、[候选文件摘要](validation/macos-v0.4.1/candidate.json) 和[发布说明草稿](validation/macos-v0.4.1/RELEASE-NOTES.md)。
 - `macos-v0.3/src/extension_host.py` 固定扩展摘要。组件变更须先复核并计算新摘要，再构建主程序。`extension_tools_ui.py` 负责本机部署、歌单、同步、回收和配对界面。升级到新组件时不沿用旧权限，需重新启用，连接、队列及原自动目标保留。
 - 更新后，若系统需要重新授权，扩展中心会显示「授权钥匙串」。用户确认前保留原连接和队列，暂停自动入库。请保留原 Mac 用户、钥匙串和工作台数据目录。

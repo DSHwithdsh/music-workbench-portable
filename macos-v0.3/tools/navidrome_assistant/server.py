@@ -1,11 +1,12 @@
 """Separately installed, unprivileged MusicWorkbench Navidrome helper."""
 
 import argparse
+import errno
 import fcntl
 import sys
 import unicodedata
 import base64
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from datetime import datetime, timedelta, timezone
 import hashlib
 import hmac
@@ -352,13 +353,54 @@ def maintain(cfg, action):
     return dict(sha256=hash_file(db), size=db.stat().st_size)
 
 
-def publish(source, target):
-    # RENAME_EXCL also works on mounted exFAT images without hard links.
+def rename_exclusive(source, target):
     import ctypes
     rename = ctypes.CDLL(None, use_errno=True).renamex_np
     rename.argtypes = (ctypes.c_char_p, ctypes.c_char_p, ctypes.c_uint)
     rename.restype = ctypes.c_int
-    require(rename(os.fsencode(source), os.fsencode(target), 0x4) == 0)
+    if rename(os.fsencode(source), os.fsencode(target), 0x4):  # RENAME_EXCL
+        code = ctypes.get_errno()
+        raise OSError(code, os.strerror(code), target)
+
+
+def publish(source, target, digest):
+    try:
+        rename_exclusive(source, target)
+        return
+    except OSError as exc:
+        if exc.errno not in (errno.ENOTSUP, errno.EOPNOTSUPP, errno.ENOSYS):
+            raise
+
+    # Physical exFAT volumes can lack RENAME_EXCL. As in music_core.rename_new,
+    # write only through a newly created descriptor. Uploads also need a second
+    # digest check before the server can report success and request a scan.
+    require(source.parent == target.parent)
+    require(shutil.disk_usage(source.parent).free >= source.stat().st_size + 64 * 1024**2)
+    parent = os.open(source.parent, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        def relative_open(name, flags):
+            return os.open(name, flags | os.O_NOFOLLOW, 0o600, dir_fd=parent)
+
+        def still_owned(out):
+            actual = os.stat(target.name, dir_fd=parent, follow_symlinks=False)
+            return os.path.samestat(actual, os.fstat(out.fileno()))
+
+        with (open(source.name, "rb", opener=relative_open) as src,
+              open(target.name, "x+b", opener=relative_open) as out):
+            try:
+                shutil.copyfileobj(src, out, MAX_BLOCK)
+                out.flush()
+                os.fsync(out.fileno())
+                out.seek(0)
+                require(hashlib.file_digest(out, "sha256").hexdigest() == digest and still_owned(out))
+            except BaseException:
+                # FSKit can assign a new file number after the first write.
+                with suppress(FileNotFoundError):
+                    if still_owned(out):
+                        os.unlink(target.name, dir_fd=parent)
+                raise
+    finally:
+        os.close(parent)
 
 
 def upload(home, cfg, headers, stream, device):
@@ -395,7 +437,7 @@ def upload(home, cfg, headers, stream, device):
             with state_write(home):
                 safe(home / "devices" / device)
                 require(library_root(cfg) == root)
-                publish(tmp, dest)
+                publish(tmp, dest, sha)
         finally:
             out.close()
             tmp.unlink(missing_ok=True)
