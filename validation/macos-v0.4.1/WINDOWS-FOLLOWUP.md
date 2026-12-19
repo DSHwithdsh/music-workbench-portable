@@ -2,6 +2,18 @@
 
 对照版本为 [Windows 0.4.1 的发布提交](https://github.com/DSHwithdsh/music-workbench-portable/tree/95dc59f41551221fd5b7d5ae0a5c0f763698c027)。以下结论来自两套源码对照和临时 Mac 上的测试。Windows 端还需独立复验，现有 Windows 发行附件未改动。
 
+## 两端的源码有多少相同
+
+对照 [Windows 正式版](https://github.com/DSHwithdsh/music-workbench-portable/tree/95dc59f41551221fd5b7d5ae0a5c0f763698c027/extensions/navidrome) 与 [Mac 候选版](../../macos-v0.3/extensions/navidrome)，12 个同名 Python 模块中有 2 个逐字节相同。[Windows 分支后续提交](https://github.com/DSHwithdsh/music-workbench-portable/commit/5070ae5ae26c22251f62721caaff1c4d0edc6dbc)只补充交接和验收资料。
+
+| 模块 | 主要差异 |
+| --- | --- |
+| `nd_manage`、`nd_worker` | 曲库管理和工作进程入口完全相同。 |
+| `nd_api`、`nd_files` | Mac 有混合文字搜索、首次扫描重试和文件系统适配。 |
+| `nd_remote`、`nd_sync` | Mac 修正发送 FLAC 的参数，并在实际写入前再次检查大量文件消失。 |
+| `nd_engine`、`nd_trees`、`nd_sftp` | 系统错误、路径、试听、文件发布和 SSH 客户端按平台处理。 |
+| `nd_release`、`nd_deploy`、`nd_service` | 软件包格式、CPU 架构和系统服务不同。Mac 使用当前用户的 LaunchAgent。 |
+
 ## 服务器助手发送 FLAC
 
 [Windows nd_remote.py 第 174 行](https://github.com/DSHwithdsh/music-workbench-portable/blob/95dc59f41551221fd5b7d5ae0a5c0f763698c027/extensions/navidrome/nd_remote.py#L174)向 `file_hash` 传入 `stop.is_set`。而 [Windows music_core.py 第 431 行](https://github.com/DSHwithdsh/music-workbench-portable/blob/95dc59f41551221fd5b7d5ae0a5c0f763698c027/src/music_core.py#L431)会调用 `cancel.is_set()`。传入绑定方法会让该调用失败。Mac 端使用同一写法时，[实际发送命令失败](https://github.com/DSHwithdsh/music-workbench-portable/actions/runs/50413358922/job/155545111969)。[修复](https://github.com/DSHwithdsh/music-workbench-portable/commit/20a0ba0fb60cf525444fb089ae09e6b668165db1)将参数改成 `cancel=stop`。[打包助手复测](https://github.com/DSHwithdsh/music-workbench-portable/actions/runs/50413890936/job/155546887038)通过。
@@ -20,6 +32,6 @@
 
 ## 其他差异
 
-[0.4.0 复验清单](../macos-v0.4.0/WINDOWS-FOLLOWUP.md)中的混合文字搜索与首次扫描重试仍适用于这一对照提交。曲库管理 `nd_manage.py` 和工作进程入口 `nd_worker.py` 在当前两端逐字节相同。系统服务、钥匙串、试听、共享路径和安装包按各自平台实现。
+[0.4.0 复验清单](../macos-v0.4.0/WINDOWS-FOLLOWUP.md)中的混合文字搜索与首次扫描重试仍适用于这一对照提交。钥匙串授权和工作台的宿主代码由 Mac 端单独维护。
 
 如果 Windows 维护者确认需要修复，请重新构建 Windows 扩展、更新 Windows 宿主固定的 ZIP 摘要并重新构建主程序。已有的 Mac ZIP 和摘要只适用于 Apple Silicon Mac。

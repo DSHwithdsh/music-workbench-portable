@@ -60,13 +60,15 @@ class ScopedVault:
         self._session_cipher = None
 
     def unlock_existing(self, *, interactive=False):
-        """Run once in the private child before its reader thread starts.
+        """Read once per process, before opening profiles or an automatic route.
 
         A new ad-hoc signature can require the user's Keychain approval. Silent
         startup must return a useful state instead of getting stuck in a prompt.
         This never creates or updates a Keychain item or changes its access list.
         """
         with _lock:
+            if self._session_cipher is not None:
+                return
             if interactive:
                 self._session_cipher = self._cipher(False)
                 return

@@ -408,7 +408,7 @@ jobs:
           path: legacy-mac
           sparse-checkout: macos-v0.3/src
           persist-credentials: false
-      - name: Rehearse in-place GUI update on exFAT with the candidate DMG
+      - name: Upgrade the actual DMG, component and paused queue on exFAT
         if: inputs.storage_probe && inputs.launcher_runtime_run != ''
         working-directory: macos-v0.3
         run: |
@@ -430,14 +430,13 @@ jobs:
           hdiutil create -size 2g -type SPARSE -fs ExFAT -volname MWREPLAY "$RUNNER_TEMP/update.sparseimage"
           hdiutil attach -nobrowse "$RUNNER_TEMP/update.sparseimage"
           test -d /Volumes/MWREPLAY
-          MW_UPDATE_VOLUME=/Volumes/MWREPLAY PYTHONPATH=src python evidence/verify_update_restart.py
+          python -m pip install 'cryptography==46.0.5' 'imageio-ffmpeg==0.6.0'
+          MW_UPDATE_VOLUME=/Volumes/MWREPLAY bash evidence/ci_navidrome.sh migrate
           hdiutil detach /Volumes/MWREPLAY
       - name: Verify the actual app, component and server assistant from the same run
         if: inputs.storage_probe && inputs.launcher_runtime_run != ''
         working-directory: macos-v0.3
-        run: |
-          python -m pip install 'cryptography==46.0.5' 'imageio-ffmpeg==0.6.0'
-          bash evidence/ci_navidrome.sh packaged
+        run: bash evidence/ci_navidrome.sh packaged
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -449,7 +448,9 @@ jobs:
         if: inputs.storage_probe && inputs.launcher_runtime_run != ''
         with:
           name: MusicWorkbench-0.4.1-packaged-service
-          path: macos-v0.3/build/reports/packaged-service.json
+          path: |
+            macos-v0.3/build/reports/packaged-service.json
+            macos-v0.3/build/reports/extension-upgrade.json
           if-no-files-found: error
   apple-silicon:
     if: ${{ !inputs.storage_probe && !inputs.service_only && !inputs.glass_only && !inputs.launcher_probe && !inputs.share_probe && !inputs.review_extension }}

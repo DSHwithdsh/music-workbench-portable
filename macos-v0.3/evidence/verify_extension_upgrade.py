@@ -58,7 +58,8 @@ def before(stack, legacy, root, state, app, release, binary):
     restricted.enable()
     unapproved = Client(restricted, app/"Contents/MacOS/MusicWorkbench")
     try:
-        unapproved.connect(server, "未授权测试", "")
+        blocked = unapproved.connect(server, "未授权测试", server.music)
+        assert unapproved.call("auto", profile=blocked) == blocked
     finally:
         unapproved.close()
     protected = {str(f.relative_to(control)): digest(f) for f in restricted.state.rglob("*")
@@ -116,6 +117,15 @@ def verify(data):
         assert not denied.hello["profiles"] and not denied.hello["auto"]
     finally:
         denied.close()
+    # The desktop can have different per-process access from the worker.
+    # Neither should ever ask to read this test item in the background.
+    assert restricted.auto.is_file()
+    try:
+        restricted.on_archive(control/"Music")
+    except current.KeychainUnavailable as error:
+        assert error.status in (-25308, -25293, -128), error.status
+    else:
+        raise AssertionError("An unattended archive read must require access to the original key")
     assert all(digest(control/name) == expected for name,expected in data["protected"].items())
     print("PASS prior-app-only Keychain item requires authorization, no prompt or profile edits")
     assert digest(store.package) == data["old"] and store.enabled.is_file()
@@ -171,11 +181,12 @@ def verify(data):
         assert client.call("manage", profile=key, action="stats")["songs"] == 1
     finally:
         client.close()
-    report = dict(from_app="0.4.0", to_app="0.4.1", from_extension="1.0.0", to_extension="1.1.0",
+    report = dict(app_volume="exFAT" if os.getenv("MW_UPDATE_VOLUME") else "APFS",
+                  from_app="0.4.0", to_app="0.4.1", from_extension="1.0.0", to_extension="1.1.0",
                   previous=data["old"], current=hashlib.sha256(package).hexdigest(),
                   released_worker=True, candidate_worker=True, old_grant_inactive=True, rollback=True,
                   reauthorization=True, encrypted_state_preserved=True, credential_reuse=True,
-                  deny_without_authorization=True, synthetic_grant="two exact verified runtimes",
+                  deny_without_authorization=True, unattended_archive_blocked=True, synthetic_grant="two exact verified runtimes",
                   manual_approval_dialog="not exercised",
                   target_kept=True, paused_queue_kept=True, resumed_once=True, sha256_verified=True,
                   no_implicit_pairing_or_sync=True, new_management_commands=True)

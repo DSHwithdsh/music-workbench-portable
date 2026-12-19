@@ -779,12 +779,16 @@ class MusicApp:
         self.settings = settings
         self.pipeline = pipeline or Pipeline(settings, lambda kind, value: self.events.put((kind, value)))
         if downloading and getattr(self, "extensions", None) is not None:
+            from mac_vault import KeychainUnavailable
+            self.pipeline.on_archived = None
             try:
                 if getattr(self.extensions, "keychain_issue", "") or getattr(self.extensions, "starting", False):
-                    self.pipeline.on_archived = None
                     self.append_log("Navidrome 尚未就绪，请到扩展中心查看。本次仅在本地归档。")
                 else:
                     self.pipeline.on_archived = self.extensions.store.on_archive(settings.output)
+            except KeychainUnavailable:
+                self.append_log("本次无法自动读取 Navidrome 钥匙串记录，仍会在本地归档。"
+                                "完成后可从音乐库手动发送 FLAC。")
             except Exception:
                 self.append_log("扩展未就绪，仍会完成本地归档。")
         self.busy = True

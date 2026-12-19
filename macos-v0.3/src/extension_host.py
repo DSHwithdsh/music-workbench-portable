@@ -220,6 +220,12 @@ class Store:
 
     def on_archive(self, local):
         """Capture the destination at task start, never pick a different destination later."""
+        if not self.active() or not self.auto.is_file():
+            return None
+        # The UI and worker have separate lifetimes. One-time approval for
+        # the worker does not authorize an unattended read in the UI process.
+        # Do not prompt or fall back to another destination during a download.
+        self.vault.unlock_existing(interactive=False)
         key = self.route()
         if not key:
             return None

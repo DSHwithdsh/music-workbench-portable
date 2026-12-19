@@ -290,11 +290,29 @@ class KeychainTests(unittest.TestCase):
                 self.assertEqual(host.unlock_profiles(store, {"args":{"authorize_keychain":True}}), "")
                 unlock.assert_called_once_with(interactive=True)
 
+    def test_background_archive_never_prompts_or_changes_a_blocked_destination(self):
+        from mac_vault import KeychainUnavailable
+        with tempfile.TemporaryDirectory() as folder:
+            store = host.Store(folder)
+            store.state.mkdir(parents=True)
+            with patch.object(store, "active", return_value=True), \
+                 patch.object(store.vault, "unlock_existing", side_effect=KeychainUnavailable(-25308)) as unlock, \
+                 patch.object(store, "route") as route:
+                self.assertIsNone(store.on_archive(folder))
+                unlock.assert_not_called()
+                store.auto.write_bytes(b"synthetic")
+                with self.assertRaises(KeychainUnavailable):
+                    store.on_archive(folder)
+                unlock.assert_called_once_with(interactive=False)
+                route.assert_not_called()
+                self.assertEqual(store.auto.read_bytes(), b"synthetic")
+
     def test_read_existing_never_replaces_the_key_or_reprompts_on_write(self):
         with tempfile.TemporaryDirectory() as folder:
             vault = host.Store(folder).vault
             with patch("mac_vault._key", return_value=os.urandom(32)) as lookup:
                 vault.unlock_existing(interactive=True)
+                vault.unlock_existing(interactive=False)
                 data = vault.seal("c"*32, "test", {"ok":True})
                 self.assertEqual(vault.open("c"*32, "test", data), {"ok":True})
                 lookup.assert_called_once_with(vault.account, False)
