@@ -68,8 +68,20 @@ export function checkTask(t: RemoteTask, file: ServiceItem, previous?: RemoteTas
   }
 }
 
+// The same queue and media checks serve both the HTTPS client and local, verified exports.
+export interface DownloadSource {
+  readonly active: boolean;
+  close(): void;
+  disconnect(): Promise<void>;
+  query(term: string, links: Reference[], kind: string, format: string, offset: number): Promise<ServicePage>;
+  availability(links: Reference[]): Promise<number[]>;
+  create(file: ServiceItem, key: string): Promise<RemoteTask>;
+  command(file: ServiceItem, previous: RemoteTask, action: string): Promise<RemoteTask>;
+  block(task: RemoteTask, offset: number): Promise<ArrayBuffer>;
+}
+
 // Per-session network state. No automatic discovery, OS certificate installation or persisted tokens.
-export class AMDLClient {
+export class AMDLClient implements DownloadSource {
   readonly endpoint: string;
   readonly fingerprint: string;
   private trust: PublicIdentity;

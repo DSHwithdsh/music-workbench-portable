@@ -4,7 +4,7 @@
 
 **目前能在主应用中检索 Apple 公开曲库，查看服务实际提供的歌曲，再批量下载、转码和加入音乐库。** 完整音频由用户指定的工作台下载服务提供。本轮联网只查了公开目录，传输和音频处理全部使用合成数据。尚未接入 Apple 账户或 Apple 整曲来源，未运行 Wrapper。不能凭目录命中或本次测试判定能从 Apple 下载任意歌曲。
 
-[双系统复测与工作台成品接续](amdl-reports.md) · [引导](screenshots/amdl-guide.png) · [专辑选歌](screenshots/amdl-album.png) · [多种输出](screenshots/amdl-output.png) · [队列](screenshots/amdl-queue.png) · [加入音乐库](screenshots/amdl-play.png) · [音频检验数据](amdl-media.json)
+[离线导入与批量入库](archive-local.md) · [双系统复测与工作台成品接续](amdl-reports.md) · [引导](screenshots/amdl-guide.png) · [专辑选歌](screenshots/amdl-album.png) · [多种输出](screenshots/amdl-output.png) · [队列](screenshots/amdl-queue.png) · [加入音乐库](screenshots/amdl-play.png) · [音频检验数据](amdl-media.json)
 
 ## 环境与边界
 

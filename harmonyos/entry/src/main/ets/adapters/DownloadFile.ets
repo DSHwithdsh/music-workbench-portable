@@ -22,7 +22,7 @@ export function delay(ms: number): Promise<void> {
   return new Promise<void>((done: () => void) => { setTimeout(done, ms); });
 }
 
-async function read(fd: number, bytes: number): Promise<ArrayBuffer> {
+export async function readExact(fd: number, bytes: number): Promise<ArrayBuffer> {
   const data = new ArrayBuffer(bytes);
   let pos = 0;
   while (pos < bytes) {
@@ -44,7 +44,7 @@ export async function connectionData(uri: string): Promise<ArrayBuffer> {
   try {
     const info = await fs.stat(file.fd);
     if (!info.isFile() || info.size < 128 || info.size > 8192) throw new Error('请选择下载服务生成的连接文件');
-    return await read(file.fd, info.size);
+    return await readExact(file.fd, info.size);
   } catch (error) {
     throw new Error('请选择可以读取的工作台下载服务连接文件');
   } finally {
@@ -52,13 +52,13 @@ export async function connectionData(uri: string): Promise<ArrayBuffer> {
   }
 }
 
-async function checksum(fd: number, size: number, check: () => void): Promise<string> {
+export async function checksum(fd: number, size: number, check: () => void): Promise<string> {
   try {
     const sha = hash.createHash('sha256');
     const stamp = nativeAudio.fileStamp(fd);
     for (let start = 0; start < size; start += BLOCK_SIZE) {
       check();
-      sha.update(await read(fd, Math.min(BLOCK_SIZE, size - start)));
+      sha.update(await readExact(fd, Math.min(BLOCK_SIZE, size - start)));
     }
     check();
     if (nativeAudio.fileStamp(fd) !== stamp) throw new Error('校验期间文件已变化');
@@ -69,7 +69,7 @@ async function checksum(fd: number, size: number, check: () => void): Promise<st
   }
 }
 
-async function closeDescriptor(fd: number): Promise<void> {
+export async function closeDescriptor(fd: number): Promise<void> {
   try { await fs.close(fd); } catch (_) { /* The descriptor has no persistent owner. */ }
 }
 

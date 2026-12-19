@@ -1,14 +1,16 @@
 import { BusinessError } from '@kit.BasicServicesKit';
 import { appendDraft, canonical, Reference, references, ServiceItem } from '../core/Catalog';
 import { defaultChoice, plans, trackOrder } from '../core/DownloadPlan';
-import { AMDLClient } from './AMDLClient';
+import { AMDLClient, DownloadSource } from './AMDLClient';
+import { ArchiveClient, readReport } from './ArchiveClient';
+import { ArchiveSelection } from '../core/Archive';
 import { delay, OutputIndex } from './DownloadFile';
 import { DownloadJob } from './DownloadJob';
 import { Settings } from './Settings';
 
-function readable(error: Error): string {
+function readable(error: Error, fallback: string = '未能读取服务信息，请检查连接'): string {
   if ((error as BusinessError).code || !error.message || !/^[\u3400-\u9fff]/.test(error.message)) {
-    return '未能读取服务信息，请检查连接';
+    return fallback;
   }
   return error.message;
 }
@@ -20,6 +22,13 @@ export class Downloads {
   @Trace connected: boolean = false;
   @Trace count: number = 0;
   @Trace pairing: boolean = false;
+  @Trace reading: boolean = false;
+  @Trace reportCount: number = 0;
+  @Trace reportMode: boolean = false;
+  @Trace reportSkipped: number = 0;
+  @Trace local: boolean = false;
+  private stopReading: boolean = false;
+  private report?: ArchiveSelection;
   @Trace busy: boolean = false;
   @Trace message: string = '';
   @Trace failure: boolean = false;
@@ -42,12 +51,14 @@ export class Downloads {
   private queryText: string = '';
   private querySource: string = '';
   private queryKind: string = '';
-  private client?: AMDLClient;
+  private client?: DownloadSource;
+  private pending?: AMDLClient;
   private generation: number = 0;
   private closed: boolean = false;
   private config: Settings;
   cache: string = '';
   checkAfterFailure?: () => Promise<void>;
+  sourceCleared?: () => void;
 
   constructor(settings: Settings) {
     this.config = settings;
@@ -75,24 +86,89 @@ export class Downloads {
     this.failure = failure;
   }
 
+  async selectReport(uri: string): Promise<void> {
+    if (this.actions || this.pairing || this.connected || this.closed || this.reading) return;
+    this.reportMode = true;
+    this.pending?.close();
+    this.pending = undefined;
+    this.fingerprint = '';
+    this.endpoint = '';
+    this.report = undefined;
+    this.reportCount = 0;
+    this.status('');
+    try {
+      const report = await readReport(uri);
+      if (this.closed) return;
+      this.report = report;
+      this.reportCount = report.entries.length;
+      this.status('已读到 ' + this.reportCount.toString() + ' 份成品，请选择存放这些文件的目录');
+    } catch (error) {
+      this.status(readable(error as Error, '无法读取任务报告或成品清单'), true);
+    }
+  }
+
+  cancelRead(): void {
+    this.stopReading = true;
+  }
+
+  async selectFolder(uri: string): Promise<void> {
+    if (!this.report || this.actions || this.pairing || this.connected || this.closed || this.reading) return;
+    this.reading = true;
+    this.stopReading = false;
+    const selection = this.report;
+    const check = (): void => {
+      if (this.closed || this.stopReading) throw new Error('核对已取消');
+    };
+    let archive: ArchiveClient | undefined;
+    try {
+      archive = new ArchiveClient(uri);
+      const count = await archive.load(selection, check, (n: number) => {
+        this.status('核对文件内容 · ' + (n + 1).toString() + ' / ' + selection.entries.length.toString());
+      });
+      check();
+      this.client = archive;
+      this.local = true;
+      this.connected = true;
+      this.count = count;
+      this.reportSkipped = selection.omitted + selection.entries.length - count;
+      this.report = undefined;
+      this.reportCount = 0;
+      this.config.log('已核对本地成品 · ' + count.toString() + ' 份，跳过 ' + this.reportSkipped.toString() + ' 项');
+      this.status('');
+      if (this.pendingSelection) await this.search(false, this.targets);
+      else if (!this.links) await this.search();
+    } catch (error) {
+      archive?.close();
+      if (!this.closed) this.status(this.stopReading ? '核对已取消，未写入文件' :
+        readable(error as Error, '无法核对文件，请检查成品目录'), !this.stopReading);
+    } finally {
+      this.reading = false;
+    }
+  }
+
   identify(data: ArrayBuffer): void {
-    if (this.connected || this.pairing || this.actions) return;
+    if (this.connected || this.pairing || this.actions || this.reading) return;
     const next = new AMDLClient(data);
-    this.client?.close();
-    this.client = next;
+    this.reportMode = false;
+    this.report = undefined;
+    this.reportCount = 0;
+    this.pending?.close();
+    this.pending = next;
     this.fingerprint = next.fingerprint;
     this.endpoint = next.endpoint;
     this.status('请核对服务窗口显示的指纹，再输入配对码');
   }
 
   async pair(pin: string): Promise<void> {
-    const client = this.client;
-    if (!client || this.pairing || this.connected || this.closed) return;
+    const client = this.pending;
+    if (!client || this.reading || this.pairing || this.connected || this.closed) return;
     this.pairing = true;
     this.status('正在连接…');
     try {
       const count = await client.pair(pin.trim());
-      if (this.closed || this.client !== client) return;
+      if (this.closed || this.pending !== client) return;
+      this.pending = undefined;
+      this.client = client;
       this.connected = true;
       this.count = count;
       this.status('已连接 · ' + count.toString() + ' 首');
@@ -348,11 +424,16 @@ export class Downloads {
     if (this.actions) return;
     this.actions = true;
     this.connected = false;
+    this.sourceCleared?.();
     ++this.generation;
     this.busy = false;
     this.clearRows();
     const client = this.client;
     this.client = undefined;
+    const local = this.local;
+    this.local = false;
+    this.reportMode = false;
+    this.reportSkipped = 0;
     this.count = 0;
     this.fingerprint = '';
     this.endpoint = '';
@@ -362,12 +443,14 @@ export class Downloads {
       if (client) await client.disconnect();
     } finally {
       this.actions = false;
-      this.config.log('下载服务已断开');
+      this.config.log(local ? '已断开本地成品目录' : '下载服务已断开');
     }
   }
 
   close(): void {
     this.closed = true;
+    this.report = undefined;
+    this.pending?.close();
     this.client?.close();
     this.cancelAndWait();
   }

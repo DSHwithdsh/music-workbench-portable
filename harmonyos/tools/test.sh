@@ -30,10 +30,17 @@ if [[ -n "${MWB_REFERENCE_ROOT:-}" ]]; then
   python3 "$MWB_REFERENCE_ROOT/harmonyos/tests/reference_rules.py" > "$out/reference.json"
   python3 "$MWB_REFERENCE_ROOT/harmonyos/tests/reference_downloads.py" > "$out/download-reference.json"
   python3 "$MWB_REFERENCE_ROOT/harmonyos/tests/reference_publish.py" > "$out/publish-reference.json"
+  evidence=$(mktemp -d "$TMPDIR/reports.XXXXXXXX")
+  python3 "$MWB_REFERENCE_ROOT/harmonyos/tests/reference_reports.py" "$evidence/sample"
+  node tests/archive.mjs "$out/rules" "$evidence/sample"
+  if [[ "${MWB_TEST_SERVICE:-}" == 1 ]]; then
+    (cd service && MWB_REPORT_TEST_DIR="$evidence/sample" go test -count=1 ./...)
+  fi
   node tests/publish.mjs "$out/rules" "$out/publish-reference.json"
   node tests/download.mjs "$out/rules" "$out/download-reference.json"
   node tests/rules.mjs "$out/rules" "$out/reference.json"
 else
+  node tests/archive.mjs "$out/rules"
   node tests/download.mjs "$out/rules"
   node tests/publish.mjs "$out/rules"
   node tests/rules.mjs "$out/rules"

@@ -72,12 +72,16 @@ export struct DownloadList {
       Row({ space: 10 }) {
         InfoBadge({ text: '完成 ' + this.downloads.done.toString() + ' / ' + this.downloads.jobs.length.toString() })
         Blank()
+        if (this.downloads.done > 1 && !this.downloads.unfinished) {
+          Action({ label: '全部加入音乐库', available: !this.model.picking && !this.model.scanning,
+            run: () => { this.model.importJob(); } })
+        }
         if (this.downloads.retryable) {
           Action({ label: '重试失败项', run: () => this.downloads.retry(), primary: true,
             available: !this.downloads.actions && !!this.model.settings.output })
         }
         if (this.downloads.jobs.some((j: DownloadJob) => j.removable)) {
-          Action({ label: '清除已结束', run: () => this.downloads.clearFinished() })
+          Action({ label: '清除已结束', available: !this.model.picking, run: () => this.downloads.clearFinished() })
         }
         Action({ label: '查看日志', run: () => { this.model.go(6); this.model.showLog = true; } })
       }.width('100%')

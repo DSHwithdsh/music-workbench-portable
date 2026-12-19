@@ -116,7 +116,7 @@ export struct SettingsPage {
       }.width('100%')
       if (this.notes) {
         Divider().color($r('app.color.line'))
-        Text('0.1.0 开发版支持 Apple 曲库搜索、配对下载服务、下载队列、本地扫描、专辑浏览、试听、WAV、FLAC 与 ALAC 互转、CUE 分轨、标签副本及 LRC 导出。可用时提供系统 AAC 和 MP3 编码。设置默认音乐库后，下次启动会重新检查并扫描。')
+        Text('0.1.0 开发版支持 Apple 曲库搜索、导入已有下载、配对下载服务、下载队列、本地扫描、专辑浏览、试听、WAV、FLAC 与 ALAC 互转、CUE 分轨、标签副本及 LRC 导出。可用时提供系统 AAC 和 MP3 编码。设置默认音乐库后，下次启动会重新检查并扫描。')
           .fontSize(14).lineHeight(23).fontColor($r('app.color.ink'))
         Text('本软件使用 FFmpeg 项目提供的库，遵循 LGPL v2.1 或更高版本。源码与构建说明见项目的 HarmonyOS 目录。')
           .fontSize(14).lineHeight(23).fontColor($r('app.color.muted'))

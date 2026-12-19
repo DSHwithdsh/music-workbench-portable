@@ -241,6 +241,7 @@ export class Workspace {
     this.queue.sourceAvailable = (item: Track) => this.locations.connected(item);
     this.queue.cache = context.cacheDir;
     this.downloads.cache = context.cacheDir;
+    this.downloads.sourceCleared = () => this.apple.unfilter();
     this.downloads.checkAfterFailure = () => this.queue.checkAfterReturn();
     this.playback.cache = context.cacheDir;
     this.sharing.cache = context.cacheDir;
@@ -386,6 +387,21 @@ export class Workspace {
     }
   }
 
+  async chooseArchive(folder: boolean): Promise<void> {
+    if (!this.context || this.picking || this.downloads.connected || this.downloads.pairing || this.downloads.reading) return;
+    this.picking = true;
+    try {
+      const uris = await choose(this.context, folder, folder ? '' : 'report');
+      if (!uris.length || this.disposed) return;
+      if (folder) await this.downloads.selectFolder(uris[0]);
+      else await this.downloads.selectReport(uris[0]);
+    } catch (_) {
+      this.downloads.status(folder ? '请重新选择存放成品的目录' : '请重新选择任务报告或成品清单', true);
+    } finally {
+      this.picking = false;
+    }
+  }
+
   async chooseConnection(): Promise<void> {
     if (!this.context || this.picking || this.downloads.connected || this.downloads.pairing) return;
     this.picking = true;
@@ -395,25 +411,32 @@ export class Workspace {
       const data = await connectionData(uris[0]);
       if (!this.disposed) this.downloads.identify(data);
     } catch (_) {
+      this.downloads.reportMode = false;
       this.downloads.status('请重新选择下载服务生成的 JSON 连接文件', true);
     } finally {
       this.picking = false;
     }
   }
 
-  async importJob(job: DownloadJob): Promise<void> {
+  async importJob(job?: DownloadJob): Promise<void> {
     if (this.picking || this.scanning || this.disposed) return;
     this.picking = true;
+    const jobs = job ? [job] : this.downloads.jobs.filter((j: DownloadJob) =>
+      j.state === '已完成' || j.state === '已跳过');
     try {
-      const uris: string[] = [];
-      for (const item of job.products) {
-        if (!await item.unchanged()) {
-          this.notify('成品已移走或更改，请重新选择文件');
-          return;
+      const uris = new Set<string>();
+      for (const current of jobs) {
+        for (const item of current.products) {
+          if (this.disposed) return;
+          if (uris.has(item.uri)) continue;
+          if (!await item.unchanged()) {
+            this.notify('有成品已移走或更改，请检查目录后再加入音乐库');
+            return;
+          }
+          uris.add(item.uri);
         }
-        uris.push(item.uri);
       }
-      if (!this.disposed && uris.length) await this.importUris(uris);
+      if (!this.disposed && uris.size) await this.importUris(Array.from(uris));
     } finally {
       this.picking = false;
     }

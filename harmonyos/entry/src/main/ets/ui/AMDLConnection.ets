@@ -30,6 +30,33 @@ export struct AMDLConnection {
           }.width('100%').padding(12).borderRadius(12).backgroundColor($r('app.color.tint'))
         }
         Column({ space: 14 }) {
+          Row({ space: 10 }) {
+            SymbolGlyph($r('sys.symbol.folder')).fontSize(23).fontColor([$r('app.color.accent')])
+            Heading({ title: '导入已有下载' })
+            Blank()
+            InfoBadge({ text: '本机可用' })
+          }.width('100%')
+          Text('选取 Windows 或 Mac 版 logs 中的任务报告，或工作台成品清单。再选择音频所在目录，核对文件后即可选歌。')
+            .fontSize(15).lineHeight(23).fontColor($r('app.color.muted'))
+          Row({ space: 10 }) {
+            Action({ label: this.downloads.reportCount ? '更换任务报告' : '选择任务报告',
+              primary: !this.downloads.reportCount && !this.downloads.fingerprint,
+              available: !this.model.picking && !this.downloads.actions && !this.downloads.pairing,
+              run: () => { this.pin = ''; this.model.chooseArchive(false); } })
+            if (this.downloads.reading) {
+              Action({ label: '取消核对', run: () => this.downloads.cancelRead() })
+            } else if (this.downloads.reportCount) {
+              Action({ label: '选择成品目录', primary: true, available: !this.model.picking && !this.downloads.actions,
+                run: () => { this.model.chooseArchive(true); } })
+            }
+          }.width('100%')
+          if (this.downloads.message && this.downloads.reportMode) {
+            Text(this.downloads.message).id('archiveMessage').fontSize(14).lineHeight(21)
+              .fontColor(this.downloads.failure ? $r('app.color.danger') : $r('app.color.muted'))
+          }
+        }.width('100%').padding(18).alignItems(HorizontalAlign.Start).borderRadius(15)
+        .backgroundColor($r('app.color.surface'))
+        Column({ space: 14 }) {
           Row({ space: 12 }) {
             SymbolGlyph($r('sys.symbol.arrow_down_circle')).fontSize(24).fontColor([$r('app.color.accent')])
             Heading({ title: '连接工作台下载服务' })
@@ -40,7 +67,7 @@ export struct AMDLConnection {
             .fontSize(15).lineHeight(24).fontColor($r('app.color.muted'))
           Row({ space: 12 }) {
             Action({ label: this.downloads.fingerprint ? '更换连接文件' : '选择连接文件',
-              primary: !this.downloads.fingerprint, available: !this.model.picking && !this.downloads.pairing && !this.downloads.actions,
+              primary: false, available: !this.model.picking && !this.downloads.pairing && !this.downloads.actions,
               run: () => { this.pin = ''; this.model.chooseConnection(); } })
             if (this.downloads.fingerprint) {
               Column({ space: 4 }) {
@@ -61,14 +88,14 @@ export struct AMDLConnection {
                 !this.model.picking, run: () => this.submit() })
             }.width('100%')
           }
-          if (this.downloads.message) {
+          if (this.downloads.message && !this.downloads.reportMode) {
             Text(this.downloads.message).id('pairMessage').fontSize(14).lineHeight(21)
               .fontColor(this.downloads.failure ? $r('app.color.danger') : $r('app.color.muted'))
           }
         }.width('100%').padding(20).alignItems(HorizontalAlign.Start).borderRadius(15)
         .backgroundColor($r('app.color.surface'))
         Row({ space: 12 }) {
-          Text('服务提供可下载的音频。只想搜索 Apple 曲库或处理本地文件，可以跳过连接。')
+          Text('两种来源任选一种。搜索 Apple 曲库或处理本地文件可以跳过。')
             .fontSize(14).lineHeight(22).fontColor($r('app.color.muted')).layoutWeight(1)
           Action({ label: '使用指南', run: () => { this.model.guide = 1; } })
         }.width('100%')

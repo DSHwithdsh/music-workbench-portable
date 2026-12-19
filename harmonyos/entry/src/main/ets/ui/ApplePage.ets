@@ -178,14 +178,14 @@ export struct ApplePage {
         .fontSize(15).lineHeight(24).fontColor($r('app.color.muted'))
       Divider().color($r('app.color.line'))
       Row({ space: 10 }) {
-        InfoBadge({ text: this.model.downloads.connected ? '已连接' : '下载服务未连接' })
+        InfoBadge({ text: this.model.downloads.connected ? (this.model.downloads.local ? '本机成品' : '已连接') : '未选择来源' })
         Blank()
         Action({ label: '批量粘贴链接', run: () => {
           this.model.downloads.setLinks(true);
           this.model.downloads.showQueue = false;
           this.model.go(1);
         } })
-        Action({ label: this.model.downloads.connected ? '查看可下载歌曲' : '连接下载服务', run: () => {
+        Action({ label: this.model.downloads.connected ? '查看可下载歌曲' : '选择下载来源', run: () => {
           this.model.downloads.setLinks(false);
           this.model.downloads.showQueue = false;
           this.model.go(1);

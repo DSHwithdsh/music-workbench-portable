@@ -5,7 +5,7 @@ import { ServiceItem } from '../core/Catalog';
 import { ExportPlan, plans } from '../core/DownloadPlan';
 import { fileSize } from '../core/Library';
 import { preset } from '../core/Profiles';
-import { AMDLClient, RemoteTask } from './AMDLClient';
+import { DownloadSource, RemoteTask } from './AMDLClient';
 import { DownloadFile, OutputIndex, Product, delay } from './DownloadFile';
 import { Settings } from './Settings';
 
@@ -23,7 +23,7 @@ export class DownloadJob {
   readonly output: DownloadFile;
   readonly outputs: ExportPlan[];
   readonly skip: boolean;
-  readonly client: AMDLClient;
+  readonly client: DownloadSource;
   private key: string = util.generateRandomUUID();
   private expected: string = '';
   private retiring: boolean = false;
@@ -44,7 +44,7 @@ export class DownloadJob {
   @Trace canRetry: boolean = false;
   @Trace clean: boolean = true;
 
-  constructor(client: AMDLClient, item: ServiceItem, modes: string[], config: Settings, index: OutputIndex) {
+  constructor(client: DownloadSource, item: ServiceItem, modes: string[], config: Settings, index: OutputIndex) {
     this.file = item;
     this.client = client;
     this.output = new DownloadFile(config, item, index);
