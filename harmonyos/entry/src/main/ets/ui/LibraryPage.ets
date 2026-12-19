@@ -21,7 +21,15 @@ export struct TrackList {
         Text(track.title).fontSize(15).fontColor(this.model.focus?.uri === track.uri ?
           $r('app.color.accent') : $r('app.color.ink')).fontWeight(FontWeight.Medium)
           .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
-        Caption({ value: track.artist })
+        if (this.inConverter && !this.model.activeProfile.accepts(track.info, this.model.settings.sampleRate,
+          this.model.settings.bitDepth)) {
+          Text((track.info.format === 'AAC' || track.info.format === 'MP3') ? '跳过 · 有损来源' :
+            (track.info.format === this.model.settings.profile.toUpperCase() ? '跳过 · 相同规格' :
+            (this.model.activeProfile.capability ? '需 16 位 · 44.1 或 48 kHz' : '跳过 · 规格不支持')))
+            .fontSize(13).fontColor($r('app.color.warn')).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+        } else {
+          Caption({ value: track.artist })
+        }
       }.layoutWeight(1).alignItems(HorizontalAlign.Start)
       if (!this.model.narrow) {
         Text(track.album).fontSize(14).fontColor($r('app.color.muted')).width('19%')

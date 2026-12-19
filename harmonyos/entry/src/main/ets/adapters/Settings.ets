@@ -1,7 +1,7 @@
 import { common, ConfigurationConstant } from '@kit.AbilityKit';
 import { preferences } from '@kit.ArkData';
 import { hilog } from '@kit.PerformanceAnalysisKit';
-import { preset } from '../core/Profiles';
+import { DEPTHS, optionValue, preset, RATES, readOption, restorePresets, SavedPreset } from '../core/Profiles';
 import { two } from '../core/Library';
 
 export const VERSION: string = '0.1.0';
@@ -18,6 +18,9 @@ export class Settings {
   @Trace verifiedGrant: boolean = false;
   @Trace compression: number = 5;
   @Trace profile: string = 'flac';
+  @Trace sampleRate: number = 0;
+  @Trace bitDepth: number = 0;
+  @Trace custom: SavedPreset[] = [];
   @Trace entries: string[] = [];
   @Trace statistics: boolean = true;
   @Trace showNotes: boolean = false;
@@ -36,6 +39,10 @@ export class Settings {
       this.theme = this.number('theme', 0, 0, THEMES.length - 1);
       const profile = p.getSync('active_transcode_preset', 'flac');
       this.profile = typeof profile === 'string' ? preset(profile).id : 'flac';
+      this.sampleRate = readOption(p.getSync('dsp_sample_rate', 'original'), RATES);
+      this.bitDepth = readOption(p.getSync('dsp_bit_depth', 'original'), DEPTHS);
+      const custom = p.getSync('harmonyos_presets', '');
+      if (typeof custom === 'string') this.custom = restorePresets(custom);
       const output = p.getSync('transcode_output', '');
       this.unavailableOutput = typeof output === 'string' && output.startsWith('file://') ? output : '';
       const directoryId = p.getSync('harmonyos_output_identity', '');
@@ -96,6 +103,9 @@ export class Settings {
       p.putSync('volume', Math.round(this.volume));
       p.putSync('flac_compression', this.compression);
       p.putSync('active_transcode_preset', this.profile);
+      p.putSync('dsp_sample_rate', optionValue(this.sampleRate));
+      p.putSync('dsp_bit_depth', optionValue(this.bitDepth));
+      p.putSync('harmonyos_presets', JSON.stringify(this.custom));
       p.putSync('transcode_output', this.remembered ? this.output : this.unavailableOutput);
       p.putSync('harmonyos_output_identity', this.remembered || this.unavailableOutput ? this.outputKey : '');
       p.putSync('recent_events', this.entries.join('\n'));

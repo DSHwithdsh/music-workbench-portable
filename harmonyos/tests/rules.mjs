@@ -19,7 +19,7 @@ function item(title, artist, album, track, disc = '1', format = 'FLAC') {
 }
 const t = [item('Za', '甲', '演奏会', '2/17', '2'), item('夜曲', '甲', '演奏会', '3/17'),
            item('开场', '甲', '演奏会', '2'), item('日出', '丙', '小集', '1', '1', 'AAC')];
-const { preset, presets } = require(resolve(directory, 'Profiles.js'));
+const { preset, presets, optionValue, readOption, DEPTHS, RATES, restorePresets, describeDsp } = require(resolve(directory, 'Profiles.js'));
 assert.deepEqual(presets(0).map(p => p.id), ['flac', 'wav', 'alac']);
 assert.equal(preset('bad').id, 'flac');
 assert.equal(presets(1).some(p => p.id === 'mp3_320'), false);
@@ -34,8 +34,27 @@ for (const p of presets(3)) {
   assert.equal(p.accepts({ ...pcm, bits: 24, sampleRate: 96000 }), p.id === 'flac' || p.id === 'alac');
   assert.equal(p.accepts({ ...pcm, bits: 24 }), p.id === 'flac' || p.id === 'alac');
   assert.equal(p.accepts({ ...pcm, bits: 32 }), p.id === 'flac');
-  assert.equal(p.accepts({ ...pcm, format: 'ALAC' }), p.id === 'flac' || p.id === 'wav');
+  assert.equal(p.accepts({ ...pcm, format: 'ALAC' }), p.id !== 'alac');
+  assert.equal(p.accepts({ ...pcm, bits: 24, sampleRate: 96000 }, 48000, 16), true);
+  assert.equal(p.accepts({ ...pcm, bits: 24, sampleRate: 96000 }, 0, 16), !p.capability);
+  assert.equal(p.accepts({ ...pcm, bits: 24, sampleRate: 96000 }, 48000, 24), !p.capability);
+  assert.equal(p.accepts(pcm, 8000, 16), false);
+  assert.equal(p.accepts(pcm, 48000, 12), false);
+  assert.equal(p.accepts({ ...pcm, bits: 32, format: 'ALAC' }, 48000, 16), false);
 }
+for (const list of [DEPTHS, RATES]) {
+  for (const value of list) assert.equal(readOption(optionValue(value), list), value);
+  for (const bad of [true, null, 'abcd', -1, '44000', '16.00', '']) assert.equal(readOption(bad, list), 0);
+}
+assert.equal(describeDsp(44100, 16), '44.1 kHz · 16 位');
+const saved = { name: '随身', profile: 'aac_256', bitDepth: 16, sampleRate: 48000, compression: 4 };
+assert.deepEqual(restorePresets('{'), []);
+assert.deepEqual(restorePresets('{}'), []);
+assert.deepEqual(restorePresets(JSON.stringify([null, saved, { ...saved, name: ' 随身 ' },
+  { ...saved, name: '不可用', bitDepth: 24 }, { ...saved, name: '无效', profile: 'abc' },
+  { ...saved, name: '一'.repeat(25) }, { ...saved, name: '错误', compression: -1 }])), [saved]);
+assert.equal(restorePresets(JSON.stringify(Array.from({ length: 40 }, (_, i) =>
+  ({ ...saved, name: String(i) })))).length, 32);
 assert.deepEqual(filterTracks(t, '演奏 甲 乙', '', 2).map(s => s.title), ['开场', '夜曲', 'Za']);
 assert.equal(filterTracks(t, 'ZA 测试').length, 1);
 assert.equal(filterTracks(t, '日出', 'FLAC').length, 0);

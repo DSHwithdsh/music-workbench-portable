@@ -5,7 +5,7 @@ import { ArchiveItem } from '../core/Organize';
 import { CueSheet, CuePart } from '../core/Cue';
 import { emptyEdits, Track, transcodeStem } from '../core/Library';
 import { errorCode, openFolder, openTrack, PictureRef, readSidecar } from './Files';
-import { preset } from '../core/Profiles';
+import { describeDsp, preset } from '../core/Profiles';
 import { Settings } from './Settings';
 
 let sequence: number = 0;
@@ -18,6 +18,8 @@ export class Job {
   destination: string;
   destinationKey: string;
   compression: number;
+  sampleRate: number = 0;
+  bitDepth: number = 0;
   edits: string[];
   sheet?: CueSheet;
   part?: CuePart;
@@ -38,6 +40,10 @@ export class Job {
     this.destination = config.output;
     this.destinationKey = config.outputKey;
     this.compression = config.compression;
+    if (preset(mode).id === mode) {
+      this.sampleRate = config.sampleRate;
+      this.bitDepth = config.bitDepth;
+    }
     this.edits = edits.slice();
   }
 
@@ -47,7 +53,8 @@ export class Job {
     if (this.mode === 'archive') return '归档副本';
     if (this.mode === 'lrc') return '导出 LRC';
     const setting = preset(this.mode);
-    return this.source.info.format + ' → ' + (setting.capability ? setting.title : this.mode.toUpperCase());
+    const spec = this.sampleRate || this.bitDepth ? ' · ' + describeDsp(this.sampleRate, this.bitDepth) : '';
+    return this.source.info.format + ' → ' + (setting.capability ? setting.title : this.mode.toUpperCase()) + spec;
   }
 
   get pending(): boolean {
@@ -125,6 +132,8 @@ export class Queue {
     if (this.closed) return;
     const retry = new Job(job.source, job.mode, this.settings, job.edits, job.sheet, job.part, job.picture);
     retry.compression = job.compression;
+    retry.sampleRate = job.sampleRate;
+    retry.bitDepth = job.bitDepth;
     retry.archive = job.archive;
     this.add([retry]);
   }
@@ -169,6 +178,7 @@ export class Queue {
       const stem = job.part?.stem ?? transcodeStem(job.edits[0] || job.source.field(0), job.source.name);
       const options: JobOptions = {
         stamp: job.source.info.stamp, mode: job.mode, stem: job.archive?.stem ?? stem,
+        sampleRate: job.sampleRate, bitDepth: job.bitDepth,
         compression: job.compression, edits: job.edits, firstTick: job.part?.firstTick ?? -1,
         endTick: job.part?.endTick ?? -1, picture: job.picture ? files[3].fd : -1,
         pictureStamp: job.picture?.stamp ?? '', artistFolder: job.archive?.artist ?? '',

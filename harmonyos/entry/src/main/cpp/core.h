@@ -58,6 +58,8 @@ struct Request {
     int picture = -1;   // optional local cover, never a remote URI
     std::string pictureStamp{};
     std::array<std::string, 2> folders{};
+    int sampleRate = 0; // 0 = preserve the input
+    int bitDepth = 0;
 };
 
 std::string versions();

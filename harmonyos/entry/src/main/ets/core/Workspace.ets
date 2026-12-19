@@ -97,7 +97,9 @@ export class Workspace {
   @Computed get toConvert(): Track[] {
     const profile = this.activeProfile;
     if (profile.capability && !(this.encoders & profile.capability)) return [];
-    return this.selectedTracks.filter((track: Track) => profile.accepts(track.info));
+    const rate = this.settings.sampleRate;
+    const depth = this.settings.bitDepth;
+    return this.selectedTracks.filter((track: Track) => profile.accepts(track.info, rate, depth));
   }
 
   @Computed get changes(): number[] {
@@ -191,7 +193,8 @@ export class Workspace {
     } catch (_) {
       if (!this.disposed) this.settings.log('未能查询系统编码器');
     }
-    if (!this.disposed && !this.profiles.some((item: Preset) => item.id === this.settings.profile)) {
+    // ArkUI can refresh @Computed after this continuation. Read the just-probed mask directly.
+    if (!this.disposed && !presets(this.encoders).some((item: Preset) => item.id === this.settings.profile)) {
       this.settings.profile = 'flac';
       this.notify('设备未提供上次使用的编码器，已切换到 FLAC');
       this.settings.saveSoon();

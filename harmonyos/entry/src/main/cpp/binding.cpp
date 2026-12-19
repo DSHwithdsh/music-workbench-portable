@@ -178,6 +178,8 @@ void readRequest(napi_env env, const napi_value* argv, Work& work)
         mw::require(napi_get_element(env, edits, i, &value) == napi_ok, "修改字段缺失");
         work.request.edits[i] = readText(env, value, i == mw::FieldCount - 1 ? 1024 * 1024 : 4096);
     }
+    work.request.sampleRate = readNumber(env, option("sampleRate"));
+    work.request.bitDepth = readNumber(env, option("bitDepth"));
     work.request.firstTick = readNumber(env, option("firstTick"));
     work.request.endTick = readNumber(env, option("endTick"));
     if (readNumber(env, option("picture")) >= 0) {

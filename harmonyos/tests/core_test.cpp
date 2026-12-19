@@ -73,6 +73,12 @@ int run(int argc, char** argv)
         request.edits[4] = "1";
     }
     if (operation == "flac" && argc > 5) request.compression = std::stoi(argv[5]);
+    if (operation == "convert") {
+        if (argc != 8) return 2;
+        request.mode = argv[5];
+        request.sampleRate = std::stoi(argv[6]);
+        request.bitDepth = std::stoi(argv[7]);
+    }
     if (operation == "changed") {
         request.stamp += "-stale";
         request.mode = "flac";

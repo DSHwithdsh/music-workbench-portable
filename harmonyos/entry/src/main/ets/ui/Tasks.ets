@@ -1,5 +1,6 @@
 import { Workspace } from '../core/Workspace';
-import { Preset } from '../core/Profiles';
+import { AudioOptions } from './AudioOptions';
+import { describeDsp, Preset } from '../core/Profiles';
 import { Job } from '../adapters/Queue';
 import { folderName } from '../adapters/Files';
 import { Action, InfoBadge, Caption, EmptyState, Heading, OutputFolder } from './Controls';
@@ -9,6 +10,12 @@ import { TrackList } from './LibraryPage';
 @ComponentV2
 export struct ConvertPage {
   @Require @Param model: Workspace;
+  @Local editing: boolean = false;
+
+  @Builder
+  audioOptions() {
+    Action({ label: '音频参数', run: () => { this.editing = true; } })
+  }
 
   @Builder
   profile() {
@@ -38,31 +45,23 @@ export struct ConvertPage {
         Heading({ title: '转码预设' })
         Blank()
         this.cueButton()
+        this.audioOptions()
         this.profile()
       }.width('100%')
       Row({ space: 10 }) {
-        if (this.model.settings.profile === 'flac') {
-          Caption({ value: '压缩等级 ' + this.model.settings.compression.toString() })
-          Slider({ min: 0, max: 8, step: 1, value: this.model.settings.compression })
-            .width(this.model.narrow ? 105 : 150).height(26).trackThickness(4)
-            .trackColor($r('app.color.track')).selectedColor($r('app.color.accent'))
-            .blockSize({ width: 14, height: 14 }).blockColor($r('app.color.accent'))
-            .onChange((value: number) => {
-              this.model.settings.compression = Math.round(value);
-              this.model.settings.saveSoon();
-            })
-          Blank()
-        }
+        Caption({ value: describeDsp(this.model.settings.sampleRate, this.model.settings.bitDepth) +
+          (this.model.settings.profile === 'flac' ? ' · 压缩等级 ' + this.model.settings.compression.toString() : '') })
+        Blank()
         if (this.model.activeProfile.capability) {
-          Caption({ value: 'WAV / FLAC · 16 位 · 44.1 / 48 kHz' })
-          Blank()
-          InfoBadge({ text: this.model.activeProfile.capability === 1 ? (this.model.narrow ? 'M4A · VBR' : '有损 · M4A · 实际码率可变') : '有损 · MP3' })
-        } else if (this.model.settings.profile === 'alac') {
-          Caption({ value: 'WAV / FLAC · 16 或 24 位 · 8–192 kHz' })
-          Blank()
-          InfoBadge({ text: '无损 · 逐帧校验' })
+          if (this.model.settings.bitDepth === 24) {
+            InfoBadge({ text: '请改为 16 位' })
+          } else {
+            InfoBadge({ text: this.model.activeProfile.capability === 1 ? '有损 · M4A · VBR' : '有损 · MP3' })
+          }
+        } else if (this.model.settings.sampleRate || this.model.settings.bitDepth) {
+          InfoBadge({ text: '按所选规格处理' })
         } else {
-          Caption({ value: '原采样率与位深 · 逐帧校验' })
+          Caption({ value: this.model.settings.profile === 'alac' ? '16 或 24 位 · 8–192 kHz' : '原规格 · 逐帧校验' })
         }
       }.width('100%')
     }.padding(16).borderRadius(14).backgroundColor($r('app.color.surface')).width('100%')
@@ -74,6 +73,7 @@ export struct ConvertPage {
       if (this.model.height < 620) {
         Row({ space: 10 }) {
           this.profile()
+          this.audioOptions()
           this.cueButton()
           Blank()
           Action({ label: this.model.settings.output ? folderName(this.model.settings.output).slice(0, 12) : '选择目录', run: () => { this.model.chooseOutput(); }, primary: false, available: !this.model.queue.current })
@@ -102,7 +102,9 @@ export struct ConvertPage {
   }
 
   build() {
-    if (this.model.sheet) {
+    if (this.editing) {
+      AudioOptions({ model: this.model, close: () => { this.editing = false; } })
+    } else if (this.model.sheet) {
       CuePage({ model: this.model, sheet: this.model.sheet })
     } else {
       this.converter()

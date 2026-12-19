@@ -26,7 +26,7 @@ private:
 struct stat fileStatus(int fd);
 void readAt(int fd, void* target, size_t count, int64_t offset);
 void writeAt(int fd, const void* source, size_t count, int64_t offset);
-void transcode(int source, int output, bool toFlac, int compression, Control& control, int start = 1);
+void encodeFlac(int source, int output, int compression, Control& control, int start);
 int availableEncoders();
 struct PcmSource {
     int fd;
@@ -38,6 +38,8 @@ struct PcmSource {
 };
 PcmSource pcmSource(int fd);
 void completeWave(const PcmSource& pcm);
+void decodeFlac(int source, int output, int last, Control& control);
+void convertPcm(const PcmSource& input, int fd, uint32_t rate, uint32_t bits, Control& control);
 void encodeAlac(const PcmSource& source, int output, Control& control);
 void decodeAlac(int input, int wave, bool compare, int first, int last, Control& control);
 void finishMp3(int fd, uint32_t rate, uint32_t channels, int64_t samples, Control& control);

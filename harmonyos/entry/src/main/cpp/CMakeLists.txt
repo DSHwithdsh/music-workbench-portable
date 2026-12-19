@@ -22,7 +22,7 @@ set(utf8cpp_INCLUDE_DIR "${VENDOR}/taglib-2.3.2/3rdparty/utfcpp/source" CACHE PA
 add_subdirectory("${VENDOR}/taglib-2.3.2" taglib EXCLUDE_FROM_ALL)
 get_target_property(TAG_HEADERS tag INCLUDE_DIRECTORIES)
 
-add_library(music_core STATIC core.cpp metadata.cpp codec.cpp framing.cpp local_media.cpp alac.cpp)
+add_library(music_core STATIC core.cpp metadata.cpp codec.cpp framing.cpp local_media.cpp alac.cpp dsp.cpp)
 target_include_directories(music_core PRIVATE "${VENDOR}/taglib-2.3.2/taglib" ${TAG_HEADERS} "${CMAKE_CURRENT_BINARY_DIR}/taglib")
 target_link_libraries(music_core PUBLIC FLAC tag z)
 target_compile_options(music_core PRIVATE -Wall -Wextra -Werror)

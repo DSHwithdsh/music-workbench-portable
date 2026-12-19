@@ -246,6 +246,84 @@ std::string publish(const Request& req, int staged, const std::string& extension
     }
     throw std::runtime_error("同名文件过多，请更换输出目录");
 }
+// Decode once into a private PCM file when required. The normal FLAC/ALAC
+// to WAV paths can write directly into the unpublished output. After a DSP
+// change, lossless encoders are verified against the transformed PCM.
+std::string convertAudio(const Request& req, const Info& input, int out, Control& control)
+{
+    const bool toWave = req.mode == "wav";
+    const bool toFlac = req.mode == "flac";
+    const bool toAlac = req.mode == "alac";
+    const bool fromWave = input.format == "WAV";
+    const bool fromFlac = input.format == "FLAC";
+    const bool fromAlac = input.format == "ALAC";
+    const bool lossless = toWave || toFlac || toAlac;
+    require(fromWave || fromFlac || fromAlac, "请选择整数 PCM WAV、FLAC 或 ALAC");
+    require(req.compression >= 0 && req.compression <= 8, "FLAC 压缩等级应为 0 到 8");
+    require(req.sampleRate == 0 || req.sampleRate == 44100 || req.sampleRate == 48000, "目标采样率无效");
+    require(req.bitDepth == 0 || req.bitDepth == 16 || req.bitDepth == 24, "目标位深无效");
+    const int rate = req.sampleRate ? req.sampleRate : input.sampleRate;
+    const int bits = req.bitDepth ? req.bitDepth : input.bits;
+    const bool change = rate != input.sampleRate || bits != input.bits;
+    require(change || !((toWave && fromWave) || (toFlac && fromFlac) || (toAlac && fromAlac)),
+        "无损转码需更换格式或调整规格");
+    if (toAlac) require(bits == 16 || bits == 24, "ALAC 暂支持 16 位和 24 位整数 PCM");
+    if (!lossless) {
+#ifdef MW_HARMONY_CODEC
+        require(req.mode == "aac_128" || req.mode == "aac_256" || req.mode == "aac_320" || req.mode == "mp3_320",
+            "不支持的目标格式");
+        require(bits == 16 && (rate == 44100 || rate == 48000), "有损编码请先选择 16 位和 44.1 或 48 kHz");
+#else
+        throw std::runtime_error("不支持的目标格式");
+#endif
+    }
+    const bool direct = toWave && !change;
+    const int decodeEnd = direct ? 54 : (change ? 16 : 20);
+    OwnedFd decoded(!fromWave && !direct ? scratch(req.scratchDir) : -1);
+    const int source = fromWave ? req.source : (direct ? out : decoded.get());
+    if (fromFlac) decodeFlac(req.source, source, decodeEnd, control);
+    if (fromAlac) decodeAlac(req.source, source, false, 1, decodeEnd, control);
+    const auto pcm = pcmSource(source);
+    require(int(pcm.rate) == input.sampleRate && int(pcm.bits) == input.bits && int(pcm.channels) == input.channels,
+        "解码规格与源文件头不符");
+    OwnedFd adjusted(change ? scratch(req.scratchDir) : -1);
+    if (change) convertPcm(pcm, adjusted.get(), rate, bits, control);
+    const int reference = change ? adjusted.get() : source;
+    if (toWave) {
+        if (!direct) copyFile(reference, out, control, 35, 54);
+    } else if (toFlac) {
+        encodeFlac(reference, out, req.compression, control, std::max(1, control.percent()));
+    } else if (toAlac) {
+        encodeAlac(pcmSource(reference), out, control);
+#ifdef MW_HARMONY_CODEC
+    } else {
+        const int kbps = req.mode == "aac_128" ? 128 : (req.mode == "aac_256" ? 256 : 320);
+        encodeSystem(pcmSource(reference), out, req.mode != "mp3_320", kbps, control);
+#endif
+    }
+    control.checkpoint(lossless ? (toAlac ? 68 : 55) : 81);
+    copyTags(req.source, out, Edits{}, TagMode::Transcode);
+    if (toFlac) {
+        verifyPcm(reference, out, control);
+        return ".flac";
+    }
+    if (toWave) {
+        if (change) verifyAudioCopy(reference, out, false, control);
+        else if (fromFlac) verifyPcm(out, req.source, control);
+        else decodeAlac(req.source, out, true, 56, 84, control);
+        return ".wav";
+    }
+    if (toAlac) {
+        decodeAlac(out, reference, true, 69, 84, control);
+        return ".m4a";
+    }
+    const bool aac = req.mode != "mp3_320";
+    const Info after = inspect(out);
+    require(after.format == (aac ? "AAC" : "MP3") && after.channels == input.channels &&
+        after.sampleRate == rate && std::abs(after.durationMs - input.durationMs) <= 150,
+        "系统编码后的格式、声道、采样率或时长校验失败");
+    return aac ? ".m4a" : ".mp3";
+}
 } // namespace
 
 std::string process(const Request& req, Control& control)
@@ -265,29 +343,6 @@ std::string process(const Request& req, Control& control)
                 "歌词为空、过长或包含无效字符");
         writeAt(out, text.data(), text.size(), 0);
         extension = ".lrc";
-    } else if (req.mode == "alac") {
-        require(input.format == "WAV" || input.format == "FLAC", "请选择 WAV 或 FLAC 作为 ALAC 来源");
-        require(input.bits == 16 || input.bits == 24, "ALAC 暂支持 16 位和 24 位整数 PCM");
-        OwnedFd decoded(input.format == "FLAC" ? scratch(req.scratchDir) : -1);
-        if (decoded.get() >= 0) transcode(req.source, decoded.get(), false, 0, control);
-        const int pcm = decoded.get() >= 0 ? decoded.get() : req.source;
-        encodeAlac(pcmSource(pcm), out, control);
-        control.checkpoint(68);
-        copyTags(req.source, out, Edits{}, TagMode::Transcode);
-        decodeAlac(out, pcm, true, 69, 84, control);
-        extension = ".m4a";
-    } else if (input.format == "ALAC" && (req.mode == "wav" || req.mode == "flac")) {
-        const bool toFlac = req.mode == "flac";
-        require(req.compression >= 0 && req.compression <= 8, "FLAC 压缩等级应为 0 到 8");
-        OwnedFd decoded(toFlac ? scratch(req.scratchDir) : -1);
-        const int pcm = toFlac ? decoded.get() : out;
-        decodeAlac(req.source, pcm, false, 1, toFlac ? 20 : 54, control);
-        if (toFlac) transcode(pcm, out, true, req.compression, control, 20);
-        control.checkpoint(55);
-        copyTags(req.source, out, Edits{}, TagMode::Transcode);
-        if (toFlac) verifyPcm(pcm, out, control);
-        else decodeAlac(req.source, out, true, 56, 84, control);
-        extension = toFlac ? ".flac" : ".wav";
     } else if (req.mode == "tags") {
         const bool mp4 = input.format == "ALAC" || input.format == "AAC";
         require(mp4 || input.format == "MP3" || input.format == "WAV" || input.format == "FLAC",
@@ -299,24 +354,6 @@ std::string process(const Request& req, Control& control)
         copyTags(req.source, out, req.edits, TagMode::Edit, req.picture);
         if (mp4 || input.format == "MP3") verifyPacketCopy(req.source, out, input.format, control);
         else verifyAudioCopy(req.source, out, input.format == "FLAC", control);
-#ifdef MW_HARMONY_CODEC
-    } else if (req.mode == "aac_128" || req.mode == "aac_256" || req.mode == "aac_320" || req.mode == "mp3_320") {
-        const bool aac = req.mode != "mp3_320";
-        const int kbps = req.mode == "aac_128" ? 128 : (req.mode == "aac_256" ? 256 : 320);
-        require((input.format == "WAV" || input.format == "FLAC") && input.bits == 16 &&
-            (input.sampleRate == 44100 || input.sampleRate == 48000) &&
-            (input.channels == 1 || input.channels == 2), "请选择 16 位、44.1 或 48 kHz 的 WAV 或 FLAC");
-        extension = aac ? ".m4a" : ".mp3";
-        OwnedFd decoded(input.format == "FLAC" ? scratch(req.scratchDir) : -1);
-        if (decoded.get() >= 0) transcode(req.source, decoded.get(), false, 0, control);
-        encodeSystem(pcmSource(decoded.get() >= 0 ? decoded.get() : req.source), out, aac, kbps, control);
-        control.checkpoint(81);
-        copyTags(req.source, out, Edits{}, TagMode::Transcode);
-        const Info after = inspect(out);
-        require(after.format == (aac ? "AAC" : "MP3") && after.channels == input.channels &&
-            after.sampleRate == input.sampleRate && std::abs(after.durationMs - input.durationMs) <= 150,
-            "系统编码后的格式、声道、采样率或时长校验失败");
-#endif
     } else if (req.mode == "cue-flac" || req.mode == "cue-wav") {
         require(input.format == "WAV" || input.format == "FLAC", "整轨仅支持 WAV 或 FLAC");
         require(req.compression >= 0 && req.compression <= 8, "FLAC 压缩等级应为 0 到 8");
@@ -324,22 +361,14 @@ std::string process(const Request& req, Control& control)
         extension = toFlac ? ".flac" : ".wav";
         OwnedFd clip(scratch(req.scratchDir));
         extractWave(req.source, clip.get(), input.format == "FLAC", req.firstTick, req.endTick, control);
-        if (toFlac) transcode(clip.get(), out, true, req.compression, control, 20);
+        if (toFlac) encodeFlac(clip.get(), out, req.compression, control, 20);
         else copyFile(clip.get(), out, control, 20, 54);
         control.checkpoint(55);
         copyTags(req.source, out, req.edits, TagMode::Cue);
         if (toFlac) verifyPcm(clip.get(), out, control);
         else verifyAudioCopy(clip.get(), out, false, control);
     } else {
-        const bool toFlac = req.mode == "flac";
-        require((toFlac && input.format == "WAV") || (req.mode == "wav" && input.format == "FLAC"),
-            "无损转码支持 WAV 转 FLAC 或 FLAC 转 WAV");
-        require(req.compression >= 0 && req.compression <= 8, "FLAC 压缩等级应为 0 到 8");
-        extension = toFlac ? ".flac" : ".wav";
-        transcode(req.source, out, toFlac, req.compression, control);
-        control.checkpoint(55);
-        copyTags(req.source, out, Edits{}, TagMode::Transcode);
-        verifyPcm(toFlac ? req.source : out, toFlac ? out : req.source, control);
+        extension = convertAudio(req, input, out, control);
     }
     control.checkpoint(85);
     ensureUnchanged(req);

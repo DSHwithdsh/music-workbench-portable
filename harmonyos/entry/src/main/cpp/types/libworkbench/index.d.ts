@@ -22,6 +22,8 @@ export interface JobOptions {
   mode: string;
   stem: string;
   compression: number;
+  sampleRate: number;
+  bitDepth: number;
   edits: string[];
   firstTick: number;
   endTick: number;

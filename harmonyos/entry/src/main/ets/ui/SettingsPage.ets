@@ -1,4 +1,5 @@
 import nativeAudio from 'libworkbench.so';
+import { describeDsp } from '../core/Profiles';
 import { Workspace } from '../core/Workspace';
 import { THEMES, VERSION } from '../adapters/Settings';
 import { Action, Caption, Heading, InfoBadge, OutputFolder } from './Controls';
@@ -43,8 +44,8 @@ export struct SettingsPage {
       Row({ space: 12 }) {
         Heading({ title: '本地转码' })
         Blank()
-        Caption({ value: this.model.settings.profile === 'flac' ?
-          'FLAC · 压缩等级 ' + this.model.settings.compression.toString() : (this.model.settings.profile === 'wav' ? 'WAV · 原位深' : this.model.activeProfile.title) })
+        Caption({ value: this.model.activeProfile.title + ' · ' +
+          describeDsp(this.model.settings.sampleRate, this.model.settings.bitDepth) })
         Action({ label: '调整预设', run: () => this.model.go(2) })
       }.width('100%')
     }.width('100%').padding(18).borderRadius(14).backgroundColor($r('app.color.surface'))

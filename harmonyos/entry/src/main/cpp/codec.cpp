@@ -174,6 +174,7 @@ struct DecodeState {
     Control& control;
     bool comparing;
     bool segment = false;
+    int endProgress = 54;
     Wave wave;
     int64_t done = 0;
     bool failed = false;
@@ -192,7 +193,7 @@ struct DecodeState {
         const size_t count = frames * wave.stride();
         require(count && done + int64_t(count) <= wave.size, "FLAC 帧超出声明长度");
         const int base = comparing ? 56 : 1;
-        control.checkpoint(base + int((comparing ? 28 : (segment ? 18 : 53)) * done / wave.size));
+        control.checkpoint(base + int((comparing ? 28 : (segment ? 18 : endProgress - 1)) * done / wave.size));
         data.resize(count);
         const auto width = wave.bits / 8;
         for (uint32_t i = 0; i < frames; ++i) {
@@ -243,10 +244,11 @@ void streamInfo(const FLAC__StreamDecoder*, const FLAC__StreamMetadata* metadata
     wave.size = static_cast<int64_t>(info.total_samples * wave.stride());
 }
 
-void decode(int flac, int wave, Control& control, bool comparing, int firstTick = -1, int endTick = -1)
+void decode(int flac, int wave, Control& control, bool comparing, int firstTick = -1, int endTick = -1, int last = 54)
 {
     DecodeState state(wave, control, comparing);
     state.segment = firstTick >= 0;
+    state.endProgress = last;
     std::unique_ptr<FLAC__StreamDecoder, decltype(&FLAC__stream_decoder_delete)>
         decoder(FLAC__stream_decoder_new(), FLAC__stream_decoder_delete);
     auto* dec = decoder.get();
@@ -340,10 +342,15 @@ void extractWave(int source, int output, bool flac, int firstTick, int endTick, 
     }
 }
 
-void transcode(int source, int output, bool toFlac, int compression, Control& control, int start)
+void encodeFlac(int source, int output, int compression, Control& control, int start)
 {
-    if (toFlac) encode(source, output, compression, control, start);
-    else decode(source, output, control, false);
+    encode(source, output, compression, control, start);
+}
+
+void decodeFlac(int source, int output, int last, Control& control)
+{
+    decode(source, output, control, false, -1, -1, last);
+    control.checkpoint(last);
 }
 
 void verifyPcm(int wave, int flac, Control& control)

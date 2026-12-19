@@ -17,6 +17,7 @@ python3 tools/build_media.py --host
 cmake -S entry/src/main/cpp -B "$out/native" -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo
 cmake --build "$out/native" --target core_test -j 4
 python3 tests/test_core.py "$out/native/core_test"
+python3 tests/test_dsp.py "$out/native/core_test"
 python3 tests/theme.py
 node "$tsc" --strict --skipLibCheck --target ES2020 --module commonjs --outDir "$out/rules" entry/src/main/ets/core/*.ts
 if [[ -n "${MWB_REFERENCE_ROOT:-}" ]]; then
