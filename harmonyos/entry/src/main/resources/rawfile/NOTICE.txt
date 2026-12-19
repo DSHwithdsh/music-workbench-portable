@@ -1,0 +1,13 @@
+Music 工作台 0.1.0 · HarmonyOS PC
+
+libFLAC 1.5.0 — Xiph.Org Foundation. See licenses/libFLAC.txt.
+https://downloads.xiph.org/releases/flac/flac-1.5.0.tar.xz
+
+TagLib 2.3.2 — unmodified sources distributed by the TagLib project, used under MPL 1.1.
+See licenses/TagLib-MPL.txt and licenses/TagLib-LGPL.txt for the upstream terms.
+https://taglib.org/releases/taglib-2.3.2.tar.gz
+
+utf8cpp — bundled with the TagLib source archive. See licenses/utfcpp.txt.
+
+The corresponding unmodified sources are available at the links above.
+The checksums and build recipe are in harmonyos/tools/prepare.py and entry/src/main/cpp/CMakeLists.txt.

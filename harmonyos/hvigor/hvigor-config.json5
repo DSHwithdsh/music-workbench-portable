@@ -1,0 +1,9 @@
+{
+  "modelVersion": "26.0.0",
+  "dependencies": {},
+  "execution": {
+    "parallel": true,
+    "incremental": true,
+    "daemon": false
+  }
+}

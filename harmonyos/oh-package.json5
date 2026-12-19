@@ -1,0 +1,8 @@
+{
+  "modelVersion": "26.0.0",
+  "name": "musicworkbench",
+  "version": "0.1.0",
+  "description": "Music 工作台 · HarmonyOS PC",
+  "dependencies": {},
+  "devDependencies": {}
+}
