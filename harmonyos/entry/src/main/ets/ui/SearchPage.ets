@@ -67,6 +67,10 @@ export struct SearchPage {
     Column({ space: 14 }) {
       Row({ space: 10 }) {
         Search({ value: this.model.discovery, placeholder: '搜本地音乐或粘贴 Apple Music 链接' })
+          .allowDrop(this.model.inputDropTypes)
+          .onDragMove((event: DragEvent) => { this.model.hover(event); })
+          .onDragLeave(() => { this.model.dragging = false; })
+          .onDrop((event: DragEvent) => { this.model.drop(event, true); })
           .caretStyle({ color: $r('app.color.accent') }).selectedBackgroundColor($r('app.color.tint'))
             .id('discoverText').layoutWeight(1).height(44).borderRadius(12).fontColor($r('app.color.ink'))
           .backgroundColor($r('app.color.surface')).maxLength(16384)

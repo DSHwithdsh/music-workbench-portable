@@ -19,7 +19,7 @@ export struct LocationDialogs {
       Blank()
       if (connected) {
         IconAction({ label: '取消选择音乐库', icon: $r('sys.symbol.xmark'),
-          available: !this.model.picking, run: () => { this.model.locations.clearChoice(); } })
+          available: !this.model.picking, run: () => { this.model.cancelLibraryChoice(); } })
       }
     }.width('100%')
     if (connected && this.model.locations.choices.length > 1) {

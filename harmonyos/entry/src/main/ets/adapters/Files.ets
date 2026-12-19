@@ -162,6 +162,14 @@ export async function openTrack(uri: string): Promise<fs.File> {
   }
 }
 
+// ArkUI text controls are drop targets themselves. Forward file records to the page without
+// converting a local URI into literal field text. Keep normal plain text editing available.
+export const INPUT_DROP_TYPES: uniformTypeDescriptor.UniformDataType[] = [
+  uniformTypeDescriptor.UniformDataType.FILE_URI, uniformTypeDescriptor.UniformDataType.FILE,
+  uniformTypeDescriptor.UniformDataType.FOLDER, uniformTypeDescriptor.UniformDataType.AUDIO,
+  uniformTypeDescriptor.UniformDataType.IMAGE, uniformTypeDescriptor.UniformDataType.PLAIN_TEXT
+];
+
 export function dropUris(event: DragEvent): string[] {
   let records: unifiedDataChannel.UnifiedRecord[];
   try {
@@ -188,7 +196,7 @@ export function dropUris(event: DragEvent): string[] {
 
 // A bounded, interruptible walk over the granted directory. No traversal of links or backups.
 export async function walk(uri: string, cancelled: () => boolean,
-  visit: (uri: string) => Promise<void>): Promise<number> {
+  visit: (uri: string) => Promise<void>, sidecar?: (uri: string, name: string) => void): Promise<number> {
   const folders: string[] = [filePath(uri)];
   let skipped = 0;
   while (folders.length && !cancelled()) {
@@ -217,6 +225,8 @@ export async function walk(uri: string, cancelled: () => boolean,
           children.push(path);
         } else if (stat.isFile() && audioName(name)) {
           await visit(fileUri.getUriFromPath(path));
+        } else if (stat.isFile() && sidecar && /\.(lrc|ttml|png|jpe?g)$/i.test(name)) {
+          sidecar(fileUri.getUriFromPath(path), name);
         }
       } catch (_) {
         skipped++;

@@ -9,52 +9,62 @@ import { Action, EmptyState, IconAction, Caption } from './Controls';
 export struct TrackList {
   @Require @Param model: Workspace;
   @Param inConverter: boolean = false;
+  private listScroller: Scroller = new Scroller();
 
+  @Monitor('model.importNumber')
+  revealImport(): void {
+    const focus = this.model.focus;
+    const index = this.model.visible.findIndex((row: Track) => row === focus);
+    if (index >= 0 && this.model.visible.length) this.listScroller.scrollToIndex(index, false, ScrollAlign.START);
+  }
+
+  // Repeat rebinds the entry when recycling a row. Read entry.item inside each UI
+  // expression and event, so visible labels and actions refer to the same current file.
   @Builder
-  row(track: Track) {
+  row(entry: RepeatItem<Track>) {
     Row({ space: 10 }) {
-      Checkbox().select(this.model.selectedUris.has(track.uri)).width(17).height(17)
+      Checkbox().select(this.model.selectedUris.has(entry.item.uri)).width(17).height(17)
         .margin({ left: 5, right: 5 }).selectedColor($r('app.color.accent'))
-        .accessibilityText('选择 ' + track.title)
+        .accessibilityText('选择 ' + entry.item.title)
         .onChange((checked: boolean) => {
-          if (this.model.selectedUris.has(track.uri) !== checked) this.model.toggle(track);
+          if (this.model.selectedUris.has(entry.item.uri) !== checked) this.model.toggle(entry.item);
         })
       Column({ space: 4 }) {
-        Text(track.title).fontSize(15).fontColor(this.model.focus?.uri === track.uri ?
+        Text(entry.item.title).fontSize(15).fontColor(this.model.focus?.uri === entry.item.uri ?
           $r('app.color.accent') : $r('app.color.ink')).fontWeight(FontWeight.Medium)
           .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
-        if (this.inConverter && !this.model.activeProfile.accepts(track.info, this.model.settings.sampleRate,
+        if (this.inConverter && !this.model.activeProfile.accepts(entry.item.info, this.model.settings.sampleRate,
           this.model.settings.bitDepth)) {
-          Text((track.info.format === 'AAC' || track.info.format === 'MP3') ? '跳过 · 有损来源' :
-            (track.info.format === this.model.settings.profile.toUpperCase() ? '跳过 · 相同规格' :
+          Text((entry.item.info.format === 'AAC' || entry.item.info.format === 'MP3') ? '跳过 · 有损来源' :
+            (entry.item.info.format === this.model.settings.profile.toUpperCase() ? '跳过 · 相同规格' :
             (this.model.activeProfile.capability ? '需 16 位 · 44.1 或 48 kHz' : '跳过 · 规格不支持')))
             .fontSize(13).fontColor($r('app.color.warn')).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
         } else {
-          Caption({ value: (track.temporary ? '临时 · ' : '') + track.artist })
+          Caption({ value: (entry.item.temporary ? '临时 · ' : '') + entry.item.artist })
         }
       }.layoutWeight(1).alignItems(HorizontalAlign.Start)
       if (!this.model.narrow) {
-        Text(track.album).fontSize(14).fontColor($r('app.color.muted')).width('19%')
+        Text(entry.item.album).fontSize(14).fontColor($r('app.color.muted')).width('19%')
           .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
       }
       Column({ space: 3 }) {
-        Text(track.info.format).fontSize(13).fontColor($r('app.color.ink')).fontWeight(FontWeight.Medium)
-        Caption({ value: (track.info.sampleRate / 1000).toString() + ' kHz' +
-          (track.info.bits && !this.model.narrow ? ' · ' + track.info.bits.toString() + ' bit' : '') })
+        Text(entry.item.info.format).fontSize(13).fontColor($r('app.color.ink')).fontWeight(FontWeight.Medium)
+        Caption({ value: (entry.item.info.sampleRate / 1000).toString() + ' kHz' +
+          (entry.item.info.bits && !this.model.narrow ? ' · ' + entry.item.info.bits.toString() + ' bit' : '') })
       }.alignItems(HorizontalAlign.Start).width(this.model.narrow ? 72 : 126)
-      Text(duration(track.info.durationMs)).width(48).fontColor($r('app.color.muted')).fontSize(13)
-      IconAction({ icon: this.model.playback.track?.uri === track.uri && this.model.playback.state === 'playing' ?
-        $r('sys.symbol.pause_fill') : $r('sys.symbol.play_fill'), label: '试听 ' + track.title, run: () => {
-          this.model.focusOn(track);
-          if (!this.model.confirmFocus) this.model.play(track);
+      Text(duration(entry.item.info.durationMs)).width(48).fontColor($r('app.color.muted')).fontSize(13)
+      IconAction({ icon: this.model.playback.track?.uri === entry.item.uri && this.model.playback.state === 'playing' ?
+        $r('sys.symbol.pause_fill') : $r('sys.symbol.play_fill'), label: '试听 ' + entry.item.title, run: () => {
+          this.model.focusOn(entry.item);
+          if (!this.model.confirmFocus) this.model.play(entry.item);
         } })
     }.height(60).width('100%').padding({ left: 12, right: 12 })
     .borderRadius(10).hoverEffect(HoverEffect.Auto)
-    .backgroundColor(this.model.focus?.uri === track.uri ? $r('app.color.tint') : Color.Transparent)
-    .onClick(() => this.model.focusOn(track))
+    .backgroundColor(this.model.focus?.uri === entry.item.uri ? $r('app.color.tint') : Color.Transparent)
+    .onClick(() => this.model.focusOn(entry.item))
     .gesture(TapGesture({ count: 2 }).onAction(() => {
-      this.model.focusOn(track);
-      if (!this.model.confirmFocus) this.model.play(track);
+      this.model.focusOn(entry.item);
+      if (!this.model.confirmFocus) this.model.play(entry.item);
     }))
   }
 
@@ -79,11 +89,11 @@ export struct TrackList {
         Blank().width(34)
       }.padding({ left: 12, right: 12 }).height(42).width('100%')
       Divider().color($r('app.color.line'))
-      List({ space: 2 }) {
+      List({ space: 2, scroller: this.listScroller }) {
         Repeat<Track>(this.model.visible)
           .each((item: RepeatItem<Track>) => {
             ListItem() {
-              this.row(item.item)
+              this.row(item)
             }
           })
           .key((item: Track) => item.uri + item.info.stamp)
@@ -163,6 +173,10 @@ export struct LibraryPage {
       if (this.model.tracks.length) {
         Row({ space: 10 }) {
           Search({ value: this.model.query, placeholder: '搜索曲目、艺术家或专辑' })
+            .allowDrop(this.model.inputDropTypes)
+            .onDragMove((event: DragEvent) => { this.model.hover(event); })
+            .onDragLeave(() => { this.model.dragging = false; })
+            .onDrop((event: DragEvent) => { this.model.drop(event, true); })
             .caretStyle({ color: $r('app.color.accent') }).selectedBackgroundColor($r('app.color.tint'))
             .id('librarySearch').layoutWeight(1).height(38).borderRadius(10)
             .fontColor($r('app.color.ink')).backgroundColor($r('app.color.surface'))

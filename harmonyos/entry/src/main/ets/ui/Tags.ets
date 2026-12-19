@@ -1,3 +1,4 @@
+import { TagReview } from './TagReview';
 import { Workspace } from '../core/Workspace';
 import { FIELD_NAMES, fileSize, quality, transcodeStem } from '../core/Library';
 import { folderName } from '../adapters/Files';
@@ -24,6 +25,10 @@ struct TagField {
       }.width('100%')
       if (this.model.writable && !this.multiple) {
         TextInput({ text: this.model.drafts[this.slot], placeholder: '留空保留原值' })
+          .allowDrop(this.model.inputDropTypes)
+          .onDragMove((event: DragEvent) => { this.model.hover(event); })
+          .onDragLeave(() => { this.model.dragging = false; })
+          .onDrop((event: DragEvent) => { this.model.drop(event, true); })
           .caretColor($r('app.color.accent')).selectedBackgroundColor($r('app.color.tint'))
           .id('tag' + this.slot.toString()).height(38).borderRadius(9)
           .fontSize(15).fontColor($r('app.color.ink')).backgroundColor($r('app.color.raised'))
@@ -84,6 +89,7 @@ export struct TagsPage {
     Row({ space: 9 }) {
       Action({ label: '基础标签', run: () => { this.model.lyricTab = false; }, primary: !this.model.lyricTab })
       Action({ label: '歌词', run: () => { this.model.lyricTab = true; }, primary: this.model.lyricTab })
+      Action({ label: '本地匹配', run: () => this.model.reviewMatch(), available: !this.model.picking })
       if (this.model.writable && this.model.focus?.info.covers === 0) {
         Action({ label: this.model.picture ? '撤下新图' : '添加封面', run: () => {
           if (this.model.picture) this.model.clearPicture();
@@ -143,6 +149,10 @@ export struct TagsPage {
         }
       }.width('100%')
       TextArea({ text: this.model.drafts[8], placeholder: '输入歌词，或从本地载入 UTF-8 歌词文件' })
+        .allowDrop(this.model.inputDropTypes)
+        .onDragMove((event: DragEvent) => { this.model.hover(event); })
+        .onDragLeave(() => { this.model.dragging = false; })
+        .onDrop((event: DragEvent) => { this.model.drop(event, true); })
         .caretColor($r('app.color.accent')).selectedBackgroundColor($r('app.color.tint'))
         .id('lyricText').width('100%').layoutWeight(1).borderRadius(10)
         .fontColor($r('app.color.ink')).fontSize(15).lineHeight(26).backgroundColor($r('app.color.raised'))
@@ -233,7 +243,9 @@ export struct TagsPage {
             Caption({ value: this.model.focus.spec })
           }.width('100%')
         }
-        if (this.model.preview) {
+        if (this.model.matches.reviewing) {
+          TagReview({ model: this.model })
+        } else if (this.model.preview) {
           this.previewChanges()
         } else {
           this.editorTabs()
@@ -243,9 +255,11 @@ export struct TagsPage {
             this.fields()
           }
         }
-        this.footer()
+        if (!this.model.matches.reviewing) {
+          this.footer()
+        }
       } else {
-        EmptyState($r('sys.symbol.label'), '选择一首歌查看标签', '添加文件后可查看封面和歌词，编辑标签时会生成新副本。')
+        EmptyState($r('sys.symbol.label'), '选择一首歌查看标签', '拖入音频或文件夹，可同时匹配同名 LRC、TTML 及 PNG、JPEG 封面。')
       }
     }.width('100%').layoutWeight(1)
   }

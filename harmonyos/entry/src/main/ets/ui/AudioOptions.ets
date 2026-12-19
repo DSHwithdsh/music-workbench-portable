@@ -122,6 +122,10 @@ export struct AudioOptions {
       }.width('100%')
       Row({ space: 10 }) {
         TextInput({ text: this.name, placeholder: '新预设名称' }).id('presetName').maxLength(24)
+          .allowDrop(this.model.inputDropTypes)
+          .onDragMove((event: DragEvent) => { this.model.hover(event); })
+          .onDragLeave(() => { this.model.dragging = false; })
+          .onDrop((event: DragEvent) => { this.model.drop(event, true); })
           .fontSize(14).height(38).layoutWeight(1).borderRadius(10).backgroundColor($r('app.color.raised'))
           .fontColor($r('app.color.ink')).placeholderColor($r('app.color.muted'))
           .onChange((text: string) => { this.name = text; })

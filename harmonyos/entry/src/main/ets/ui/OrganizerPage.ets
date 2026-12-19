@@ -9,19 +9,19 @@ export struct OrganizerPage {
   @Require @Param model: Workspace;
 
   @Builder
-  archiveRow(item: ArchiveItem) {
+  archiveRow(entry: RepeatItem<ArchiveItem>) {
     Column({ space: 7 }) {
       Row({ space: 12 }) {
-        Text(item.track.name).fontSize(14).fontColor($r('app.color.muted')).layoutWeight(1)
+        Text(entry.item.track.name).fontSize(14).fontColor($r('app.color.muted')).layoutWeight(1)
           .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
-        if (item.reason) {
-          InfoBadge({ text: '跳过 · ' + item.reason })
+        if (entry.item.reason) {
+          InfoBadge({ text: '跳过 · ' + entry.item.reason })
         } else {
-          Caption({ value: fileSize(item.track.info.size) })
+          Caption({ value: fileSize(entry.item.track.info.size) })
         }
       }.width('100%')
-      Text(item.relative).fontSize(15).fontWeight(FontWeight.Medium)
-        .fontColor(item.reason ? $r('app.color.muted') : $r('app.color.ink'))
+      Text(entry.item.relative).fontSize(15).fontWeight(FontWeight.Medium)
+        .fontColor(entry.item.reason ? $r('app.color.muted') : $r('app.color.ink'))
         .width('100%').copyOption(CopyOptions.InApp)
     }.padding(14).width('100%').backgroundColor($r('app.color.surface')).borderRadius(12)
   }
@@ -42,7 +42,7 @@ export struct OrganizerPage {
     List({ space: 9 }) {
       Repeat<ArchiveItem>(this.model.organizer.plan)
         .each((entry: RepeatItem<ArchiveItem>) => {
-          ListItem() { this.archiveRow(entry.item) }
+          ListItem() { this.archiveRow(entry) }
         })
         .key((entry: ArchiveItem) => entry.track.uri + '|' + entry.reason)
         .virtualScroll()

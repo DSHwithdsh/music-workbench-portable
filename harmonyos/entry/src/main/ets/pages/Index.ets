@@ -88,6 +88,9 @@ struct Index {
         InfoBadge({ text: this.model.tracks.length.toString() + ' 首' })
       }
       Blank()
+      if (!this.model.compact && !this.model.scanning && (this.model.page === 2 || this.model.page === 3)) {
+        Caption({ value: this.model.dropHint })
+      }
       if (this.model.scanning) {
         Caption({ value: '已检查 ' + this.model.scanned.toString() + ' 项' })
         Action({ label: '停止扫描', run: () => this.model.cancelScan() })
@@ -179,7 +182,8 @@ struct Index {
   editConfirmation() {
     Column() {
       Column({ space: 14 }) {
-        Heading({ title: this.model.confirmReset ? '还原为原件标签？' : '放弃修改并切换曲目？' })
+        Heading({ title: this.model.confirmReset ? '还原为原件标签？' :
+          this.model.confirmDrop ? '放弃修改并读取拖入文件？' : '放弃修改并切换曲目？' })
         Text(this.model.confirmReset ? '将清除当前编辑稿中的修改，已生成的副本不受影响。' :
           '当前曲目的修改尚未写入副本。你可以保留编辑稿并返回编辑。')
           .fontSize(15).lineHeight(24).fontColor($r('app.color.muted'))
@@ -216,9 +220,11 @@ struct Index {
           PlayerBar({ model: this.model })
         }.height('100%').layoutWeight(1)
       }.width('100%').height('100%').backgroundColor($r('app.color.canvas'))
-      .enabled(!this.model.confirmExit && !this.model.confirmFocus && !this.model.confirmReset &&
+      .enabled(!this.model.confirmExit && !this.model.confirmFocus && !this.model.confirmReset && !this.model.confirmDrop &&
         !this.model.locations.proposal && !this.model.locations.missing)
-      .onDragMove((event: DragEvent) => { event.dragBehavior = DragBehavior.COPY; })
+      .onDragEnter((event: DragEvent) => { this.model.hover(event); })
+      .onDragMove((event: DragEvent) => { this.model.hover(event); })
+      .onDragLeave(() => { this.model.dragging = false; })
       .onDrop((event: DragEvent) => { this.model.drop(event); })
       .onAreaChange((_before: Area, value: Area) => {
         this.model.width = Number(value.width);
@@ -226,10 +232,21 @@ struct Index {
       })
       if (this.model.confirmExit) {
         this.exitConfirmation()
-      } else if (this.model.confirmFocus || this.model.confirmReset) {
+      } else if (this.model.confirmFocus || this.model.confirmReset || this.model.confirmDrop) {
         this.editConfirmation()
       } else if (this.model.locations.proposal || this.model.locations.missing) {
         LocationDialogs({ model: this.model })
+      } else if (this.model.dragging) {
+        Column() {
+          Column({ space: 12 }) {
+            SymbolGlyph($r('sys.symbol.arrow_down_circle')).fontSize(34).fontColor([$r('app.color.accent')])
+            Heading({ title: this.model.scanning || this.model.picking ? '请等当前操作结束后再拖入' : this.model.dropHint })
+            Caption({ value: this.model.page === 3 ? '预览匹配结果，不改动原文件' :
+              this.model.page === 2 ? '选中本批音频，保留转码预设' : '添加至音乐库' })
+          }.padding(28).borderRadius(18).backgroundColor($r('app.color.surface'))
+          .border({ width: 2, color: $r('app.color.accent'), style: BorderStyle.Dashed })
+        }.width('100%').height('100%').justifyContent(FlexAlign.Center).backgroundColor('#55000000')
+        .hitTestBehavior(HitTestMode.None)
       } else if (this.model.status.length) {
         Text(this.model.status).fontSize(14).fontColor($r('app.color.on_action')).backgroundColor($r('app.color.action'))
           .padding({ left: 20, right: 20, top: 12, bottom: 12 }).borderRadius(12).margin({ bottom: 90 })

@@ -235,3 +235,61 @@ for (const [x, y] of [[-1, -30], [0, -31], [500, 0], [15, 210], [NaN, 0]]) {
 }
 assert.ok(!insideShareCard(1, 1, 0, 0, Infinity, 240));
 console.log('PASS local audio share types · window, time, point, media and source checks · one use');
+
+// Native drop dispatch and matching stay deterministic without device services.
+const { DropPlan, Attachment, MatchSet, suggest } = require(resolve(directory, 'DropPlan.js'));
+const { cueTrack } = require(resolve(directory, 'Cue.js'));
+const tagsDrop = new DropPlan(3), convertDrop = new DropPlan(2), libraryDrop = new DropPlan(4);
+for (const plan of [tagsDrop, convertDrop, libraryDrop]) {
+  for (const name of ['夜曲.FLAC','夜曲.FLAC','夜曲.TTML','夜曲.lrc','夜曲.JPEG','夜曲.cue','unknown.zip']) {
+    plan.add('file://docs/example/'+name, name);
+  }
+  plan.add('https://example.com/hi.mp3','hi.mp3');
+  plan.add('file://docs/example.folder', 'example.folder', true);
+  assert.deepEqual(plan.audio, ['file://docs/example/夜曲.FLAC']);
+  assert.deepEqual(plan.folders, ['file://docs/example.folder']);
+}
+assert.equal(tagsDrop.extras.length, 3);
+assert.equal(tagsDrop.cues.length, 0);
+assert.equal(tagsDrop.skipped, 2);
+assert.equal(convertDrop.extras.length, 0);
+assert.equal(convertDrop.cues.length, 1);
+assert.equal(libraryDrop.extras.length + libraryDrop.cues.length, 0);
+assert.equal(cueTrack(sheet, t), t[1]);
+assert.throws(() => cueTrack(sheet, [t[1],t[1]]));
+assert.throws(() => cueTrack(sheet.replace('夜曲.flac','../夜曲.flac'), t));
+assert.throws(() => cueTrack(sheet, [t[0]]));
+const local = new Attachment('file://docs/example/夜曲.TTML', '夜曲.TTML');
+const far = new Attachment('file://other/example/夜曲.lrc', '夜曲.lrc');
+const bad = new Attachment('file://docs/example/另一首.lrc', '另一首.lrc');
+const blank = new Track('file://docs/music/夜曲.mp3', '夜曲.mp3', 'music', {
+  ...t[0].info, fields: Array.from({length:9}, () => []), covers:0, format:'MP3'
+});
+const both = new MatchSet([t[1], blank], [far,local,bad]);
+assert.equal(both.unmatched, 2);
+assert.deepEqual(both.rows[0].lyrics, [local]);
+assert.deepEqual(both.rows[1].lyrics, []);
+for (const extras of [[far,local],[local,far],[local,local,far]]) {
+  assert.deepEqual(new MatchSet([t[1]],extras).rows[0].lyrics,[local]);
+}
+const conflicts = new MatchSet([t[1]],tagsDrop.extras);
+assert.ok(conflicts.rows[0].conflicts);
+assert.equal(conflicts.rows[0].pictures.length,1);
+assert.equal(new MatchSet([blank],[bad]).unmatched,1);
+assert.equal(new MatchSet([blank],[bad],true).rows[0].manual,true);
+const lyric = '[ti:夜曲]\n[ar:甲]\n[al:演奏会]\n[01:00.00]第一句';
+const none = library.emptyEdits();
+assert.equal(suggest(t[1], [], none, [], lyric, 'a.lrc').count,0);
+const suggestions = suggest(blank, [], none, [], lyric,'a.lrc');
+assert.deepEqual(suggestions.values.slice(0,3),['夜曲','甲','演奏会']);
+assert.equal(suggestions.values[8],lyric);
+const hand = suggest(blank, [], ['手动'],[true,true],lyric, 'a.lrc');
+assert.deepEqual(hand.values.slice(0,3),['','','演奏会']);
+assert.equal(suggest(blank, [], none, [], lyric+'\n[ar:乙]','a.lrc').values[1],'');
+const reference = item('夜曲','甲','演奏会','4/12');
+reference.info.fields[1] = ['甲'];
+assert.equal(suggest(blank,[reference],none,[],lyric,'f').values[4],'4/12');
+assert.equal(suggest(blank,[reference,reference],none,[],lyric,'f').values[4],'');
+reference.info.durationMs += 3001;
+assert.equal(suggest(blank,[reference],none,[],lyric,'f').values[4],'');
+console.log('Drag dispatch, Cue selection, local tag suggestions and sidecar conflicts passed');

@@ -47,6 +47,18 @@ export function cueTime(ticks: number): string {
   return two(ticks / 4500) + ':' + two(ticks / 75 % 60) + ':' + two(ticks % 75);
 }
 
+// A dropped CUE may select only an unambiguous member of the explicit batch.
+// The full parser below must still validate every directive. Never resolve FILE as a path.
+export function cueTrack(text: string, tracks: Track[]): Track {
+  const file = /^\s*FILE\s+(?:"([^"\r\n]+)"|([^"\r\n]+?))\s+\S+[ \t]*\r?$/im.exec(text);
+  if (!file) throw new Error('CUE 未指定整轨文件');
+  const name = (file[1] || file[2]).toLowerCase();
+  const matches = tracks.filter((track: Track) => track.canSplit && track.name.toLowerCase() === name);
+  if (matches.length > 1) throw new Error('有多个同名整轨，请只拖入对应的一个文件');
+  if (!matches.length) throw new Error('CUE 与音频不符，请一起拖入对应的 WAV 或 FLAC');
+  return matches[0];
+}
+
 // Adapted from freac_engine.parse_cue at the 0.4.1 tags. FILE is never opened.
 // Only use the already authorized, explicitly selected track; reject references to other paths.
 export function parseCue(source: Track, uri: string, text: string, fallback: string): CueSheet {

@@ -86,11 +86,13 @@ export struct ConvertPage {
         OutputFolder({ model: this.model })
       }
       if (this.model.tracks.length) {
-        if (this.model.visible.length !== this.model.tracks.length) {
+        if (this.model.converterBatch.length || this.model.visible.length !== this.model.tracks.length) {
           Row() {
-            Caption({ value: '当前列表受音乐库筛选条件限制' })
+            Caption({ value: this.model.converterBatch.length ?
+              '本次拖入 · ' + this.model.visible.length.toString() + ' 首' : '当前列表受音乐库筛选条件限制' })
             Blank()
             Action({ label: '显示全部', run: () => {
+              this.model.converterBatch = [];
               this.model.query = '';
               this.model.format = '';
               this.model.albumKey = '';
@@ -99,7 +101,7 @@ export struct ConvertPage {
         }
         TrackList({ model: this.model, inConverter: true })
       } else {
-        EmptyState($r('sys.symbol.waveform'), '选择要转码的音频', '支持单声道、双声道整数 PCM WAV、FLAC 和 ALAC。请先添加文件并选择输出目录。')
+        EmptyState($r('sys.symbol.waveform'), '选择要转码的音频', '拖入音频或文件夹，选择预设和输出目录。整轨 WAV、FLAC 可与 CUE 一起拖入。')
       }
     }.layoutWeight(1).width('100%')
   }

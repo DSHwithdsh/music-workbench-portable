@@ -13,11 +13,13 @@ import { SongShare } from '../adapters/SongShare';
 import { Playback } from '../adapters/Playback';
 import { Organizer } from '../adapters/Organizer';
 import { Queue } from '../adapters/Queue';
-import { authorizeOutput, choose, directoryKey, dropUris, errorCode, filePath, FolderState, forgetOutput,
+import { INPUT_DROP_TYPES, authorizeOutput, choose, directoryKey, dropUris, errorCode, filePath, FolderState, forgetOutput,
   PictureDraft, PictureRef, pickPicture, readCover, readSidecar, readTrack, folderName, walk } from '../adapters/Files';
 import { ttml } from '../adapters/LyricReader';
 import { Album, albums, emptyEdits, filterTracks, MusicLink, parseLinks, Track } from './Library';
-import { CueSheet, parseCue } from './Cue';
+import { DropPlan, Attachment, MatchSet } from './DropPlan';
+import { TagMatches } from '../adapters/TagMatches';
+import { CueSheet, cueTrack, parseCue } from './Cue';
 import { Preset, presets, preset } from './Profiles';
 import { matchJournal, RecoveryRow } from './Recovery';
 import { shift } from './Lyrics';
@@ -26,6 +28,11 @@ export const PAGES: string[] = ['搜索与发现', '下载与任务', '本地转
 
 @ObservedV2
 export class Workspace {
+  readonly matches: TagMatches = new TagMatches();
+  private touched: boolean[] = [];
+  private revision: number = 0;
+  private folderPlan?: DropPlan;
+  @Trace confirmDrop?: DropPlan;
   readonly organizer: Organizer = new Organizer();
   readonly settings: Settings = new Settings();
   readonly inbox: SongInbox = new SongInbox(this.settings);
@@ -38,10 +45,14 @@ export class Workspace {
   @Trace width: number = 1100;
   @Trace height: number = 700;
   @Trace tracks: Track[] = [];
+  @Trace converterBatch: string[] = [];
+  @Trace importNumber: number = 0;
   @Trace focus?: Track;
   @Trace selected: string[] = [];
   @Trace cover?: image.PixelMap;
   @Trace picture?: PictureDraft;
+  readonly inputDropTypes = INPUT_DROP_TYPES;
+  @Trace dragging: boolean = false;
   @Trace scanning: boolean = false;
   @Trace picking: boolean = false;
   @Trace scanned: number = 0;
@@ -73,6 +84,16 @@ export class Workspace {
   private statusTimer: number = -1;
 
   @Computed get visible(): Track[] {
+    if (this.page === 2 && this.converterBatch.length) {
+      const index = new Map<string, Track>();
+      this.tracks.forEach((track: Track) => index.set(track.uri, track));
+      const batch: Track[] = [];
+      for (const uri of this.converterBatch) {
+        const track = index.get(uri);
+        if (track) batch.push(track);
+      }
+      return batch;
+    }
     const result = filterTracks(this.tracks, this.query, this.format, this.sort);
     if (!this.albumKey) return result;
     return result.filter((track: Track) => track.albumKey === this.albumKey);
@@ -133,7 +154,8 @@ export class Workspace {
   }
 
   @Computed get dirty(): boolean {
-    return this.changeCount > 0 && !this.draftSaved;
+    return !this.draftSaved && (this.changeCount > 0 || this.drafts.some((value: string, i: number) =>
+      !!this.touched[i] && value.trim() !== (this.focus?.field(i) ?? '')));
   }
 
   @Computed get writable(): boolean {
@@ -141,6 +163,7 @@ export class Workspace {
   }
 
   clearPicture(): void {
+    this.revision++;
     const old = this.picture;
     this.picture = undefined;
     old?.preview.release().catch(() => {});
@@ -149,6 +172,8 @@ export class Workspace {
   }
 
   resetDraft(): void {
+    this.matches.close();
+    this.touched = [];
     this.clearPicture();
     this.draftSaved = false;
     const original = emptyEdits();
@@ -160,11 +185,16 @@ export class Workspace {
   }
 
   resolveSwitch(accept: boolean): void {
+    const plan = this.confirmDrop;
+    this.confirmDrop = undefined;
     const target = this.confirmFocus;
     this.confirmFocus = undefined;
     this.confirmReset = false;
     if (!accept) return;
-    if (target) this.focusOn(target, true);
+    if (plan) {
+      plan.approvedRevision = this.revision;
+      this.acceptDrop(plan);
+    } else if (target) this.focusOn(target, true);
     else this.resetDraft();
   }
 
@@ -280,6 +310,7 @@ export class Workspace {
     this.disposed = true;
     this.cancelled = true;
     this.sharing.close();
+    this.matches.clear();
     this.inbox.dispose();
     this.locations.close();
     this.queue.close();
@@ -300,6 +331,7 @@ export class Workspace {
 
   go(index: number): void {
     if (this.page !== index) {
+      this.converterBatch = [];
       this.inbox.close();
       this.sharing.close();
       this.organizer.reset();
@@ -331,7 +363,7 @@ export class Workspace {
     try {
       const uris = await choose(this.context, folder, '', multiFolder);
       if (folder && uris.length) await this.proposeLibraries(uris, multiFolder);
-      else if (uris.length) await this.importUris(uris, false);
+      else if (uris.length) await this.importUris(uris);
     } catch (error) {
       this.notify((folder ? '未能打开音乐库，请检查目录和授权' : '未能打开选择器') + errorCode(error as BusinessError));
     } finally {
@@ -353,7 +385,13 @@ export class Workspace {
     }
   }
 
-  private async proposeLibraries(uris: string[], multi: boolean = true, append: boolean = false): Promise<void> {
+  cancelLibraryChoice(): void {
+    this.folderPlan = undefined;
+    this.locations.clearChoice();
+  }
+
+  private async proposeLibraries(uris: string[], multi: boolean = true, append: boolean = false,
+    plan?: DropPlan): Promise<void> {
     const roots: LibraryRoot[] = append ? this.locations.choices.slice() : [];
     const seen = new Set<string>(roots.map((choice: LibraryRoot) => choice.uri));
     for (const uri of uris) {
@@ -371,8 +409,9 @@ export class Workspace {
     }
     const current = roots.find((item: LibraryRoot) => this.settings.library?.matches(item) === true);
     if (current && roots.length === 1) {
-      if (await this.locations.use(current, true)) await this.importUris([current.uri], true, false, [current]);
+      if (await this.locations.use(current, true)) await this.importUris([current.uri].concat(plan?.audio ?? []), [current], plan);
     } else {
+      this.folderPlan = plan;
       this.locations.extendable = multi;
       this.locations.choices = roots;
       this.locations.proposal = current ?? roots[0];
@@ -383,7 +422,8 @@ export class Workspace {
     const root = this.locations.proposal;
     if (!root || this.picking || this.scanning) return;
     const choices = this.locations.choices;
-    this.locations.clearChoice();
+    const plan = this.folderPlan;
+    this.cancelLibraryChoice();
     this.picking = true;
     try {
       const accepted: LibraryRoot[] = [];
@@ -392,7 +432,7 @@ export class Workspace {
         if (await this.locations.use(choice, remember && choice.matches(root))) accepted.push(choice);
       }
       if (!accepted.length || this.disposed) return;
-      await this.importUris(accepted.map((item: LibraryRoot) => item.uri), true, false, accepted);
+      await this.importUris(accepted.map((item: LibraryRoot) => item.uri).concat(plan?.audio ?? []), accepted, plan);
       if (remember && accepted.some((item: LibraryRoot) => root.matches(item)) && !this.settings.library?.matches(root)) {
         this.notify('本次可读取，系统未授予持久权限。原默认音乐库保持不变。');
       }
@@ -408,7 +448,7 @@ export class Workspace {
     this.picking = true;
     try {
       if (await this.locations.reconnect(root) && !this.disposed) {
-        await this.importUris([root.uri], true, false, [root]);
+        await this.importUris([root.uri], [root]);
       }
     } finally {
       this.picking = false;
@@ -416,6 +456,7 @@ export class Workspace {
   }
 
   private onLibraryLost(root: LibraryRoot): void {
+    this.matches.clear();
     const belongs = (item: Track): boolean => fromRoot(item, root);
     this.organizer.reset();
     this.sharing.close();
@@ -425,6 +466,7 @@ export class Workspace {
     this.tracks = this.tracks.filter((item: Track) => !belongs(item));
     const retained = new Set<string>(this.tracks.map((item: Track) => item.uri));
     this.selected = this.selected.filter((uri: string) => retained.has(uri));
+    this.converterBatch = this.converterBatch.filter((uri: string) => retained.has(uri));
     if (this.focus && belongs(this.focus) && !this.dirty) {
       this.focus = undefined;
       this.resetDraft();
@@ -436,43 +478,161 @@ export class Workspace {
     this.albumKey = '';
   }
 
-  async drop(event: DragEvent): Promise<void> {
+  get dropHint(): string {
+    if (this.page === 2) return '拖入音频、文件夹或 CUE';
+    if (this.page === 3) return '拖入音频、文件夹、歌词或封面';
+    return '拖入音频或文件夹';
+  }
+
+  hover(event: DragEvent): void {
+    this.dragging = true;
+    event.dragBehavior = DragBehavior.COPY;
+  }
+
+  async drop(event: DragEvent, field: boolean = false): Promise<void> {
+    this.dragging = false;
+    const uris = dropUris(event);
+    if (field && !uris.length) return;
     event.dragBehavior = DragBehavior.COPY;
     event.setResult(DragResult.DRAG_FAILED);
-    if (this.picking || this.scanning) return;
+    if (this.picking || this.scanning || this.disposed || this.confirmDrop || this.confirmFocus ||
+      this.confirmExit || this.confirmReset || this.locations.proposal || this.locations.missing) return;
+    if (!uris.length) {
+      this.notify(this.dropHint);
+      return;
+    }
+    // This acknowledges a URI handoff, never a move or a write. Decoding and authorization can still fail.
+    event.setResult(DragResult.DRAG_SUCCESSFUL);
+    const plan = new DropPlan(this.page);
+    this.picking = true;
     try {
-      const uris = dropUris(event);
-      if (uris.length === 0) {
-        this.notify('请拖入本机音乐文件或文件夹');
-        return;
-      }
-      // This acknowledges a URI handoff only. Import may still reject an unsupported file.
-      event.setResult(DragResult.DRAG_SUCCESSFUL);
-      if (uris.length === 1) {
+      for (const uri of uris) {
+        if (this.disposed) return;
         let folder = false;
         try {
-          folder = (await fs.lstat(filePath(uris[0]))).isDirectory();
+          const stat = await fs.lstat(filePath(uri));
+          if (stat.isSymbolicLink()) { plan.skipped++; continue; }
+          folder = stat.isDirectory();
         } catch (_) {
-          // File URI grants may not have a corresponding local path.
+          // Another application's URI grant can be readable even when its absolute path is not.
         }
-        if (folder) {
-          await this.proposeLibraries(uris);
-          return;
-        }
+        plan.add(uri, folderName(uri), folder);
       }
-      await this.importUris(uris, false, true);
+    } finally {
+      this.picking = false;
+    }
+    if (this.disposed || plan.page !== this.page) return;
+    if (plan.hasMusic && this.dirty) {
+      this.confirmDrop = plan;
+      return;
+    }
+    await this.acceptDrop(plan);
+  }
+
+  private async acceptDrop(plan: DropPlan): Promise<void> {
+    if (this.picking || this.scanning || this.disposed) return;
+    this.picking = true;
+    try {
+      if (plan.folders.length) {
+        await this.proposeLibraries(plan.folders, true, false, plan);
+      } else if (plan.audio.length) {
+        await this.importUris(plan.audio, [], plan);
+      } else if (plan.extras.length && this.focus) {
+        const targets = plan.extras.length === 1 || !this.selectedTracks.length ? [this.focus] : this.selectedTracks;
+        this.offerMatches(targets, plan, true);
+      } else if (plan.cues.length) {
+        await this.reviewCue(plan.cues, this.focus ? [this.focus] : []);
+      } else {
+        this.notify(plan.extras.length ? '请先拖入要匹配的音频，或同时拖入音频和附件' : this.dropHint);
+      }
     } catch (_) {
-      this.notify('无法读取拖放内容，请使用“添加文件”');
+      this.notify('无法读取拖放内容，请检查文件授权或使用“添加文件”');
+    } finally {
+      this.picking = false;
     }
   }
 
-  private async importUris(uris: string[], folder: boolean, mixed: boolean = false,
-    roots: LibraryRoot[] = []): Promise<void> {
+  private offerMatches(tracks: Track[], plan: DropPlan, manual: boolean): void {
+    const batch = new MatchSet(tracks, plan.extras, manual);
+    this.matches.batch = batch;
+    if (!batch.rows.length) return;
+    if (plan.extras.length && batch.unmatched === plan.extras.length) {
+      this.notify('附件未匹配到唯一曲目，请核对文件名或单独拖入');
+    }
+    if (this.focus && batch.byUri.has(this.focus.uri) && !this.confirmFocus) this.reviewMatch();
+    else this.notify('已准备本地匹配，请选择本批曲目');
+  }
+
+  reviewMatch(): void {
+    const track = this.focus;
+    if (!track || !this.locations.connected(track)) return;
+    this.preview = false;
+    this.matches.open(track);
+    this.refreshMatch();
+  }
+
+  refreshMatch(): void {
+    this.matches.refresh(this.tracks, this.drafts, this.touched, !!this.picture);
+  }
+
+  async applyMatch(): Promise<void> {
+    const match = this.matches;
+    const track = this.focus;
+    if (!track || match.row?.track !== track || !match.reviewing || match.busy || this.picking || !this.writable) return;
+    const result = match.result;
+    const picture = match.picture;
+    if (picture) await this.addPicture(picture.uri);
+    if (this.disposed || this.focus !== track || match.result !== result || !this.writable) return;
+    let count = picture && this.picture?.ref.uri === picture.uri ? 1 : 0;
+    result.values.forEach((value: string, i: number) => {
+      if (value && !this.touched[i] && !this.drafts[i].trim() && !track.info.fields[i].length) {
+        this.draft(i, value);
+        count++;
+      }
+    });
+    if (count) {
+      this.lyricTab = !!result.values[8] && count === 1;
+      this.matches.close();
+      this.notify('已填入编辑稿 ' + count.toString() + ' 项，原件未改动' +
+        (picture && !this.picture ? ' · 封面读取失败' : ''));
+    }
+  }
+
+  private async reviewCue(cues: Attachment[], tracks: Track[]): Promise<void> {
+    this.sheet = undefined;
+    if (cues.length !== 1) {
+      this.notify('一次只可预览一个 CUE，请单独拖入');
+      return;
+    }
+    if (!tracks.length) {
+      this.notify('请一起拖入 CUE 和对应的 WAV 或 FLAC 整轨文件');
+      return;
+    }
+    const cue = cues[0];
+    const current = this.focus;
+    try {
+      const raw = await readSidecar(cue.uri, true);
+      if (this.disposed || this.focus !== current || this.page !== 2) return;
+      const source = cueTrack(raw, tracks);
+      if (!this.locations.connected(source)) return;
+      const sheet = parseCue(source, cue.uri, raw, cue.name);
+      this.focusOn(source);
+      if (this.focus !== source) return;
+      this.sheet = sheet;
+      this.settings.log('分轨表已载入 · ' + sheet.parts.length.toString() + ' 轨');
+    } catch (error) {
+      const cause = error as BusinessError;
+      this.notify(cause.code ? '无法打开分轨表' + errorCode(cause) : cause.message || '分轨表读取失败');
+    }
+  }
+
+  private async importUris(uris: string[], roots: LibraryRoot[] = [], dropped?: DropPlan): Promise<void> {
+    const batch = dropped ?? new DropPlan(this.page);
     this.organizer.reset();
     this.scanning = true;
     this.scanned = 0;
     this.cancelled = false;
-    let skipped = 0;
+    let skipped = batch.skipped;
     const index = new Map<string, Track>();
     const added: Track[] = [];
     const seen = new Set<string>();
@@ -502,23 +662,10 @@ export class Workspace {
       for (const uri of uris) {
         if (this.cancelled) break;
         try {
-          // A grant from a different app can be URI-only. Its absolute path
-          // need not exist in this app's sandbox, so try opening the URI itself.
-          let directory = folder;
-          if (mixed) {
-            try {
-              directory = (await fs.lstat(filePath(uri))).isDirectory();
-            } catch (_) {
-              directory = false;
-            }
-          }
           scanningRoot = approved.get(uri);
-          if (directory) {
-            if (!scanningRoot) {
-              scanningRoot = await this.locations.identify(uri);
-              if (!await this.locations.use(scanningRoot, false)) continue;
-            }
-            skipped += await walk(uri, () => this.cancelled, visit);
+          if (scanningRoot) {
+            skipped += await walk(uri, () => this.cancelled, visit, batch.page === 3 ?
+              (path: string, name: string) => { batch.add(path, name, false, true); } : undefined);
           } else {
             await visit(uri);
           }
@@ -543,7 +690,10 @@ export class Workspace {
           this.albumKey = '';
           this.byAlbum = false;
           this.selected = connected.map((t: Track) => t.uri);
-          this.focusOn(connected[0]);
+          this.converterBatch = dropped && this.page === 2 && batch.page === 2 ? this.selected.slice() : [];
+          this.importNumber++;
+          this.matches.clear();
+          this.focusOn(connected[0], batch.approvedRevision === this.revision);
           const reviewing = this.page === 1 && this.settings.recovery.length > 0;
           if (this.page !== 2 && this.page !== 3 && !reviewing) this.go(4);
         }
@@ -551,6 +701,20 @@ export class Workspace {
           ' 首' + (skipped ? '，跳过 ' + skipped.toString() + ' 项' : '');
         this.settings.log(message);
         this.notify(message);
+        if (dropped && this.page === 2 && (!connected.length || this.cancelled)) {
+          this.sheet = undefined;
+          this.converterBatch = [];
+          this.selected = [];
+        }
+        if (!this.cancelled && connected.length && this.page === batch.page && !this.confirmFocus) {
+          if (this.page === 3 && (dropped || batch.extras.length)) {
+            if (skipped > batch.skipped && batch.extras.length) {
+              this.notify('部分文件未能读取，为避免错配，请单独拖入歌词或封面');
+            } else this.offerMatches(connected, batch, false);
+          } else if (this.page === 2 && batch.cues.length) {
+            await this.reviewCue(batch.cues, connected);
+          }
+        }
       }
     }
   }
@@ -686,10 +850,7 @@ export class Workspace {
       const files = await choose(this.context, false, 'cue');
       if (!files.length || source !== this.focus) return;
       const uri = files[0];
-      const raw = await readSidecar(uri, true);
-      if (this.focus !== source) return;
-      this.sheet = parseCue(source, uri, raw, folderName(uri));
-      this.settings.log('分轨表已载入 · ' + this.sheet.parts.length.toString() + ' 轨');
+      await this.reviewCue([new Attachment(uri, folderName(uri))], [source]);
     } catch (error) {
       const cause = error as BusinessError;
       this.notify(cause.code ? '无法打开分轨表' + errorCode(cause) : cause.message || '分轨表读取失败');
@@ -727,6 +888,8 @@ export class Workspace {
   }
 
   draft(index: number, value: string): void {
+    this.touched[index] = true;
+    this.revision++;
     const updated = this.drafts.slice();
     updated[index] = value;
     this.draftSaved = false;
@@ -734,18 +897,19 @@ export class Workspace {
     this.preview = false;
   }
 
-  async addPicture(): Promise<void> {
+  async addPicture(uri?: string): Promise<void> {
     const track = this.focus;
     if (this.picking || !this.context || !track || !this.writable || track.info.covers || this.picture) return;
     this.picking = true;
     try {
-      const files = await choose(this.context, false, 'picture');
+      const files = uri ? [uri] : await choose(this.context, false, 'picture');
       if (!files.length) return;
       const picture = await pickPicture(files[0]);
       if (this.disposed || this.focus !== track) {
         await picture.preview.release();
         return;
       }
+      this.revision++;
       this.picture = picture;
       this.preview = false;
       this.draftSaved = false;
