@@ -165,11 +165,15 @@ export struct LibraryPage {
           Select(this.model.formats.map((item: string): SelectOption => ({ value: item || '全部格式' })))
             .value(this.model.format || '全部格式').font({ size: 14 }).fontColor($r('app.color.ink'))
             .backgroundColor($r('app.color.surface')).height(38)
+            .attributeModifier(this.model.settings.lightSense ? this.model.settings.materials.select :
+              this.model.settings.materials.plainSelect)
             .onSelect((index: number) => { this.model.format = this.model.formats[index]; })
           if (!this.model.narrow && !this.model.byAlbum) {
             Select(this.sorts.map((item: string): SelectOption => ({ value: item })))
               .value(this.sorts[this.model.sort]).font({ size: 14 }).fontColor($r('app.color.ink'))
               .backgroundColor($r('app.color.surface')).height(38)
+              .attributeModifier(this.model.settings.lightSense ? this.model.settings.materials.select :
+                this.model.settings.materials.plainSelect)
               .onSelect((index: number) => { this.model.sort = index; })
           }
           Action({ label: this.model.byAlbum ? '全部曲目' : (this.model.albumKey ? '返回专辑' : '按专辑'), run: () => {

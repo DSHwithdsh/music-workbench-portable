@@ -30,11 +30,31 @@ export struct SettingsPage {
         this.themeChoice(2)
       }.width('100%')
       Divider().color($r('app.color.line'))
+      if (this.model.settings.materials.api >= 26) {
+        Row({ space: 10 }) {
+          Heading({ title: '沉浸光感' })
+          Blank()
+          if (this.model.settings.materials.available) {
+            Caption({ value: this.model.settings.lightSense ? '播放滑块和下拉菜单 · 强度跟随系统' : '已关闭' })
+            Toggle({ type: ToggleType.Switch, isOn: this.model.settings.lightSense })
+              .id('lightSense').accessibilityText('沉浸光感').selectedColor($r('app.color.action'))
+              .onChange((value: boolean) => {
+                this.model.settings.lightSense = value;
+                this.model.settings.save();
+              })
+          } else {
+            Caption({ value: '当前设备未提供此效果' })
+          }
+        }.width('100%')
+        Divider().color($r('app.color.line'))
+      }
       Row({ space: 12 }) {
         Heading({ title: '试听音量' })
         Blank()
         Slider({ value: this.model.settings.volume, min: 0, max: 100, step: 1 })
           .id('settingsVolume').width('35%').height(32).trackThickness(4)
+          .attributeModifier(this.model.settings.lightSense ? this.model.settings.materials.slider :
+            this.model.settings.materials.plainSlider)
           .trackColor($r('app.color.track')).selectedColor($r('app.color.accent'))
           .blockSize({ width: 14, height: 14 }).blockColor($r('app.color.accent'))
           .onChange((n: number) => this.model.playback.volume(n))

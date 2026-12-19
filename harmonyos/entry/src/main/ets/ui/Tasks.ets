@@ -26,6 +26,8 @@ export struct ConvertPage {
       .font({ size: 14, weight: FontWeight.Medium }).fontColor($r('app.color.accent'))
       .backgroundColor($r('app.color.tint')).height(36)
       .selectedOptionFontColor($r('app.color.accent')).selectedOptionBgColor($r('app.color.tint'))
+      .attributeModifier(this.model.settings.lightSense ? this.model.settings.materials.select :
+        this.model.settings.materials.plainSelect)
       .onSelect((index: number) => {
         if (!this.model.profiles[index]) return;
         this.model.settings.profile = this.model.profiles[index].id;

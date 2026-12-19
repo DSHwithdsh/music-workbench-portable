@@ -1,3 +1,4 @@
+import { Immersive } from './Immersive';
 import { common, ConfigurationConstant } from '@kit.AbilityKit';
 import { preferences } from '@kit.ArkData';
 import { hilog } from '@kit.PerformanceAnalysisKit';
@@ -11,6 +12,8 @@ export const THEMES: string[] = ['跟随系统', '浅色', '深色'];
 
 @ObservedV2
 export class Settings {
+  readonly materials: Immersive = new Immersive();
+  @Trace lightSense: boolean = true;
   @Trace theme: number = 0;
   @Trace volume: number = 40;
   @Trace library?: LibraryRoot;
@@ -44,6 +47,7 @@ export class Settings {
       this.compression = this.number('flac_compression', 5, 0, 8);
       const journal = p.getSync('pending_transcodes_v1', '');
       if (typeof journal === 'string' && journal) this.recovery = restoreJournal(journal);
+      this.lightSense = p.getSync('harmonyos_immersive', true) === true;
       this.theme = this.number('theme', 0, 0, THEMES.length - 1);
       const profile = p.getSync('active_transcode_preset', 'flac');
       this.profile = typeof profile === 'string' ? preset(profile).id : 'flac';
@@ -128,6 +132,7 @@ export class Settings {
     const p = this.store;
     if (!p) return;
     try {
+      p.putSync('harmonyos_immersive', this.lightSense);
       p.putSync('theme', this.theme);
       p.putSync('local_statistics', this.statistics);
       p.putSync('harmonyos_output_needs_picker', this.needsPicker);

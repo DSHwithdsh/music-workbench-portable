@@ -42,7 +42,10 @@ export struct PlayerBar {
         Slider({ value: this.model.playback.position, min: 0, max: Math.max(1, this.model.playback.duration),
           step: 1, style: SliderStyle.OutSet })
           .id('playPosition').layoutWeight(1).trackThickness(4).blockSize({ width: 12, height: 12 })
-          .selectedColor($r('app.color.accent')).trackColor($r('app.color.track'))
+          .selectedColor($r('app.color.accent'))
+          .attributeModifier(this.model.settings.lightSense ? this.model.settings.materials.slider :
+            this.model.settings.materials.plainSlider)
+          .trackColor($r('app.color.track'))
           .blockColor($r('app.color.accent')).accessibilityText('试听进度')
           .enabled(this.model.playback.state === 'playing' || this.model.playback.state === 'paused')
           .onChange((value: number, mode: SliderChangeMode) => {
@@ -57,6 +60,8 @@ export struct PlayerBar {
             .fontSize(17).fontColor([$r('app.color.muted')])
           Slider({ value: this.model.settings.volume, min: 0, max: 100, step: 1 })
             .id('playVolume').width(94).blockSize({ width: 10, height: 10 }).trackThickness(4)
+            .attributeModifier(this.model.settings.lightSense ? this.model.settings.materials.slider :
+              this.model.settings.materials.plainSlider)
             .trackColor($r('app.color.track')).selectedColor($r('app.color.accent'))
             .blockColor($r('app.color.accent')).accessibilityText('试听音量')
             .onChange((value: number) => this.model.playback.volume(value))
