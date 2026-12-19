@@ -7,9 +7,10 @@ import { Settings } from '../adapters/Settings';
 import { Playback } from '../adapters/Playback';
 import { Queue } from '../adapters/Queue';
 import { authorizeOutput, choose, directoryKey, dropUris, errorCode, filePath, FolderState, forgetOutput,
-  readCover, readLyrics, readTrack, walk } from '../adapters/Files';
+  readCover, readSidecar, readTrack, folderName, walk } from '../adapters/Files';
 import { ttml } from '../adapters/LyricReader';
 import { Album, albums, emptyEdits, filterTracks, MusicLink, parseLinks, Track } from './Library';
+import { CueSheet, parseCue } from './Cue';
 import { shift } from './Lyrics';
 
 export const PAGES: string[] = ['搜索与发现', '下载与任务', '本地转码', '标签与歌词', '音乐库', '扩展中心', '设置'];
@@ -39,6 +40,8 @@ export class Workspace {
   @Trace links: MusicLink[] = [];
   @Trace linkError: string = '';
   @Trace drafts: string[] = emptyEdits();
+  @Trace sheet?: CueSheet;
+  @Trace splitType: string = 'flac';
   @Trace lyricTab: boolean = false;
   @Trace preview: boolean = false;
   @Trace confirmFocus?: Track;
@@ -380,6 +383,7 @@ export class Workspace {
       this.confirmFocus = track;
       return;
     }
+    this.sheet = undefined;
     this.focus = track;
     this.resetDraft();
     this.loadCover(track);
@@ -414,6 +418,33 @@ export class Workspace {
     if (play && !this.confirmFocus) this.play(next);
   }
 
+  async loadCue(): Promise<void> {
+    const source = this.focus;
+    if (this.picking || this.scanning || !this.context || !source || !this.writable) return;
+    this.picking = true;
+    try {
+      const files = await choose(this.context, false, 'cue');
+      if (!files.length || source !== this.focus) return;
+      const uri = files[0];
+      const raw = await readSidecar(uri, true);
+      if (this.focus !== source) return;
+      this.sheet = parseCue(source, uri, raw, folderName(uri));
+      this.settings.log('分轨表已载入 · ' + this.sheet.parts.length.toString() + ' 轨');
+    } catch (error) {
+      const cause = error as BusinessError;
+      this.notify(cause.code ? '无法打开分轨表' + errorCode(cause) : cause.message || '分轨表读取失败');
+    } finally {
+      this.picking = false;
+    }
+  }
+
+  split(): void {
+    if (!this.sheet || this.sheet.source !== this.focus || !this.settings.output) return;
+    this.queue.split(this.sheet, this.splitType);
+    this.sheet = undefined;
+    this.go(1);
+  }
+
   convert(): void {
     if (!this.settings.output || !this.toConvert.length) return;
     this.queue.enqueue(this.toConvert, this.settings.profile);
@@ -433,9 +464,9 @@ export class Workspace {
     this.picking = true;
     const active = this.focus;
     try {
-      const result = await choose(this.context, false, true);
+      const result = await choose(this.context, false, 'lyrics');
       if (!result.length) return;
-      const raw = await readLyrics(result[0]);
+      const raw = await readSidecar(result[0]);
       const text = /\.ttml$/i.test(result[0]) ? ttml(raw) : raw;
       if (this.focus === active) {
         this.draft(8, text);

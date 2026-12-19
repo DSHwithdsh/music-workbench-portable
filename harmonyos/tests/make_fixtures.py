@@ -8,6 +8,24 @@ import wave
 from test_core import tagged_flac
 
 
+CUE = """REM DATE 2026
+REM GENRE "Instrumental"
+PERFORMER "工作台实验室"
+TITLE "海岸线"
+FILE "潮汐.flac" WAVE
+  TRACK 01 AUDIO
+    TITLE "前奏"
+    INDEX 01 00:00:00
+  TRACK 02 AUDIO
+    TITLE "波浪"
+    INDEX 00 00:07:00
+    INDEX 01 00:08:13
+  TRACK 03 AUDIO
+    TITLE "尾声"
+    INDEX 01 00:18:74
+"""
+
+
 def chord(path, rate, seconds, width, base):
     data = bytearray()
     scale = 0.035 * (1 << (width * 8 - 1))
@@ -42,6 +60,7 @@ def make(binary, out, ffmpeg):
                 subprocess.run([ffmpeg, "-v", "error", "-i", first, "-t", "12", "-c:a", codec,
                                 "-metadata", "album=城市声场", "-metadata", "artist=合成音源",
                                 "-metadata", "title=" + title, out / (title + ".m4a")], check=True)
+    (out / "海岸线.cue").write_text(CUE, encoding="utf-8")
     (out / "示例歌词.lrc").write_text("[00:00.00]第一段合成音\n[00:04.25]第二段合成音\n", encoding="utf-8")
     (out / "示例歌词.ttml").write_text(
         '<tt xmlns="http://www.w3.org/ns/ttml"><body><div><p begin="00:00:01.20" end="00:00:03.40">'

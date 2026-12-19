@@ -119,7 +119,21 @@ FILE* stream(int fd, const char* mode)
     return file;
 }
 
-void encode(int fd, int out, int compression, Control& control)
+// Convert each boundary once, so adjacent tracks share exactly the same sample index.
+// Rounding each duration separately would drop or duplicate samples at non-CD rates.
+uint64_t clipRange(Wave& wave, int firstTick, int endTick)
+{
+    require(firstTick >= 0 && (endTick == -1 || endTick > firstTick), "CUE 分轨区间无效");
+    const uint64_t total = wave.size / wave.stride();
+    const auto position = [&](int ticks) { return (uint64_t(ticks) * wave.rate + 37) / 75; };
+    const uint64_t begin = position(firstTick);
+    const uint64_t end = endTick < 0 ? total : position(endTick);
+    require(begin < end && end <= total, "CUE 分轨范围超出音频长度");
+    wave.size = static_cast<int64_t>((end - begin) * wave.stride());
+    return begin;
+}
+
+void encode(int fd, int out, int compression, Control& control, int base)
 {
     const Wave wave = readWave(fd);
     std::unique_ptr<FLAC__StreamEncoder, decltype(&FLAC__stream_encoder_delete)>
@@ -140,7 +154,7 @@ void encode(int fd, int out, int compression, Control& control)
     const auto width = wave.bits / 8;
     const int64_t sign = int64_t(1) << (wave.bits - 1);
     for (uint64_t start = 0; start < frames;) {
-        control.checkpoint(1 + int(53 * start / frames));
+        control.checkpoint(base + int((54 - base) * start / frames));
         const auto count = std::min<uint64_t>(chunk, frames - start);
         readAt(fd, bytes.data(), count * wave.stride(), wave.offset + start * wave.stride());
         for (size_t i = 0; i < count * wave.channels; ++i) {
@@ -159,6 +173,7 @@ struct DecodeState {
     int fd;
     Control& control;
     bool comparing;
+    bool segment = false;
     Wave wave;
     int64_t done = 0;
     bool failed = false;
@@ -172,13 +187,15 @@ struct DecodeState {
         require(frame.channels == wave.channels && frame.bits_per_sample == wave.bits &&
             frame.sample_rate == wave.rate && frame.blocksize <= FLAC__MAX_BLOCK_SIZE,
             "FLAC 帧的音频参数发生变化");
-        const size_t count = frame.blocksize * wave.stride();
-        require(done + int64_t(count) <= wave.size, "FLAC 帧超出声明长度");
+        uint32_t frames = frame.blocksize;
+        if (segment) frames = std::min<int64_t>(frames, (wave.size - done) / wave.stride());
+        const size_t count = frames * wave.stride();
+        require(count && done + int64_t(count) <= wave.size, "FLAC 帧超出声明长度");
         const int base = comparing ? 56 : 1;
-        control.checkpoint(base + int((comparing ? 28 : 53) * done / wave.size));
+        control.checkpoint(base + int((comparing ? 28 : (segment ? 18 : 53)) * done / wave.size));
         data.resize(count);
         const auto width = wave.bits / 8;
-        for (uint32_t i = 0; i < frame.blocksize; ++i) {
+        for (uint32_t i = 0; i < frames; ++i) {
             for (uint32_t c = 0; c < wave.channels; ++c) {
                 auto sample = static_cast<uint32_t>(channels[c][i]);
                 if (width == 1) sample += 128;
@@ -226,17 +243,33 @@ void streamInfo(const FLAC__StreamDecoder*, const FLAC__StreamMetadata* metadata
     wave.size = static_cast<int64_t>(info.total_samples * wave.stride());
 }
 
-void decode(int flac, int wave, Control& control, bool comparing)
+void decode(int flac, int wave, Control& control, bool comparing, int firstTick = -1, int endTick = -1)
 {
     DecodeState state(wave, control, comparing);
+    state.segment = firstTick >= 0;
     std::unique_ptr<FLAC__StreamDecoder, decltype(&FLAC__stream_decoder_delete)>
         decoder(FLAC__stream_decoder_new(), FLAC__stream_decoder_delete);
     auto* dec = decoder.get();
-    require(dec && FLAC__stream_decoder_set_md5_checking(dec, true), "无法创建 FLAC 解码器");
+    require(dec && FLAC__stream_decoder_set_md5_checking(dec, !state.segment), "无法创建 FLAC 解码器");
     require(FLAC__stream_decoder_init_FILE(dec, stream(flac, "rb"), receive, streamInfo, decoderError, &state)
         == FLAC__STREAM_DECODER_INIT_STATUS_OK, "无法打开 FLAC 数据流");
     require(FLAC__stream_decoder_process_until_end_of_metadata(dec) && !state.failed, "FLAC 头已损坏");
     state.wave.validate();
+    require(state.wave.size > 0, "FLAC 缺少总采样数");
+    if (state.segment) {
+        const auto begin = clipRange(state.wave, firstTick, endTick);
+        waveHeader(wave, state.wave);
+        // libFLAC returns the first partial frame at the exact requested sample.
+        bool ok = !begin || FLAC__stream_decoder_seek_absolute(dec, begin);
+        while (ok && !state.failed && !state.error && state.done < state.wave.size) {
+            if (FLAC__stream_decoder_get_state(dec) == FLAC__STREAM_DECODER_END_OF_STREAM) break;
+            ok = FLAC__stream_decoder_process_single(dec);
+        }
+        if (state.error) std::rethrow_exception(state.error);
+        require(ok && !state.failed && state.done == state.wave.size &&
+            FLAC__stream_decoder_finish(dec), "FLAC 分轨定位或帧校验失败");
+        return;
+    }
     if (comparing) {
         const Wave reference = readWave(wave);
         require(reference.channels == state.wave.channels && reference.rate == state.wave.rate &&
@@ -272,9 +305,30 @@ std::pair<int64_t, int64_t> audioRange(int fd, bool flac)
 }
 } // namespace
 
-void transcode(int source, int output, bool toFlac, int compression, Control& control)
+void extractWave(int source, int output, bool flac, int firstTick, int endTick, Control& control)
 {
-    if (toFlac) encode(source, output, compression, control);
+    require(firstTick >= 0, "CUE 分轨区间无效");
+    if (flac) {
+        decode(source, output, control, false, firstTick, endTick);
+        return;
+    }
+    Wave clip = readWave(source);
+    const int64_t begin = clip.offset + clipRange(clip, firstTick, endTick) * clip.stride();
+    clip.offset = 44;
+    waveHeader(output, clip);
+    std::vector<Byte> data(256 * 1024);
+    for (int64_t pos = 0; pos < clip.size;) {
+        control.checkpoint(1 + int(18 * pos / clip.size));
+        const auto bytes = std::min<int64_t>(clip.size - pos, data.size());
+        readAt(source, data.data(), bytes, begin + pos);
+        writeAt(output, data.data(), bytes, clip.offset + pos);
+        pos += bytes;
+    }
+}
+
+void transcode(int source, int output, bool toFlac, int compression, Control& control, int start)
+{
+    if (toFlac) encode(source, output, compression, control, start);
     else decode(source, output, control, false);
 }
 

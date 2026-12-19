@@ -128,8 +128,9 @@ std::vector<uint8_t> cover(int fd)
     return {};
 }
 
-void copyTags(int source, int output, const Edits& edits, bool editing)
+void copyTags(int source, int output, const Edits& edits, TagMode mode)
 {
+    const bool editing = mode == TagMode::Edit;
     AudioFile original(source);
     const auto before = original.file.properties();
     const auto covers = artwork(original.file);
@@ -143,7 +144,7 @@ void copyTags(int source, int output, const Edits& edits, bool editing)
     }
     for (size_t i = 0; i < edits.size(); ++i) {
         if (edits[i].empty()) continue;
-        require(editing && edits[i].find('\0') == std::string::npos &&
+        require(mode != TagMode::Transcode && edits[i].find('\0') == std::string::npos &&
                 edits[i].size() <= (i == FieldCount - 1 ? 1024u * 1024 : 4096u), "修改的标签无效");
         require(before.value(Fields[i]).size() <= 1, "多值字段受保护，请保留原值");
         desired.replace(Fields[i], TagLib::StringList(TagLib::String(edits[i], TagLib::String::UTF8)));

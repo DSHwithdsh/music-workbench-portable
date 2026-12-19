@@ -2,6 +2,7 @@ import { Workspace } from '../core/Workspace';
 import { Job } from '../adapters/Queue';
 import { folderName } from '../adapters/Files';
 import { Action, InfoBadge, Caption, EmptyState, Heading, OutputFolder } from './Controls';
+import { CuePage } from './CuePage';
 import { TrackList } from './LibraryPage';
 
 @ComponentV2
@@ -17,11 +18,18 @@ export struct ConvertPage {
   }
 
   @Builder
+  cueButton() {
+    Action({ label: 'CUE 分轨', run: () => { this.model.loadCue(); },
+      available: this.model.writable && !this.model.picking && !this.model.scanning })
+  }
+
+  @Builder
   options() {
     Column({ space: 10 }) {
       Row({ space: 10 }) {
         Heading({ title: '转码预设' })
         Blank()
+        this.cueButton()
         this.profile('flac', 'WAV → FLAC')
         this.profile('wav', 'FLAC → WAV')
       }.width('100%')
@@ -43,12 +51,14 @@ export struct ConvertPage {
     }.padding(16).borderRadius(14).backgroundColor($r('app.color.surface')).width('100%')
   }
 
-  build() {
+  @Builder
+  converter() {
     Column({ space: 12 }) {
       if (this.model.height < 620) {
         Row({ space: 10 }) {
           this.profile('flac', 'WAV → FLAC')
           this.profile('wav', 'FLAC → WAV')
+          this.cueButton()
           Blank()
           Action({ label: this.model.settings.output ? folderName(this.model.settings.output).slice(0, 12) : '选择目录', run: () => { this.model.chooseOutput(); }, primary: false, available: !this.model.queue.current })
         }.width('100%')
@@ -74,6 +84,14 @@ export struct ConvertPage {
       }
     }.layoutWeight(1).width('100%')
   }
+
+  build() {
+    if (this.model.sheet) {
+      CuePage({ model: this.model, sheet: this.model.sheet })
+    } else {
+      this.converter()
+    }
+  }
 }
 
 @ComponentV2
@@ -86,7 +104,7 @@ export struct TasksPage {
       Row({ space: 10 }) {
         SymbolGlyph(job.state === '已完成' ? $r('sys.symbol.checkmark_circle') : $r('sys.symbol.waveform'))
           .fontSize(20).fontColor([job.state === '失败' ? $r('app.color.danger') : $r('app.color.accent')])
-        Text(job.source.title).fontSize(16).fontWeight(FontWeight.Medium).fontColor($r('app.color.ink'))
+        Text(job.part?.title ?? job.source.title).fontSize(16).fontWeight(FontWeight.Medium).fontColor($r('app.color.ink'))
           .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).layoutWeight(1)
         if (!this.model.narrow) {
           Caption({ value: job.title })

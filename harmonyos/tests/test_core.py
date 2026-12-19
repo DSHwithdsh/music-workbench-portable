@@ -120,6 +120,26 @@ def suite(binary, directory):
         assert pcm(source) == pcm(decoded)
         assert original == digest(source)
         print("PCM roundtrip", *pcm(source))
+        with wave.open(str(source), "rb") as stream:
+            full = stream.readframes(stream.getnframes())
+        for original_stream in (source, encoded):
+            for mode in ("cue-wav", "cue-flac"):
+                joined = bytearray()
+                for n, (start, end) in enumerate(((0, 1), (1, 19), (19, 22), (22, 74), (74, -1))):
+                    name = f"分轨 {width}-{original_stream.suffix[1:]}-{mode}-{n}"
+                    part = dest / run(mode, original_stream, dest, name, start, end)
+                    assert "TITLE=" + name in run("inspect", part)
+                    if mode == "cue-flac":
+                        part = dest / run("wav", part, dest, name + " decoded")
+                    with wave.open(str(part), "rb") as chunk:
+                        data = chunk.readframes(chunk.getnframes())
+                    a = (start * rate + 37) // 75
+                    b = rate if end == -1 else (end * rate + 37) // 75
+                    assert data == full[a * width * channels:b * width * channels], name
+                    joined.extend(data)
+                assert joined == full
+        assert digest(source) == original
+    print("80 CUE segments, both input and output formats, 16 sample-exact reassemblies passed")
     source = root / "原声 16 位.wav"
     collision = dest / "保留.flac"
     collision.write_bytes(b"untouched")
@@ -155,6 +175,10 @@ def suite(binary, directory):
     bad = root / "非音乐.wav"
     bad.write_bytes(b"This is not a wave file.")
     before = sorted(dest.iterdir())
+    run("cue-flac", source, dest, "负数", -1, 55, reject="分轨区间无效")
+    run("cue-wav", tagged, dest, "倒序", 40, 38, reject="分轨区间无效")
+    run("cue-flac", source, dest, "越界", 40, 76, reject="超出音频长度")
+    run("cue-wav", tagged, dest, "越界", 75, -1, reject="超出音频长度")
     run("changed", source, dest, "旧内容", reject="源文件已变化")
     run("cancel", source, dest, "取消", reject="取消")
     run("flac", source, dest, "../跳出", reject="文件名无效")

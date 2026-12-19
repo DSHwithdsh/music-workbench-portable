@@ -166,6 +166,8 @@ void readRequest(napi_env env, const napi_value* argv, Work& work)
         mw::require(napi_get_element(env, argv[8], i, &value) == napi_ok, "修改字段缺失");
         work.request.edits[i] = readText(env, value, i == mw::FieldCount - 1 ? 1024 * 1024 : 4096);
     }
+    work.request.firstTick = readNumber(env, argv[9]);
+    work.request.endTick = readNumber(env, argv[10]);
     work.control = std::make_shared<mw::Control>();
     std::lock_guard<std::mutex> lock(registryMutex);
     mw::require(registry.emplace(work.id, work.control).second, "任务已在执行");
@@ -176,7 +178,7 @@ napi_value start(napi_env env, napi_callback_info info)
 {
     auto work = std::make_unique<Work>(Op);
     try {
-        constexpr size_t expected = Op == Operation::Convert ? 9 : 1;
+        constexpr size_t expected = Op == Operation::Convert ? 11 : 1;
         size_t count = expected;
         napi_value argv[expected]{};
         mw::require(napi_get_cb_info(env, info, &count, argv, nullptr, nullptr) == napi_ok && count == expected,

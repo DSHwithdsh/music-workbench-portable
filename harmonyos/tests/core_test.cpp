@@ -36,6 +36,13 @@ int run(int argc, char** argv)
         if (argc != 7) return 2;
         request.edits.at(std::stoul(argv[5])) = argv[6];
     }
+    if (operation == "cue-flac" || operation == "cue-wav") {
+        if (argc != 7) return 2;
+        request.firstTick = std::stoi(argv[5]);
+        request.endTick = std::stoi(argv[6]);
+        request.edits[0] = argv[4];
+        request.edits[4] = "1";
+    }
     if (operation == "flac" && argc > 5) request.compression = std::stoi(argv[5]);
     if (operation == "changed") {
         request.stamp += "-stale";

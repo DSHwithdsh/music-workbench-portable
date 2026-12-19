@@ -14,13 +14,13 @@ export function errorCode(error: BusinessError): string {
 }
 
 export async function choose(context: common.UIAbilityContext, folder: boolean,
-  lyrics: boolean = false): Promise<string[]> {
+  sidecar: string = ''): Promise<string[]> {
   const dialog = new picker.DocumentViewPicker(context);
   const options = new picker.DocumentSelectOptions();
-  options.maxSelectNumber = folder || lyrics ? 1 : 500;
+  options.maxSelectNumber = folder || sidecar.length > 0 ? 1 : 500;
   options.selectMode = folder ? picker.DocumentSelectMode.FOLDER : picker.DocumentSelectMode.FILE;
   if (!folder) {
-    options.fileSuffixFilters = lyrics ? ['歌词|.lrc,.ttml'] :
+    options.fileSuffixFilters = sidecar === 'cue' ? ['分轨表|.cue'] : sidecar === 'lyrics' ? ['歌词|.lrc,.ttml'] :
       ['音频|.wav,.flac,.m4a,.mp4,.mp3,.aac,.opus,.wv', '所有文件|.*'];
   }
   return dialog.select(options);
@@ -248,18 +248,27 @@ export async function readCover(track: Track): Promise<image.PixelMap | undefine
   }
 }
 
-export async function readLyrics(uri: string): Promise<string> {
+export async function readSidecar(uri: string, cue: boolean = false): Promise<string> {
   const file = await openTrack(uri);
   try {
     const size = (await fs.stat(file.fd)).size;
     if (size < 1 || size > 1048576) throw new Error('文件大小不合适');
     const bytes = new ArrayBuffer(size);
     if (await fs.read(file.fd, bytes, { offset: 0, length: size }) !== size) throw new Error('读取不完整');
-    const text = util.TextDecoder.create('utf-8', { fatal: true }).decodeToString(new Uint8Array(bytes));
+    const encodings: string[] = cue ? ['utf-8', 'gbk', 'windows-1252'] : ['utf-8'];
+    let text = '';
+    for (const encoding of encodings) {
+      try {
+        text = util.TextDecoder.create(encoding, { fatal: true }).decodeToString(new Uint8Array(bytes));
+        break;
+      } catch (_) {
+        continue;
+      }
+    }
     if (text.includes('\u0000') || !text.trim()) throw new Error('文本格式不支持');
     return text.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n');
   } catch (_) {
-    throw new Error('请选择 1 MiB 内有效的 UTF-8 歌词');
+    throw new Error(cue ? '无法读取分轨表，请选择 1 MiB 内的 CUE' : '请选择 1 MiB 内有效的 UTF-8 歌词');
   } finally {
     await releaseFile(file);
   }

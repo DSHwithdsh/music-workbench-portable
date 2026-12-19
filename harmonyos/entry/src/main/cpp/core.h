@@ -49,10 +49,12 @@ struct Request {
     int scratchDir;
     int destinationDir;
     std::string stamp;
-    std::string mode; // flac, wav, tags or lrc
+    std::string mode; // flac, wav, cue-flac, cue-wav, tags or lrc
     std::string stem;
     int compression = 5;
     Edits edits{};
+    int firstTick = -1; // CUE time base is 75 ticks per second.
+    int endTick = -1;   // exclusive, -1 denotes the end of the original stream
 };
 
 std::string versions();

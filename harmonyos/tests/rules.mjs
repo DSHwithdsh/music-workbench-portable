@@ -84,3 +84,24 @@ if (parity) {
                 data.lyrics.length, 'TTML timestamps');
   }
 }
+const { cueTime, parseCue } = require(resolve(directory, 'Cue.js'));
+const sheet = ['REM GENRE "Piano"', 'REM DATE 2001', 'PERFORMER "乙"', 'TITLE "现场"', 'FILE "夜曲.flac" WAVE',
+  'TRACK 01 AUDIO', ' TITLE "第一首"', 'INDEX 01 00:00:00', 'TRACK 02 AUDIO',
+  'INDEX 00 00:02:00', 'INDEX 01 00:02:31', 'TRACK 09 AUDIO', 'INDEX 01 00:09:74'].join('\n');
+const read = s => parseCue(t[1], 'file://docs/example/show.cue', s, 'show.cue');
+const cue = read(sheet);
+assert.equal(cue.title, '现场');
+assert.equal(cue.parts.length, 3);
+assert.equal(cue.parts[0].endTick, 181);
+assert.equal(cue.parts[0].edits[1], ''); // Do not flatten the input's multi-valued artist.
+assert.equal(cue.parts[0].edits[6], '2001');
+assert.equal(cue.parts[1].firstTick, 181);
+assert.equal(cue.parts[1].title, 'Track 02');
+assert.equal(cueTime(cue.parts[2].firstTick), '00:09:74');
+assert.equal(cue.parts[2].endTick, -1);
+for (const bad of ['','INDEX 01 00:00:00',sheet.replace('夜曲.flac','../夜曲.flac'),
+  sheet.replace('夜曲.flac','不同.flac'),sheet.replace('TRACK 02','TRACK 01'),sheet.replace('AUDIO','DATA'),
+  sheet.replace('02:31','00:00'),sheet.replace('09:74','09:75'),sheet.replace('09:74','13:00'),
+  sheet.replace('09:74','60:00'),sheet.replace('INDEX 01','INDEX 00'), sheet + '\nFILE "other.wav" WAVE',
+  sheet + '\nINDEX 01 00:12:00']) assert.throws(() => read(bad));
+console.log('PASS single-file CUE · INDEX 01 · gap boundaries · metadata and path checks');

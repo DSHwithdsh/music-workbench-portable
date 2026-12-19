@@ -182,8 +182,21 @@ std::string process(const Request& req, Control& control)
             [](const std::string& value) { return !value.empty(); }), "请先填写要修改的标签");
         extension = input.format == "FLAC" ? ".flac" : ".wav";
         copyFile(req.source, out, control, 1, 50);
-        copyTags(req.source, out, req.edits, true);
+        copyTags(req.source, out, req.edits, TagMode::Edit);
         verifyAudioCopy(req.source, out, input.format == "FLAC", control);
+    } else if (req.mode == "cue-flac" || req.mode == "cue-wav") {
+        require(input.format == "WAV" || input.format == "FLAC", "整轨仅支持 WAV 或 FLAC");
+        require(req.compression >= 0 && req.compression <= 8, "FLAC 压缩等级应为 0 到 8");
+        const bool toFlac = req.mode == "cue-flac";
+        extension = toFlac ? ".flac" : ".wav";
+        OwnedFd clip(scratch(req.scratchDir));
+        extractWave(req.source, clip.get(), input.format == "FLAC", req.firstTick, req.endTick, control);
+        if (toFlac) transcode(clip.get(), out, true, req.compression, control, 20);
+        else copyFile(clip.get(), out, control, 20, 54);
+        control.checkpoint(55);
+        copyTags(req.source, out, req.edits, TagMode::Cue);
+        if (toFlac) verifyPcm(clip.get(), out, control);
+        else verifyAudioCopy(clip.get(), out, false, control);
     } else {
         const bool toFlac = req.mode == "flac";
         require((toFlac && input.format == "WAV") || (req.mode == "wav" && input.format == "FLAC"),
@@ -192,7 +205,7 @@ std::string process(const Request& req, Control& control)
         extension = toFlac ? ".flac" : ".wav";
         transcode(req.source, out, toFlac, req.compression, control);
         control.checkpoint(55);
-        copyTags(req.source, out, Edits{}, false);
+        copyTags(req.source, out, Edits{}, TagMode::Transcode);
         verifyPcm(toFlac ? req.source : out, toFlac ? out : req.source, control);
     }
     control.checkpoint(85);
