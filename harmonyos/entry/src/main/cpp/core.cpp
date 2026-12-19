@@ -184,6 +184,24 @@ std::string process(const Request& req, Control& control)
         copyFile(req.source, out, control, 1, 50);
         copyTags(req.source, out, req.edits, TagMode::Edit);
         verifyAudioCopy(req.source, out, input.format == "FLAC", control);
+#ifdef MW_HARMONY_CODEC
+    } else if (req.mode == "aac_128" || req.mode == "aac_256" || req.mode == "aac_320" || req.mode == "mp3_320") {
+        const bool aac = req.mode != "mp3_320";
+        const int kbps = req.mode == "aac_128" ? 128 : (req.mode == "aac_256" ? 256 : 320);
+        require((input.format == "WAV" || input.format == "FLAC") && input.bits == 16 &&
+            (input.sampleRate == 44100 || input.sampleRate == 48000) &&
+            (input.channels == 1 || input.channels == 2), "请选择 16 位、44.1 或 48 kHz 的 WAV 或 FLAC");
+        extension = aac ? ".m4a" : ".mp3";
+        OwnedFd decoded(input.format == "FLAC" ? scratch(req.scratchDir) : -1);
+        if (decoded.get() >= 0) transcode(req.source, decoded.get(), false, 0, control);
+        encodeSystem(pcmSource(decoded.get() >= 0 ? decoded.get() : req.source), out, aac, kbps, control);
+        control.checkpoint(81);
+        copyTags(req.source, out, Edits{}, TagMode::Transcode);
+        const Info after = inspect(out);
+        require(after.format == (aac ? "AAC" : "MP3") && after.channels == input.channels &&
+            after.sampleRate == input.sampleRate && std::abs(after.durationMs - input.durationMs) <= 150,
+            "系统编码后的格式、声道、采样率或时长校验失败");
+#endif
     } else if (req.mode == "cue-flac" || req.mode == "cue-wav") {
         require(input.format == "WAV" || input.format == "FLAC", "整轨仅支持 WAV 或 FLAC");
         require(req.compression >= 0 && req.compression <= 8, "FLAC 压缩等级应为 0 到 8");

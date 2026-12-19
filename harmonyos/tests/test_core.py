@@ -109,6 +109,28 @@ def suite(binary, directory):
     root.mkdir()
     dest = root / "成品"
     dest.mkdir()
+    packet = root / "合成帧.bin"
+    for rate in (44100, 48000):
+        for channels in (1, 2):
+            def frame(index):
+                pad = index & 1 if rate == 44100 else 0
+                extra = 4 if rate == 48000 else 0
+                header = bytes([255, 251, 224 + extra + 2 * pad, 192 if channels == 1 else 68])
+                return header + bytes(144 * 320000 // rate + pad - 4)
+            data = b"".join(frame(i) for i in range(85))
+            count = 83 * 1152 - 15
+            case = ("mp3-frames", packet, rate, channels, count)
+            packet.write_bytes(data + frame(85)[:327])
+            assert int(run(*case)) == len(data)
+            packet.write_bytes(data[:-2])
+            run(*case, reject="不完整")
+            packet.write_bytes(data[:len(frame(0))])
+            run(*case, reject="提前结束")
+            packet.write_bytes(data + b"0" * 7000)
+            run(*case, reject="尾部长度异常")
+            packet.write_bytes(data[:len(frame(0))] + b"X" + data[len(frame(0)) + 1:])
+            run(*case, reject="帧格式")
+    print("MP3 framing: mono/stereo, 44.1/48 kHz, partial padding and damaged headers passed")
     for width, channels, rate in [(1, 1, 22051), (2, 2, 44100), (3, 1, 96000), (4, 2, 48000)]:
         name = f"原声 {width * 8} 位"
         source = root / (name + ".wav")

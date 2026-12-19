@@ -305,6 +305,12 @@ std::pair<int64_t, int64_t> audioRange(int fd, bool flac)
 }
 } // namespace
 
+PcmSource pcmSource(int fd)
+{
+    const Wave input = readWave(fd);
+    return {fd, input.rate, input.channels, input.bits, input.offset, input.size};
+}
+
 void extractWave(int source, int output, bool flac, int firstTick, int endTick, Control& control)
 {
     require(firstTick >= 0, "CUE 分轨区间无效");

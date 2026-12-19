@@ -49,7 +49,7 @@ struct Request {
     int scratchDir;
     int destinationDir;
     std::string stamp;
-    std::string mode; // flac, wav, cue-flac, cue-wav, tags or lrc
+    std::string mode; // preset ID, cue-flac, cue-wav, tags or lrc
     std::string stem;
     int compression = 5;
     Edits edits{};

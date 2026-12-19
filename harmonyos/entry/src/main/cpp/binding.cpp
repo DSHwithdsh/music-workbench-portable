@@ -5,7 +5,7 @@
 #include <memory>
 
 namespace {
-enum class Operation { Inspect, Cover, Convert };
+enum class Operation { Inspect, Cover, Convert, Capabilities };
 
 struct Work {
     explicit Work(Operation op) : operation(op) {}
@@ -20,6 +20,7 @@ struct Work {
     napi_deferred promise = nullptr;
     int source = -1, cache = -1, directory = -1;
     int id = 0;
+    int encoders = 0;
     mw::Request request{};
     mw::Info info{};
     std::vector<uint8_t> picture;
@@ -102,6 +103,7 @@ void execute(napi_env, void* data)
     auto& work = *static_cast<Work*>(data);
     try {
         switch (work.operation) {
+            case Operation::Capabilities: work.encoders = mw::availableEncoders(); break;
             case Operation::Inspect: work.info = mw::inspect(work.source); break;
             case Operation::Cover: work.picture = mw::cover(work.source); break;
             case Operation::Convert: work.output = mw::process(work.request, *work.control); break;
@@ -128,7 +130,9 @@ void complete(napi_env env, napi_status status, void* data)
     napi_value result = nullptr;
     if (status != napi_ok) work->error = "后台处理已中断";
     if (work->error.empty()) {
-        if (work->operation == Operation::Inspect) {
+        if (work->operation == Operation::Capabilities) {
+            result = integer(env, work->encoders);
+        } else if (work->operation == Operation::Inspect) {
             result = toObject(env, work->info);
         } else if (work->operation == Operation::Cover) {
             void* bytes = nullptr;
@@ -178,12 +182,12 @@ napi_value start(napi_env env, napi_callback_info info)
 {
     auto work = std::make_unique<Work>(Op);
     try {
-        constexpr size_t expected = Op == Operation::Convert ? 11 : 1;
+        constexpr size_t expected = Op == Operation::Convert ? 11 : (Op == Operation::Capabilities ? 0 : 1);
         size_t count = expected;
-        napi_value argv[expected]{};
+        napi_value argv[expected ? expected : 1]{};
         mw::require(napi_get_cb_info(env, info, &count, argv, nullptr, nullptr) == napi_ok && count == expected,
                     "音频参数缺失");
-        work->source = descriptor(env, argv[0]);
+        if constexpr (Op != Operation::Capabilities) work->source = descriptor(env, argv[0]);
         if constexpr (Op == Operation::Convert) readRequest(env, argv, *work);
         napi_value promise = nullptr;
         mw::require(napi_create_promise(env, &work->promise, &promise) == napi_ok &&
@@ -253,6 +257,7 @@ napi_value init(napi_env env, napi_value exports)
     napi_property_descriptor methods[] = {
         {"versions", nullptr, versions, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"directoryKey", nullptr, directoryKey, nullptr, nullptr, nullptr, napi_default, nullptr},
+        {"encoders", nullptr, start<Operation::Capabilities>, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"inspect", nullptr, start<Operation::Inspect>, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"cover", nullptr, start<Operation::Cover>, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"run", nullptr, start<Operation::Convert>, nullptr, nullptr, nullptr, napi_default, nullptr},

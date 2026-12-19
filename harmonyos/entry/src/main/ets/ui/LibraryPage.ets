@@ -86,9 +86,9 @@ export struct TrackList {
         if (!this.inConverter) {
           Action({ label: '查看标签', run: () => this.model.go(3), primary: false, available: !!this.model.focus })
           Action({ label: '本地转码', run: () => {
-            if (this.model.selectedTracks.every((t: Track) => t.info.format === 'FLAC')) {
+            if (!this.model.toConvert.length && this.model.selectedTracks.every((t: Track) => t.info.format === 'FLAC')) {
               this.model.settings.profile = 'wav';
-            } else if (this.model.selectedTracks.every((t: Track) => t.info.format === 'WAV')) {
+            } else if (!this.model.toConvert.length && this.model.selectedTracks.every((t: Track) => t.info.format === 'WAV')) {
               this.model.settings.profile = 'flac';
             }
             this.model.go(2);

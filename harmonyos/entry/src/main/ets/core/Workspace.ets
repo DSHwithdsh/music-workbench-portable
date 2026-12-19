@@ -1,3 +1,4 @@
+import nativeAudio from 'libworkbench.so';
 import { common } from '@kit.AbilityKit';
 import { fileIo as fs } from '@kit.CoreFileKit';
 import { image } from '@kit.ImageKit';
@@ -11,6 +12,7 @@ import { authorizeOutput, choose, directoryKey, dropUris, errorCode, filePath, F
 import { ttml } from '../adapters/LyricReader';
 import { Album, albums, emptyEdits, filterTracks, MusicLink, parseLinks, Track } from './Library';
 import { CueSheet, parseCue } from './Cue';
+import { Preset, presets, preset } from './Profiles';
 import { shift } from './Lyrics';
 
 export const PAGES: string[] = ['搜索与发现', '下载与任务', '本地转码', '标签与歌词', '音乐库', '扩展中心', '设置'];
@@ -21,6 +23,7 @@ export class Workspace {
   readonly playback: Playback = new Playback(this.settings);
   readonly queue: Queue = new Queue(this.settings);
   @Trace page: number = 4;
+  @Trace encoders: number = 0;
   @Trace width: number = 1100;
   @Trace height: number = 700;
   @Trace tracks: Track[] = [];
@@ -84,9 +87,14 @@ export class Workspace {
     return this.visible.filter((track: Track) => uris.has(track.uri));
   }
 
+  @Computed get profiles(): Preset[] { return presets(this.encoders); }
+
+  @Computed get activeProfile(): Preset { return preset(this.settings.profile); }
+
   @Computed get toConvert(): Track[] {
-    const expected = this.settings.profile === 'flac' ? 'WAV' : 'FLAC';
-    return this.selectedTracks.filter((track: Track) => track.info.format === expected && !!track.info.stamp);
+    const profile = this.activeProfile;
+    if (profile.capability && !(this.encoders & profile.capability)) return [];
+    return this.selectedTracks.filter((track: Track) => profile.accepts(track.info));
   }
 
   @Computed get changes(): number[] {
@@ -161,6 +169,18 @@ export class Workspace {
       }
     }
     this.settings.log('工作台就绪');
+    try {
+      this.encoders = await nativeAudio.encoders();
+      if (!this.disposed) this.settings.log('系统编码器 · AAC ' + ((this.encoders & 1) ? '可用' : '未列出') +
+        ' · MP3 ' + ((this.encoders & 2) ? '可用' : '未列出'));
+    } catch (_) {
+      if (!this.disposed) this.settings.log('未能查询系统编码器');
+    }
+    if (!this.disposed && !this.profiles.some((item: Preset) => item.id === this.settings.profile)) {
+      this.settings.profile = 'flac';
+      this.notify('设备未提供上次使用的编码器，已切换到 FLAC');
+      this.settings.saveSoon();
+    }
   }
 
   private beforeClose(): boolean {

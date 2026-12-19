@@ -1,4 +1,6 @@
-#include "core.h"
+#include "internal.h"
+#include <cstdio>
+#include <memory>
 #include <chrono>
 #include <fcntl.h>
 #include <future>
@@ -17,6 +19,22 @@ int run(int argc, char** argv)
     const std::string operation = argv[1];
     const int source = open(argv[2], O_RDONLY | O_NOFOLLOW);
     if (source < 0) throw std::runtime_error("cannot open source");
+    if (operation == "mp3-frames") {
+        if (argc != 6) return 2;
+        std::unique_ptr<FILE, decltype(&fclose)> temp(tmpfile(), fclose);
+        if (!temp) throw std::runtime_error("cannot allocate scratch");
+        const int target = fileno(temp.get());
+        const int64_t bytes = mw::fileStatus(source).st_size;
+        if (bytes < 1 || bytes > 1024 * 1024) throw std::runtime_error("invalid framing fixture");
+        std::vector<uint8_t> data(bytes);
+        mw::readAt(source, data.data(), data.size(), 0);
+        close(source);
+        mw::writeAt(target, data.data(), data.size(), 0);
+        mw::Control progress;
+        mw::finishMp3(target, std::stoul(argv[3]), std::stoul(argv[4]), std::stoll(argv[5]), progress);
+        std::cout << mw::fileStatus(target).st_size << "\n";
+        return 0;
+    }
     auto info = mw::inspect(source);
     if (operation == "inspect") {
         std::cout << info.format << " " << info.sampleRate << " " << info.bits << " " << info.channels

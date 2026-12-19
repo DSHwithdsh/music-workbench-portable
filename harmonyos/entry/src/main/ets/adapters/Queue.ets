@@ -4,6 +4,7 @@ import nativeAudio from 'libworkbench.so';
 import { CueSheet, CuePart } from '../core/Cue';
 import { emptyEdits, Track, transcodeStem } from '../core/Library';
 import { errorCode, openFolder, openTrack, readSidecar } from './Files';
+import { preset } from '../core/Profiles';
 import { Settings } from './Settings';
 
 let sequence: number = 0;
@@ -39,7 +40,8 @@ export class Job {
     if (this.part) return 'CUE → ' + this.mode.slice(4).toUpperCase();
     if (this.mode === 'tags') return '标签副本';
     if (this.mode === 'lrc') return '导出 LRC';
-    return this.source.info.format + ' → ' + this.mode.toUpperCase();
+    const setting = preset(this.mode);
+    return setting.capability ? this.source.info.format + ' → ' + setting.title : setting.title;
   }
 
   get pending(): boolean {
@@ -106,7 +108,9 @@ export class Queue {
   retry(job: Job): void {
     if (job.pending || !this.settings.output) return;
     if (this.closed) return;
-    this.add([new Job(job.source, job.mode, this.settings, job.edits, job.sheet, job.part)]);
+    const retry = new Job(job.source, job.mode, this.settings, job.edits, job.sheet, job.part);
+    retry.compression = job.compression;
+    this.add([retry]);
   }
 
   clearFinished(): void {

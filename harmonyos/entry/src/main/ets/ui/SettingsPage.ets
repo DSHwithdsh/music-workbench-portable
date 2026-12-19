@@ -44,7 +44,7 @@ export struct SettingsPage {
         Heading({ title: '本地转码' })
         Blank()
         Caption({ value: this.model.settings.profile === 'flac' ?
-          'FLAC · 压缩等级 ' + this.model.settings.compression.toString() : 'WAV · 原位深' })
+          'FLAC · 压缩等级 ' + this.model.settings.compression.toString() : (this.model.settings.profile === 'wav' ? 'WAV · 原位深' : this.model.activeProfile.title) })
         Action({ label: '调整预设', run: () => this.model.go(2) })
       }.width('100%')
     }.width('100%').padding(18).borderRadius(14).backgroundColor($r('app.color.surface'))
@@ -93,7 +93,7 @@ export struct SettingsPage {
       }.width('100%')
       if (this.notes) {
         Divider().color($r('app.color.line'))
-        Text('0.1.0 开发版支持本地扫描、专辑浏览、试听、WAV 与 FLAC 互转、标签副本及 LRC 导出。文件列表仅在本次会话保留。')
+        Text('0.1.0 开发版支持本地扫描、专辑浏览、试听、WAV 与 FLAC 互转、CUE 分轨、标签副本及 LRC 导出。可用时提供系统 AAC 和 MP3 编码。音乐列表仅在本次会话保留。')
           .fontSize(14).lineHeight(23).fontColor($r('app.color.ink'))
         Text('更新通道为 +harmonyos。当前未接入自动更新，也不会安装其他平台的发行附件。')
           .fontSize(14).lineHeight(23).fontColor($r('app.color.muted'))

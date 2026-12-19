@@ -22,11 +22,15 @@ set(utf8cpp_INCLUDE_DIR "${VENDOR}/taglib-2.3.2/3rdparty/utfcpp/source" CACHE PA
 add_subdirectory("${VENDOR}/taglib-2.3.2" taglib EXCLUDE_FROM_ALL)
 get_target_property(TAG_HEADERS tag INCLUDE_DIRECTORIES)
 
-add_library(music_core STATIC core.cpp metadata.cpp codec.cpp)
+add_library(music_core STATIC core.cpp metadata.cpp codec.cpp framing.cpp)
 target_include_directories(music_core PRIVATE "${VENDOR}/taglib-2.3.2/taglib" ${TAG_HEADERS} "${CMAKE_CURRENT_BINARY_DIR}/taglib")
 target_link_libraries(music_core PUBLIC FLAC tag z)
 target_compile_options(music_core PRIVATE -Wall -Wextra -Werror)
 if(OHOS)
+  target_sources(music_core PRIVATE system_codec.cpp)
+  target_compile_definitions(music_core PRIVATE MW_HARMONY_CODEC=1)
+  target_link_libraries(music_core PUBLIC libnative_media_core.so libnative_media_codecbase.so
+    libnative_media_acodec.so libnative_media_avmuxer.so)
   add_library(workbench SHARED binding.cpp)
   target_link_libraries(workbench PRIVATE music_core libace_napi.z.so)
   target_link_options(workbench PRIVATE -Wl,--exclude-libs,ALL -Wl,-z,relro,-z,now)

@@ -1,4 +1,5 @@
 import { Workspace } from '../core/Workspace';
+import { Preset } from '../core/Profiles';
 import { Job } from '../adapters/Queue';
 import { folderName } from '../adapters/Files';
 import { Action, InfoBadge, Caption, EmptyState, Heading, OutputFolder } from './Controls';
@@ -10,11 +11,18 @@ export struct ConvertPage {
   @Require @Param model: Workspace;
 
   @Builder
-  profile(id: string, label: string) {
-    Action({ label: label, run: () => {
-      this.model.settings.profile = id;
-      this.model.settings.saveSoon();
-    }, primary: this.model.settings.profile === id })
+  profile() {
+    Select(this.model.profiles.map((item: Preset): SelectOption => ({ value: item.title })))
+      .id('transcodeProfile').value(this.model.activeProfile.title)
+      .selected(this.model.profiles.findIndex((item: Preset) => item.id === this.model.settings.profile))
+      .font({ size: 14, weight: FontWeight.Medium }).fontColor($r('app.color.accent'))
+      .backgroundColor($r('app.color.tint')).height(36)
+      .selectedOptionFontColor($r('app.color.accent')).selectedOptionBgColor($r('app.color.tint'))
+      .onSelect((index: number) => {
+        if (!this.model.profiles[index]) return;
+        this.model.settings.profile = this.model.profiles[index].id;
+        this.model.settings.saveSoon();
+      })
   }
 
   @Builder
@@ -30,8 +38,7 @@ export struct ConvertPage {
         Heading({ title: '转码预设' })
         Blank()
         this.cueButton()
-        this.profile('flac', 'WAV → FLAC')
-        this.profile('wav', 'FLAC → WAV')
+        this.profile()
       }.width('100%')
       Row({ space: 10 }) {
         if (this.model.settings.profile === 'flac') {
@@ -46,7 +53,13 @@ export struct ConvertPage {
             })
           Blank()
         }
-        Caption({ value: '原采样率与位深 · 逐帧校验' })
+        if (this.model.activeProfile.capability) {
+          Caption({ value: 'WAV / FLAC · 16 位 · 44.1 / 48 kHz' })
+          Blank()
+          InfoBadge({ text: this.model.activeProfile.capability === 1 ? (this.model.narrow ? 'M4A · VBR' : '有损 · M4A · 实际码率可变') : '有损 · MP3' })
+        } else {
+          Caption({ value: '原采样率与位深 · 逐帧校验' })
+        }
       }.width('100%')
     }.padding(16).borderRadius(14).backgroundColor($r('app.color.surface')).width('100%')
   }
@@ -56,8 +69,7 @@ export struct ConvertPage {
     Column({ space: 12 }) {
       if (this.model.height < 620) {
         Row({ space: 10 }) {
-          this.profile('flac', 'WAV → FLAC')
-          this.profile('wav', 'FLAC → WAV')
+          this.profile()
           this.cueButton()
           Blank()
           Action({ label: this.model.settings.output ? folderName(this.model.settings.output).slice(0, 12) : '选择目录', run: () => { this.model.chooseOutput(); }, primary: false, available: !this.model.queue.current })

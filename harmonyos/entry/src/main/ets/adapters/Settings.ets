@@ -1,6 +1,7 @@
 import { common, ConfigurationConstant } from '@kit.AbilityKit';
 import { preferences } from '@kit.ArkData';
 import { hilog } from '@kit.PerformanceAnalysisKit';
+import { preset } from '../core/Profiles';
 import { two } from '../core/Library';
 
 export const VERSION: string = '0.1.0';
@@ -33,7 +34,8 @@ export class Settings {
       this.volume = this.number('volume', 40, 0, 100);
       this.compression = this.number('flac_compression', 5, 0, 8);
       this.theme = this.number('theme', 0, 0, THEMES.length - 1);
-      this.profile = p.getSync('active_transcode_preset', 'flac') === 'wav' ? 'wav' : 'flac';
+      const profile = p.getSync('active_transcode_preset', 'flac');
+      this.profile = typeof profile === 'string' ? preset(profile).id : 'flac';
       const output = p.getSync('transcode_output', '');
       this.unavailableOutput = typeof output === 'string' && output.startsWith('file://') ? output : '';
       const directoryId = p.getSync('harmonyos_output_identity', '');

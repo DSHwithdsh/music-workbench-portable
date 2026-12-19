@@ -27,6 +27,18 @@ struct stat fileStatus(int fd);
 void readAt(int fd, void* target, size_t count, int64_t offset);
 void writeAt(int fd, const void* source, size_t count, int64_t offset);
 void transcode(int source, int output, bool toFlac, int compression, Control& control, int start = 1);
+int availableEncoders();
+struct PcmSource {
+    int fd;
+    uint32_t rate;
+    uint32_t channels;
+    uint32_t bits;
+    int64_t offset;
+    int64_t bytes;
+};
+PcmSource pcmSource(int fd);
+void finishMp3(int fd, uint32_t rate, uint32_t channels, int64_t samples, Control& control);
+void encodeSystem(const PcmSource& input, int output, bool aac, int kbps, Control& control);
 void extractWave(int source, int output, bool flac, int firstTick, int endTick, Control& control);
 enum class TagMode { Transcode, Edit, Cue };
 void copyTags(int source, int output, const Edits& edits, TagMode mode);
