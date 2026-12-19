@@ -114,13 +114,41 @@ export struct SettingsPage {
         Action({ label: '使用指南', run: () => { this.model.guide = 0; } })
         Action({ label: this.notes ? '收起说明' : '版本说明', run: () => { this.notes = !this.notes; } })
       }.width('100%')
+      Divider().color($r('app.color.line'))
+      Row({ space: 10 }) {
+        Column({ space: 5 }) {
+          Text('启动时检查更新').fontSize(15).fontColor($r('app.color.ink'))
+          Caption({ value: '只查看 GitHub 上的鸿蒙 PC 正式版' })
+        }.layoutWeight(1).alignItems(HorizontalAlign.Start)
+        Toggle({ type: ToggleType.Switch, isOn: this.model.settings.autoUpdateReminder })
+          .id('autoUpdateReminder').accessibilityText('启动时检查更新').selectedColor($r('app.color.action'))
+          .onChange((enabled: boolean) => this.model.updates.remind(enabled))
+        Action({ label: this.model.updates.busy ? '取消检查' : '检查更新',
+          run: () => {
+            if (this.model.updates.busy) this.model.updates.cancel();
+            else this.model.updates.check();
+          } })
+      }.width('100%')
+      if (this.model.updates.summary || this.model.updates.busy) {
+        Row({ space: 8 }) {
+          Text(this.model.updates.busy ? '正在检查鸿蒙 PC 版本…' : this.model.updates.summary)
+            .id('releaseMessage').layoutWeight(1).fontSize(14).lineHeight(22)
+            .fontColor(this.model.updates.failed ? $r('app.color.danger') : $r('app.color.ink'))
+          if (this.model.updates.tag) {
+            Action({ label: '查看发行说明', primary: true, run: () => { this.model.viewUpdate(); } })
+            if (this.model.settings.autoUpdateReminder && this.model.settings.skippedRelease !== this.model.updates.tag) {
+              Action({ label: '跳过此版本', run: () => this.model.updates.skip() })
+            }
+          }
+        }.width('100%')
+      }
       if (this.notes) {
         Divider().color($r('app.color.line'))
         Text('0.1.0 开发版支持 Apple 曲库搜索、导入已有下载、配对下载服务、下载队列、本地扫描、专辑浏览、试听、WAV、FLAC 与 ALAC 互转、CUE 分轨、标签副本及 LRC 导出。可用时提供系统 AAC 和 MP3 编码。设置默认音乐库后，下次启动会重新检查并扫描。')
           .fontSize(14).lineHeight(23).fontColor($r('app.color.ink'))
         Text('本软件使用 FFmpeg 项目提供的库，遵循 LGPL v2.1 或更高版本。源码与构建说明见项目的 HarmonyOS 目录。')
           .fontSize(14).lineHeight(23).fontColor($r('app.color.muted'))
-        Text('更新通道为 +harmonyos。当前未接入自动更新，也不会安装其他平台的发行附件。')
+        Text('更新通道为 +harmonyos。发现新版后可以打开发行说明，应用不会自动下载安装包。')
           .fontSize(14).lineHeight(23).fontColor($r('app.color.muted'))
       }
     }.width('100%').padding(18).borderRadius(14).backgroundColor($r('app.color.surface'))

@@ -24,7 +24,7 @@ Windows 端源码路径以下相对 `src/`，Mac 端相对 `macos-v0.3/src/`。�
 | 部署与同步 | nd_service 的 MSI / UAC 服务管理，nd_sync 的文件夹、SMB、SFTP | 用户 LaunchAgent、挂载共享与 SFTP | 暂不接管系统服务。优先已授权目录或已有服务器。同步先预览，默认不删除 |
 | 独立助手 1.0.0 | nd_remote 配对、容量、脱敏日志、上传、备份和重启 | 独立助手另发，修复 exFAT 同名保护及特定系统启动 | 后续按用户授予的单项能力调用，主程序不捆绑服务器、助手或脚本 |
 | PC 交互与分享 | Tk 界面和系统文件交互 | AppKit 桌面布局、拖放和多选 | 红白 / 红黑 / 跟随系统。跨应用拖放、目录多选与候选确认。[系统分享、碰一碰收发注册和沉浸光感](../../validation/harmonyos-v0.1.0/harmonyos-7.md)按能力启用，实际碰传待真机 |
-| 更新与安装 | app_updater、windows_update，平台标签和 EXE / ZIP | app_updater、mac_update，平台标签和 ARM DMG | 调试 HAP。正式上架走 AGC，GitHub 候选仅识别 `vX.Y.Z+harmonyos`，不使用全局 Latest |
+| 更新与安装 | app_updater、windows_update，平台标签和 EXE / ZIP | app_updater、mac_update，平台标签和 ARM DMG | 未签名调试 HAP 和 release 模式 APP。[手动和可选启动检查](../../validation/harmonyos-v0.1.0/updates.md)只识别 `vX.Y.Z+harmonyos`，可以跳过版本、查看说明。签发和安装另验 |
 
 ## 共享规则与待同步事项
 

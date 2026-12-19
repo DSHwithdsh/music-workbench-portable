@@ -143,7 +143,7 @@ struct Index {
   notes() {
     Row({ space: 10 }) {
       InfoBadge({ text: '0.1.0 开发版' })
-      Text('新增 Apple 曲库检索、下载队列、断点续传和使用指南。')
+      Text('支持 Apple 曲库检索、导入已有下载、断点续传和批量入库。')
         .fontSize(13).lineHeight(19).fontColor($r('app.color.ink')).layoutWeight(1)
       IconAction({ icon: $r('sys.symbol.xmark'), label: '关闭本版本更新说明', run: () => {
         this.model.settings.showNotes = false;
@@ -229,7 +229,17 @@ struct Index {
         Column() {
           Column() {
             this.pageHeader()
-            if (this.model.settings.showNotes && this.model.page === 4 && this.model.height > 560) {
+            if (this.model.updates.banner && this.model.page !== 6 && !this.model.writing &&
+              !this.model.picking && !this.model.scanning && this.model.height > 560) {
+              Row({ space: 8 }) {
+                Text(this.model.updates.summary).fontSize(14).fontColor($r('app.color.ink')).layoutWeight(1)
+                  .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+                Action({ label: '查看发行说明', run: () => { this.model.viewUpdate(); }, primary: true })
+                Action({ label: '跳过此版本', run: () => this.model.updates.skip() })
+                IconAction({ icon: $r('sys.symbol.xmark'), label: '稍后提醒',
+                  run: () => { this.model.updates.banner = false; } })
+              }.width('100%').padding(8).backgroundColor($r('app.color.surface')).borderRadius(12).margin({ bottom: 10 })
+            } else if (this.model.settings.showNotes && this.model.page === 4 && this.model.height > 560) {
               this.notes()
             }
             if (this.model.locations.disconnected.length) {

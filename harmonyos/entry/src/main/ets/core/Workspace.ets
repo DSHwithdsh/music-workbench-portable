@@ -7,6 +7,8 @@ import { Lifecycle } from '../adapters/Lifecycle';
 import { fromRoot, LibraryLocations } from '../adapters/LibraryLocations';
 import { LibraryRoot } from './Locations';
 import { Settings } from '../adapters/Settings';
+import { ReleaseCheck } from '../adapters/ReleaseCheck';
+import { releasePage } from './Releases';
 import { sweepShareCopies } from '../adapters/TransferStore';
 import { SongInbox } from '../adapters/SongInbox';
 import { SongShare } from '../adapters/SongShare';
@@ -40,6 +42,7 @@ export class Workspace {
   @Trace confirmDrop?: DropPlan;
   readonly organizer: Organizer = new Organizer();
   readonly settings: Settings = new Settings();
+  readonly updates: ReleaseCheck = new ReleaseCheck(this.settings);
   readonly inbox: SongInbox = new SongInbox(this.settings);
   readonly sharing: SongShare = new SongShare(this.settings);
   readonly locations: LibraryLocations = new LibraryLocations(this.settings);
@@ -256,6 +259,7 @@ export class Workspace {
         (this.changes.includes(i) ? value.trim() : ''))) this.draftSaved = true;
     };
     this.settings.open(context);
+    if (this.settings.autoUpdateReminder) this.updates.check(true);
     if (!this.settings.guideSeen && !this.settings.recovery.length && !this.settings.library) this.guide = 0;
     const previous = this.settings.unavailableOutput;
     if (previous && !this.settings.needsPicker) {
@@ -338,6 +342,7 @@ export class Workspace {
     this.locations.close();
     this.queue.close();
     this.apple.cancel();
+    this.updates.cancel();
     this.downloads.close();
     this.organizer.reset();
     this.playback.stop();
@@ -359,6 +364,17 @@ export class Workspace {
     this.settings.guideSeen = true;
     this.settings.save(true);
     if (target >= 0) this.go(target);
+  }
+
+  async viewUpdate(): Promise<void> {
+    const url = releasePage(this.updates.tag);
+    if (!url || !this.context) return;
+    try {
+      await this.context.openLink(url);
+      this.updates.banner = false;
+    } catch (_) {
+      this.notify('无法打开发行说明，请检查系统浏览器');
+    }
   }
 
   async openApple(ref: Reference): Promise<void> {

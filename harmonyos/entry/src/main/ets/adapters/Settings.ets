@@ -6,7 +6,7 @@ import { preferences } from '@kit.ArkData';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { DEPTHS, optionValue, preset, RATES, readOption, restorePresets, SavedPreset } from '../core/Profiles';
 import { Interrupted, restoreJournal } from '../core/Recovery';
-import { two } from '../core/Library';
+import { harmonyVersion, two } from '../core/Library';
 import { LibraryRoot, savedLibrary } from '../core/Locations';
 
 export const VERSION: string = '0.1.0';
@@ -33,6 +33,8 @@ export class Settings {
   @Trace entries: string[] = [];
   @Trace statistics: boolean = true;
   @Trace showNotes: boolean = false;
+  @Trace autoUpdateReminder: boolean = false;
+  @Trace skippedRelease: string = '';
   @Trace storefront: string = 'us';
   @Trace skipExisting: boolean = true;
   @Trace folderLayout: string = 'artist_album';
@@ -72,6 +74,9 @@ export class Settings {
       this.needsPicker = p.getSync('harmonyos_output_needs_picker', false) === true;
       this.statistics = p.getSync('local_statistics', true) === true;
       this.showNotes = p.getSync('harmonyos_last_seen', '') !== VERSION;
+      this.autoUpdateReminder = p.getSync('harmonyos_update_reminder', false) === true;
+      const skipped = p.getSync('harmonyos_skipped_release', '');
+      if (typeof skipped === 'string' && skipped.length <= 64 && harmonyVersion(skipped)) this.skippedRelease = skipped;
       const store = p.getSync('storefront', 'us');
       if (typeof store === 'string' && STORES.includes(store)) this.storefront = store;
       const priorDownloads = p.hasSync('skip_existing_downloads');
@@ -171,6 +176,8 @@ export class Settings {
       p.putSync('transcode_output', this.remembered ? this.output : this.unavailableOutput);
       p.putSync('harmonyos_output_identity', this.remembered || this.unavailableOutput ? this.outputKey : '');
       p.putSync('recent_events', this.entries.join('\n'));
+      p.putSync('harmonyos_update_reminder', this.autoUpdateReminder);
+      p.putSync('harmonyos_skipped_release', this.skippedRelease);
       if (!this.showNotes) p.putSync('harmonyos_last_seen', VERSION);
       if (finalWrite) {
         p.flushSync();
