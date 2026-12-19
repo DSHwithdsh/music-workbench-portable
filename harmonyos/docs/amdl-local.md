@@ -10,6 +10,8 @@
 | [macOS 964782a 的 music_core.py](https://github.com/DSHwithdsh/music-workbench-portable/blob/964782ae665806cb0dba174110fcabdf634b3483/macos-v0.3/src/music_core.py#L342-L482) | 同类状态检查、链接、命令、进度和重试 | 第 609 行依赖本地进程。[mac_service.py](https://github.com/DSHwithdsh/music-workbench-portable/blob/964782ae665806cb0dba174110fcabdf634b3483/macos-v0.3/src/mac_service.py#L57) 和 [mac_docker_setup.py](https://github.com/DSHwithdsh/music-workbench-portable/blob/964782ae665806cb0dba174110fcabdf634b3483/macos-v0.3/src/mac_docker_setup.py) 管理 Mac 端服务及 Docker |
 | 鸿蒙 [Library.ts](../entry/src/main/ets/core/Library.ts) 与 [SearchPage.ets](../entry/src/main/ets/ui/SearchPage.ets) | 在设备端校验 HTTPS 域名、资源种类、地区和编号，支持专辑 URL 中的单曲参数。任务页面处理本地队列 | 未找到两个正式版本共同提供的、可直接连接的远程任务 API。单个内部服务地址不能替代下载器、授权和任务管理 |
 
+[原始代码复用实验](../../validation/harmonyos-v0.1.0/reuse.md)已在独立 openEuler ARM64 环境运行两个正式版的离线目录测试及抽取的 35 个相同函数。Linux 可选层能够沿用 Python 规则。原生程序继续独立运行。
+
 ## 一台电脑能否完成
 
 优先验证同机方案。鸿蒙原生程序持有窗口、选择器授权、播放、文件检查和处理队列。用户可以在符合条件的系统上自行启动融合开发引擎，在其中运行一个只提供授权任务的服务。客户端使用固定的用户确认地址。系统未装引擎时，本地工作台所有离线功能应继续可用。用户自有的独立服务可作为后续兼容选项。

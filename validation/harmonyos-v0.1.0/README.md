@@ -12,6 +12,7 @@
 
 ## 分项记录
 
+- [两个正式版的 35 个 Python 函数与 openEuler ARM64 原版离线测试](reuse.md)
 - [工具链与三方库交叉编译](toolchain.md) · [API 20 分轮测试](emulator-20.md) · [API 26 分轮测试](emulator-26.md)
 - [无损编解码与 CUE](audio-core.md) · [ALAC](alac.md) · [采样率与位深](dsp.md) · [系统 AAC 和 MP3](system-codecs.md)
 - [标签、歌词和封面副本](tag-copies.md) · [查重与归档](organize.md) · [跨窗口拖放与标签建议](desktop-input.md)
