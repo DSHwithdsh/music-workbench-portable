@@ -5,7 +5,7 @@ import { fileIo as fs, fileShare, fileUri, picker } from '@kit.CoreFileKit';
 import { unifiedDataChannel, uniformTypeDescriptor, uniformDataStruct } from '@kit.ArkData';
 import { media } from '@kit.MediaKit';
 import { image } from '@kit.ImageKit';
-import { BusinessError } from '@kit.BasicServicesKit';
+import { BusinessError, deviceInfo } from '@kit.BasicServicesKit';
 import nativeAudio from 'libworkbench.so';
 import { audioName, Details, Track } from '../core/Library';
 
@@ -14,16 +14,26 @@ export function errorCode(error: BusinessError): string {
 }
 
 export async function choose(context: common.UIAbilityContext, folder: boolean,
-  sidecar: string = ''): Promise<string[]> {
+  sidecar: string = '', multiFolder: boolean = false): Promise<string[]> {
   const dialog = new picker.DocumentViewPicker(context);
   const options = new picker.DocumentSelectOptions();
   options.maxSelectNumber = folder || sidecar.length > 0 ? 1 : 500;
   options.selectMode = folder ? picker.DocumentSelectMode.FOLDER : picker.DocumentSelectMode.FILE;
+  if (folder && multiFolder && deviceInfo.sdkApiVersion >= 26 &&
+    canIUse('SystemCapability.FileManagement.UserFileService.FolderSelection')) {
+    if (deviceInfo.apiAvailable('26.0.0')) {
+      options.allowsMulFolderSelection = true;
+      hilog.info(0, 'MusicWorkbench', '系统文件夹多选已请求');
+      options.maxSelectNumber = 500;
+    }
+  }
   if (!folder) {
     options.fileSuffixFilters = sidecar === 'picture' ? ['封面|.png,.jpg,.jpeg'] : sidecar === 'cue' ? ['分轨表|.cue'] : sidecar === 'lyrics' ? ['歌词|.lrc,.ttml'] :
       ['音频|.wav,.flac,.m4a,.mp4,.mp3,.aac,.opus,.wv', '所有文件|.*'];
   }
-  return dialog.select(options);
+  const selected = await dialog.select(options);
+  if (folder) hilog.info(0, 'MusicWorkbench', '系统选择目录数 · %{public}d', selected.length);
+  return selected;
 }
 
 export function filePath(uri: string): string {

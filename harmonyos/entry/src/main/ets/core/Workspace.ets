@@ -325,12 +325,12 @@ export class Workspace {
     this.notify('仅本次使用 · 要长期保留，请用「整理」另存副本');
   }
 
-  async browse(folder: boolean): Promise<void> {
+  async browse(folder: boolean, multiFolder: boolean = false): Promise<void> {
     if (!this.context || this.picking || this.scanning) return;
     this.picking = true;
     try {
-      const uris = await choose(this.context, folder);
-      if (folder && uris.length) await this.proposeLibrary(uris[0]);
+      const uris = await choose(this.context, folder, '', multiFolder);
+      if (folder && uris.length) await this.proposeLibraries(uris, multiFolder);
       else if (uris.length) await this.importUris(uris, false);
     } catch (error) {
       this.notify((folder ? '未能打开音乐库，请检查目录和授权' : '未能打开选择器') + errorCode(error as BusinessError));
@@ -339,26 +339,61 @@ export class Workspace {
     }
   }
 
-  private async proposeLibrary(uri: string): Promise<void> {
-    const root = await this.locations.identify(uri);
-    if (this.disposed) return;
-    if (this.settings.library?.matches(root)) {
-      // An explicit picker selection can renew a grant that was revoked in system settings.
-      if (await this.locations.use(root, true)) await this.importUris([uri], true, false, root);
+  async appendLibrary(): Promise<void> {
+    if (!this.context || this.picking || this.scanning || !this.locations.proposal) return;
+    this.picking = true;
+    this.locations.choiceError = '';
+    try {
+      const additions = await choose(this.context, true, '', true);
+      if (additions.length && this.locations.proposal) await this.proposeLibraries(additions, true, true);
+    } catch (_) {
+      this.locations.choiceError = '无法添加文件夹，请检查访问权限';
+    } finally {
+      this.picking = false;
+    }
+  }
+
+  private async proposeLibraries(uris: string[], multi: boolean = true, append: boolean = false): Promise<void> {
+    const roots: LibraryRoot[] = append ? this.locations.choices.slice() : [];
+    const seen = new Set<string>(roots.map((choice: LibraryRoot) => choice.uri));
+    for (const uri of uris) {
+      if (this.disposed) return;
+      if (seen.has(uri)) continue;
+      seen.add(uri);
+      // Do not bind a picker selection to a replacement disk after confirmation.
+      roots.push(await this.locations.identify(uri));
+    }
+    if (this.disposed || !roots.length) return;
+    if (append) {
+      if (roots.length === this.locations.choices.length) this.locations.choiceError = '此文件夹已在本次选择中';
+      this.locations.choices = roots;
+      return;
+    }
+    const current = roots.find((item: LibraryRoot) => this.settings.library?.matches(item) === true);
+    if (current && roots.length === 1) {
+      if (await this.locations.use(current, true)) await this.importUris([current.uri], true, false, [current]);
     } else {
-      this.locations.proposal = root;
+      this.locations.extendable = multi;
+      this.locations.choices = roots;
+      this.locations.proposal = current ?? roots[0];
     }
   }
 
   async acceptLibrary(remember: boolean): Promise<void> {
     const root = this.locations.proposal;
     if (!root || this.picking || this.scanning) return;
-    this.locations.proposal = undefined;
+    const choices = this.locations.choices;
+    this.locations.clearChoice();
     this.picking = true;
     try {
-      if (!await this.locations.use(root, remember) || this.disposed) return;
-      await this.importUris([root.uri], true, false, root);
-      if (remember && !this.settings.library?.matches(root)) {
+      const accepted: LibraryRoot[] = [];
+      for (const choice of choices) {
+        if (this.disposed) return;
+        if (await this.locations.use(choice, remember && choice.matches(root))) accepted.push(choice);
+      }
+      if (!accepted.length || this.disposed) return;
+      await this.importUris(accepted.map((item: LibraryRoot) => item.uri), true, false, accepted);
+      if (remember && accepted.some((item: LibraryRoot) => root.matches(item)) && !this.settings.library?.matches(root)) {
         this.notify('本次可读取，系统未授予持久权限。原默认音乐库保持不变。');
       }
     } catch (_) {
@@ -373,7 +408,7 @@ export class Workspace {
     this.picking = true;
     try {
       if (await this.locations.reconnect(root) && !this.disposed) {
-        await this.importUris([root.uri], true, false, root);
+        await this.importUris([root.uri], true, false, [root]);
       }
     } finally {
       this.picking = false;
@@ -421,7 +456,7 @@ export class Workspace {
           // File URI grants may not have a corresponding local path.
         }
         if (folder) {
-          await this.proposeLibrary(uris[0]);
+          await this.proposeLibraries(uris);
           return;
         }
       }
@@ -431,7 +466,8 @@ export class Workspace {
     }
   }
 
-  private async importUris(uris: string[], folder: boolean, mixed: boolean = false, root?: LibraryRoot): Promise<void> {
+  private async importUris(uris: string[], folder: boolean, mixed: boolean = false,
+    roots: LibraryRoot[] = []): Promise<void> {
     this.organizer.reset();
     this.scanning = true;
     this.scanned = 0;
@@ -440,7 +476,9 @@ export class Workspace {
     const index = new Map<string, Track>();
     const added: Track[] = [];
     const seen = new Set<string>();
-    let scanningRoot = root;
+    const approved = new Map<string, LibraryRoot>();
+    roots.forEach((item: LibraryRoot) => approved.set(item.uri, item));
+    let scanningRoot: LibraryRoot | undefined = undefined;
     this.tracks.forEach((track: Track) => index.set(track.uri, track));
     const visit = async (uri: string): Promise<void> => {
       if (this.cancelled || seen.has(uri)) return;
@@ -474,7 +512,7 @@ export class Workspace {
               directory = false;
             }
           }
-          scanningRoot = root;
+          scanningRoot = approved.get(uri);
           if (directory) {
             if (!scanningRoot) {
               scanningRoot = await this.locations.identify(uri);
@@ -493,9 +531,9 @@ export class Workspace {
       if (!this.disposed) {
         const list: Track[] = [];
         index.forEach((t: Track) => {
-          if (this.locations.connected(t) && (!root || this.cancelled || skipped > 0 || !fromRoot(t, root) || seen.has(t.uri))) {
-            list.push(t);
-          }
+          const refreshed = approved.get(t.libraryUri);
+          if (this.locations.connected(t) && (!refreshed || this.cancelled || skipped > 0 ||
+            !fromRoot(t, refreshed) || seen.has(t.uri))) list.push(t);
         });
         this.tracks = list;
         const connected = added.filter((item: Track) => this.locations.connected(item));

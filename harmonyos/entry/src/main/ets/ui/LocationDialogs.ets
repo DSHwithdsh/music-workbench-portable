@@ -1,11 +1,15 @@
 import { Workspace } from '../core/Workspace';
 import { LibraryRoot } from '../core/Locations';
-import { folderName } from '../adapters/Files';
+import { filePath, folderName } from '../adapters/Files';
 import { Action, Caption, Heading, IconAction } from './Controls';
 
 @ComponentV2
 export struct LocationDialogs {
   @Require @Param model: Workspace;
+
+  private folderLabel(root: LibraryRoot): string {
+    return filePath(root.uri).split('/').filter((name: string) => !!name).slice(-2).join(' / ');
+  }
 
   @Builder
   title(root: LibraryRoot, connected: boolean) {
@@ -15,25 +19,46 @@ export struct LocationDialogs {
       Blank()
       if (connected) {
         IconAction({ label: '取消选择音乐库', icon: $r('sys.symbol.xmark'),
-          run: () => { this.model.locations.proposal = undefined; } })
+          available: !this.model.picking, run: () => { this.model.locations.clearChoice(); } })
       }
     }.width('100%')
-    Text(folderName(root.uri)).fontSize(17).fontWeight(FontWeight.Medium).fontColor($r('app.color.accent'))
-      .maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis }).width('100%')
+    if (connected && this.model.locations.choices.length > 1) {
+      Select(this.model.locations.choices.map((item: LibraryRoot): SelectOption => ({ value: this.folderLabel(item) })))
+        .id('defaultFolderChoice').width('100%').accessibilityText('选择默认音乐库')
+        .value(this.folderLabel(root)).fontColor($r('app.color.accent')).font({ size: 15 })
+        .selected(this.model.locations.choices.indexOf(root))
+        .attributeModifier(this.model.settings.lightSense ? this.model.settings.materials.select :
+          this.model.settings.materials.plainSelect)
+        .onSelect((index: number) => {
+          const choice = this.model.locations.choices[index];
+          if (choice) this.model.locations.proposal = choice;
+        })
+    } else {
+      Text(folderName(root.uri)).fontSize(17).fontWeight(FontWeight.Medium).fontColor($r('app.color.accent'))
+        .maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis }).width('100%')
+    }
   }
 
   @Builder
   question(root: LibraryRoot) {
     this.title(root, true)
-    Text('设为默认后，每次启动都会扫描这个文件夹。音乐保留在原处，转码输出目录不变。')
+    Text(this.model.locations.choices.length > 1 ?
+      '将扫描 ' + this.model.locations.choices.length.toString() + ' 个文件夹。可以只将上方这个设为默认，其余仅本次使用。转码输出目录不变。' :
+      '设为默认后，每次启动都会扫描这个文件夹。音乐保留在原处，转码输出目录不变。')
       .fontSize(15).fontColor($r('app.color.ink')).lineHeight(24).width('100%')
     if (this.model.settings.library && !this.model.settings.library.matches(root)) {
       Caption({ value: '当前默认音乐库  ·  ' + folderName(this.model.settings.library.uri) })
     }
+    if (this.model.locations.choiceError) {
+      Text(this.model.locations.choiceError).fontSize(13).fontColor($r('app.color.danger'))
+    }
     Row({ space: 10 }) {
+      if (this.model.locations.extendable) {
+        Action({ label: '继续添加', available: !this.model.picking, run: () => { this.model.appendLibrary(); } })
+      }
       Blank()
-      Action({ label: '仅本次使用', run: () => { this.model.acceptLibrary(false); } })
-      Action({ label: '设为默认', primary: true, run: () => { this.model.acceptLibrary(true); } })
+      Action({ label: '仅本次使用', available: !this.model.picking, run: () => { this.model.acceptLibrary(false); } })
+      Action({ label: '设为默认', primary: true, available: !this.model.picking, run: () => { this.model.acceptLibrary(true); } })
     }.width('100%').margin({ top: 6 })
   }
 

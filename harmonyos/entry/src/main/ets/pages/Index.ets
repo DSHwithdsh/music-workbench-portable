@@ -101,7 +101,7 @@ struct Index {
             Text('扫描文件夹').fontSize(14).fontColor($r('app.color.ink'))
           }
         }.id('addFolder').height(36).padding({ left: 14, right: 14 }).borderRadius(10)
-        .backgroundColor($r('app.color.surface')).onClick(() => { this.model.browse(true); })
+        .backgroundColor($r('app.color.surface')).onClick(() => { this.model.browse(true, true); })
         .keyboardShortcut('o', [ModifierKey.CTRL, ModifierKey.SHIFT]).enabled(!this.model.picking)
         Button({ type: ButtonType.Normal }) {
           Row({ space: 6 }) {

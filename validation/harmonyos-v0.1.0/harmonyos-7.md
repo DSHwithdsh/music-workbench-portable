@@ -56,3 +56,9 @@ hdc -t "$PC_EMULATOR" shell hilog -x -T MWBTransferTest
 ```
 
 最后一条应出现 `PASS complete API 26`。仅测试副本暴露注册回调，产品 HAP 检查脚本拒绝该诊断包的身份。
+
+## 多文件夹与默认位置
+
+[华为文件选择器](https://developer.huawei.com/consumer/cn/doc/HarmonyOS-references/js-apis-file-picker/) 从 26.0.0 起提供 `allowsMulFolderSelection`。仅在添加音乐库时按版本和系统能力启用。选输出位置、设置默认位置仍使用单目录。API 20 和系统仅返回一条 URI 时，可在确认框中「继续添加」。多目录仅允许记住选定的一项。
+
+API 26 商用 2in1 模拟器上，系统选择器两行高亮后实际回调仍为一条 URI，未证明一次原生多选。分别选择合成目录 Library-A 和 Library-B，再点「仅本次使用」，界面从 5 首增至 7 首、选中 2 首。默认 MWB-Audio 和输出 MWB-Guard 不变。临时改名 A 后只提示 A 断开，剩 6 首、选中 1 首。还原目录再检查连接，恢复 7 首。该测试只涉及模拟器文件系统。

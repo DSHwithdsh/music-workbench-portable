@@ -24,6 +24,9 @@ export function fromRoot(track: Track, root: LibraryRoot): boolean {
 // identify a replacement volume, copy music, or set a conversion destination.
 @ObservedV2
 export class LibraryLocations {
+  @Trace extendable: boolean = false;
+  @Trace choiceError: string = '';
+  @Trace choices: LibraryRoot[] = [];
   @Trace proposal?: LibraryRoot;
   @Trace missing?: LibraryRoot;
   @Trace disconnected: LibraryRoot[] = [];
@@ -38,6 +41,13 @@ export class LibraryLocations {
 
   constructor(settings: Settings) {
     this.settings = settings;
+  }
+
+  clearChoice(): void {
+    this.proposal = undefined;
+    this.choiceError = '';
+    this.extendable = false;
+    this.choices = [];
   }
 
   async identify(uri: string): Promise<LibraryRoot> {
