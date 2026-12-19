@@ -169,7 +169,11 @@ def check_sync(e, key, tmp, server, song, ffmpeg, remote=None):
     addition = source.with_name("新文件.lrc")
     addition.write_bytes(b"new")
     safe_before_drop = plan()
-    assert not safe_before_drop["blocked"] and safe_before_drop["safe"] == 1
+    # The alternate copy restored above is also a new file, on the server.
+    additions = {(r["kind"], r["path"]) for r in safe_before_drop["rows"] if r["kind"].startswith("new_")}
+    assert not safe_before_drop["blocked"]
+    assert ("new_local", addition.relative_to(local).as_posix()) in additions
+    assert ("new_server", next(dest.parent.glob("*恢复*.flac")).relative_to(server.music).as_posix()) in additions
     hold = tmp / "offline"
     hold.mkdir()
     for f in local.rglob("*.lrc"):
@@ -181,7 +185,7 @@ def check_sync(e, key, tmp, server, song, ffmpeg, remote=None):
         pass
     else:
         raise AssertionError("unsafe changes after comparison were missed")
-    assert not (dest.parent / addition.name).exists()
+    assert not (dest.parent / addition.name).exists() and not list(local.rglob("*恢复*.flac"))
     print("PASS mass disappearance after preview paused a previously safe addition")
     paused = plan()
     assert paused["blocked"]

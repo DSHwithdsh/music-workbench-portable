@@ -320,7 +320,7 @@ jobs:
           name: Navidrome-1.1.0-macOS-acceptance
           path: |
             macos-v0.3/build/reports/*.json
-            macos-v0.3/build/reports/extension-queue-*.png
+            macos-v0.3/build/reports/extension-*.png
   service-arm64:
     if: ${{ !inputs.storage_probe && !inputs.glass_only && !inputs.launcher_probe && !inputs.share_probe && !inputs.review_extension }}
     runs-on: ubuntu-24.04-arm

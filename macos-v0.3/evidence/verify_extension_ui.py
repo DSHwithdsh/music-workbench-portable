@@ -1,5 +1,7 @@
 """Drive the Mac extension UI on a disposable runner with a real loopback server."""
 import argparse
+import ctypes
+import subprocess
 import json
 import os
 from pathlib import Path
@@ -27,10 +29,20 @@ def exercise(work, server, package, output):
     local.mkdir()
     song = encode(Settings().ffmpeg, local/"预览.flac", "发送预览", 1)
     original = digest(song)
+    capture_lib = work/"capture.dylib"
+    subprocess.run(["xcrun", "clang", "-framework", "AppKit", "-dynamiclib", "-fobjc-arc",
+                    Path(__file__).with_name("capture_navidrome_window.m"), "-o", capture_lib], check=True)
+    native_capture = ctypes.CDLL(str(capture_lib)).capture_tools
+    native_capture.argtypes = [ctypes.c_char_p, ctypes.c_char_p]
+    native_capture.restype = ctypes.c_int
     root = tk.Tk()
     app = AppleMusicApp(root, interactive=False)
     errors = []
-    root.report_callback_exception = lambda kind, *_: errors.append(kind.__name__)
+    def callback_error(kind, _instance, trace):
+        import traceback
+        traceback.print_tb(trace)
+        errors.append(kind.__name__)
+    root.report_callback_exception = callback_error
     app.vars["output"].set(str(local))
     c = app.extensions
     assert c.store.root == (work/"工作台").resolve()
@@ -43,6 +55,12 @@ def exercise(work, server, package, output):
                 return
             time.sleep(.04)
         raise AssertionError((label, c.notice.get(), c.dialog.message.cget("text") if c.dialog else ""))
+    def screenshot(label):
+        assert not c.dialog and not tools.busy
+        root.update()
+        root.update_idletasks()
+        dest = output.with_name("extension-tools-"+label+".png")
+        assert native_capture(tools.top.title().encode(), os.fsencode(dest)) and dest.stat().st_size > 4096
     def preview():
         view = root.grab_current()
         return isinstance(view, tk.Toplevel) and view.title() == "发送到 Navidrome"
@@ -136,6 +154,7 @@ def exercise(work, server, package, output):
             assert tools.server["mode"] == "existing" and not tools.server["owned"]
             assert not any(w.cget("text") in ("一键部署","卸载…","检查服务器更新")
                            for w in widgets(tools.top) if isinstance(w, ttk.Button))
+            screenshot("server")
             tools.close()
             click(c.panel, "曲库管理与同步")
             tools = c.tools_window
@@ -160,6 +179,8 @@ def exercise(work, server, package, output):
                     if isinstance(w, ttk.Button):
                         assert w.winfo_viewable() and w.winfo_width() >= w.winfo_reqwidth()-2, (
                             index, w.cget("text"), w.winfo_width(), w.winfo_reqwidth())
+                if index == 0:
+                    screenshot("library")
                 if index == 1:
                     source = work/"同步预览"
                     source.mkdir()
@@ -169,6 +190,7 @@ def exercise(work, server, package, output):
                     click(view, "比较差异")
                     wait("comparison", lambda: not tools.busy and tools.plan.get("token"))
                     assert tools.plan["safe"] >= 1 and not list(source.rglob("*.flac"))
+                    screenshot("sync")
                     click(view, "解除绑定")
                     wait("unbind", lambda: not tools.busy and not tools.binding["bound"])
                 if index == 2:
@@ -180,6 +202,7 @@ def exercise(work, server, package, output):
                     click(view, "配对状态")
                     wait("unpaired", lambda: not tools.busy)
                     assert "尚未配对" in tools.output.get("1.0","end")
+                    screenshot("assistant")
             tools.close()
             assert c.tools_window is None
             c.pause_button.invoke()
@@ -190,6 +213,16 @@ def exercise(work, server, package, output):
             click(c.actions, "停用")
             assert process.poll() is not None and not c.active() and not c.worker
             wait("disabled", c.intro.winfo_ismapped)
+            # Exercise a stale installation through the real UI. State must
+            # survive, and replacing a ZIP must not start a worker on its own.
+            c.store.package.write_bytes(b"obsolete fixture")
+            c.render()
+            wait("old component", lambda: "待更新" in c.state.get())
+            root.update()
+            with patch("extension_ui.filedialog.askopenfilename", return_value=str(package)):
+                click(c.actions, "选择 ZIP")
+            wait("component updated", lambda: not c.installing and digest(c.store.package)==digest(package))
+            assert not c.store.active() and not c.worker and not c.store.enabled.exists()
             click(c.actions, "启用")
             wait("restore", lambda: c.auto==key and key in c.profiles and len(c.items)==1)
             assert c.profiles[key]["paused"] and digest(target)==original
@@ -205,7 +238,7 @@ def exercise(work, server, package, output):
     return dict(install_enable=True, verified_login=True, track_cancel=True, album_send=True,
                 confirmed_search=True, automatic_off_by_default=True, paused_queue_restored=True,
                 external_instance_not_managed=True, library_and_playlists=True, preview_without_copy=True,
-                recycle_sftp_assistant_tabs=True, native_album=native_album, worker_exit=True, picker_and_confirmation_prompts="mocked")
+                stale_zip_reauthorization=True, recycle_sftp_assistant_tabs=True, native_album=native_album, worker_exit=True, picker_and_confirmation_prompts="mocked")
 
 
 def main():
