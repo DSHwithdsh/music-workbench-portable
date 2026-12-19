@@ -137,7 +137,7 @@ export struct TasksPage {
         if (job.pending) {
           Action({ label: '取消', run: () => this.model.queue.cancel(job), primary: false, available: job.state !== '取消中' })
         } else if (job.state !== '已完成') {
-          Action({ label: '重试', run: () => this.model.queue.retry(job), primary: false, available: !!this.model.settings.output })
+          Action({ label: '重试', run: () => this.model.queue.retry(job), primary: false, available: !!this.model.settings.output && this.model.locations.connected(job.source) })
         }
       }.width('100%')
       if (job.pending) {
@@ -162,6 +162,14 @@ export struct TasksPage {
         }
         Action({ label: '新建转码', run: () => this.model.go(2), primary: true })
       }.width('100%')
+      if (this.model.settings.needsPicker && !this.model.settings.output) {
+        Row({ space: 10 }) {
+          Text('写入已停止。检查存储设备并重新选择目录后，可按项重试。').fontSize(14)
+            .lineHeight(19).fontColor($r('app.color.warn')).layoutWeight(1)
+          Action({ label: '重新选择', run: () => { this.model.chooseOutput(); },
+            available: !this.model.queue.current && !this.model.picking })
+        }.width('100%').padding(12).backgroundColor($r('app.color.surface')).borderRadius(12)
+      }
       if (this.model.queue.jobs.length) {
         List({ space: 10 }) {
           ForEach(this.model.queue.jobs, (job: Job) => {

@@ -77,7 +77,7 @@ export enum FolderState {
   Persistent
 }
 
-export async function authorizeOutput(uri: string, key: string, restore: boolean): Promise<FolderState> {
+export async function authorizeOutput(uri: string, key: string, restore: boolean, keepLibrary: boolean = false): Promise<FolderState> {
   if (!uri.startsWith('file://') || !key) return FolderState.Unavailable;
   const policy = folderPolicy(uri);
   let created = false;
@@ -94,14 +94,42 @@ export async function authorizeOutput(uri: string, key: string, restore: boolean
     }
     return grants[0] === true ? FolderState.Persistent : FolderState.Accessible;
   } catch (_) {
-    if (created) await forgetOutput(uri).catch(() => {});
+    if (created) await forgetOutput(uri, keepLibrary).catch(() => {});
     return FolderState.Unavailable;
   }
 }
 
-export async function forgetOutput(uri: string): Promise<void> {
+// Re-check the selected directory at every job boundary and when the app returns.
+// A previously verified grant must stay verified. Some PC images report false
+// even on first selection, so those require fresh activation plus current access.
+export async function recheckOutput(uri: string, key: string, remembered: boolean, verified: boolean): Promise<void> {
+  if (!uri || !key) throw new Error('需重新选择输出目录');
+  if (remembered) {
+    const policy = folderPolicy(uri);
+    try {
+      const now = await fileShare.checkPersistentPermission(policy);
+      if (verified && !now[0]) throw new Error('授权状态已改变');
+      await fileShare.activatePermission(policy);
+    } catch (error) {
+      const problem = error as BusinessError<fileShare.PolicyErrorResult[]>;
+      const reasons = problem.data;
+      if (problem.code === 13900001 && Array.isArray(reasons) && reasons.length && reasons[0]) {
+        const code = reasons[0].code;
+        if (code === fileShare.PolicyErrorCode.INVALID_PATH) throw new Error('输出目录不存在，请检查设备');
+        if (code === fileShare.PolicyErrorCode.INVALID_MODE) throw new Error('输出目录的写入权限已变化');
+        if (code === fileShare.PolicyErrorCode.PERMISSION_NOT_PERSISTED) throw new Error('输出目录授权已失效');
+      }
+      throw new Error('无法确认输出目录授权，请重新选择');
+    }
+  }
+  if (!await fs.access(filePath(uri), fs.AccessModeType.WRITE)) throw new Error('输出目录不可写或已断开');
+  if ((await directoryKey(uri)) !== key) throw new Error('输出目录已变化，请重新选择');
+}
+
+export async function forgetOutput(uri: string, keepLibrary: boolean = false): Promise<void> {
   if (!uri) return;
   const policy = folderPolicy(uri);
+  if (keepLibrary) policy[0].operationMode = fileShare.OperationMode.WRITE_MODE;
   try {
     await fileShare.deactivatePermission(policy).catch(() => {});
     await fileShare.revokePermission(policy);

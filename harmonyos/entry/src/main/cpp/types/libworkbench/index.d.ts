@@ -31,6 +31,9 @@ export interface JobOptions {
   pictureStamp: string;
   artistFolder: string;
   albumFolder: string;
+  destinationPath: string;
+  libraryPath: string;
+  libraryKey: string;
 }
 
 export const run: (source: number, cache: number, directory: number, id: number,

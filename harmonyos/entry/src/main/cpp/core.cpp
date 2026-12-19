@@ -7,6 +7,10 @@ extern "C" {
 #include <algorithm>
 #include <cerrno>
 #include <fcntl.h>
+#include <sys/statvfs.h>
+#include <chrono>
+#include <functional>
+#include <cstdio>
 
 namespace mw {
 std::string versions()
@@ -65,6 +69,8 @@ void readAt(int fd, void* target, size_t count, int64_t offset)
     while (count > 0) {
         const ssize_t n = pread(fd, bytes, count, offset);
         if (n < 0 && errno == EINTR) continue;
+        if (n < 0 && (errno == EIO || errno == ENODEV || errno == EACCES))
+            throw StorageError("存储读取中断，请检查设备和访问权限");
         require(n > 0, "读取中断或文件已截断");
         count -= n;
         bytes += n;
@@ -78,7 +84,7 @@ void writeAt(int fd, const void* source, size_t count, int64_t offset)
     while (count > 0) {
         const ssize_t n = pwrite(fd, bytes, count, offset);
         if (n < 0 && errno == EINTR) continue;
-        require(n > 0, "写入中断，请检查剩余空间和访问权限");
+        storageCheck(n > 0, "写入中断，请检查剩余空间和访问权限");
         count -= n;
         bytes += n;
         offset += n;
@@ -98,7 +104,7 @@ void copyFile(int from, int to, Control& control, int start, int end)
         writeAt(to, buffer.data(), bytes, offset);
         offset += bytes;
     }
-    require(fileStatus(to).st_size == size, "输出文件大小校验失败");
+    storageCheck(fileStatus(to).st_size == size, "输出文件大小校验失败");
 }
 
 int scratch(int directory)
@@ -108,7 +114,7 @@ int scratch(int directory)
         const auto name = ".mwb-" + std::to_string(getpid()) + "-" + std::to_string(next++);
         OwnedFd file(openat(directory, name.c_str(), O_RDWR | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0600));
         if (file.get() < 0 && errno == EEXIST) continue;
-        require(file.get() >= 0, "暂存空间不可用");
+        storageCheck(file.get() >= 0, "暂存空间不可用");
         // A private, unnamed staging file also disappears if the process is terminated.
         require(unlinkat(directory, name.c_str(), 0) == 0, "无法保护暂存文件");
         return file.release();
@@ -118,6 +124,13 @@ int scratch(int directory)
 
 void ensureUnchanged(const Request& req)
 {
+    if (!req.libraryPath.empty() || !req.libraryKey.empty()) {
+        struct stat parent{};
+        require(req.libraryPath.find('\0') == std::string::npos &&
+            lstat(req.libraryPath.c_str(), &parent) == 0 && S_ISDIR(parent.st_mode) &&
+            req.libraryKey == std::to_string(parent.st_dev) + "/" + std::to_string(parent.st_ino),
+            "音乐库已断开或发生变化，请重新连接");
+    }
     require(stamp(req.source) == req.stamp, "源文件已变化，请重新导入");
     if (req.picture >= 0) {
         require(req.mode == "tags" && stamp(req.picture) == req.pictureStamp,
@@ -135,7 +148,7 @@ bool stillOwned(int dir, const std::string& name, int fd)
 void rollbackOwned(int dir, const std::string& name, int fd)
 {
     if (stillOwned(dir, name, fd)) {
-        require(unlinkat(dir, name.c_str(), 0) == 0, "未能移除未完成的副本，请检查输出目录");
+        storageCheck(unlinkat(dir, name.c_str(), 0) == 0, "未能移除未完成的副本，请检查输出目录");
     }
 }
 
@@ -150,10 +163,10 @@ void validateName(const std::string& name)
 int archiveFolder(int parent, const std::string& name)
 {
     if (mkdirat(parent, name.c_str(), 0755) != 0 && errno != EEXIST) {
-        throw std::runtime_error("无法创建归档目录，请检查授权");
+        throw StorageError("无法创建归档目录，请检查授权");
     }
     OwnedFd folder(openat(parent, name.c_str(), O_DIRECTORY | O_NOFOLLOW | O_RDONLY | O_CLOEXEC));
-    require(folder.get() >= 0, "归档目录不可用，不能使用符号链接");
+    storageCheck(folder.get() >= 0, "归档目录不可用，不能使用符号链接");
     return folder.release();
 }
 
@@ -163,6 +176,123 @@ bool sameFolder(int parent, const std::string& name, int opened)
     const auto expected = fileStatus(opened);
     return fstatat(parent, name.c_str(), &now, AT_SYMLINK_NOFOLLOW) == 0 && S_ISDIR(now.st_mode) &&
         now.st_dev == expected.st_dev && now.st_ino == expected.st_ino;
+}
+
+void checkDestination(const Request& req)
+{
+    // A valid directory handle may outlive the mount or the original path.
+    // Resolve solely for comparison. All writes use the already open descriptor.
+    struct stat opened{}, named{};
+    storageCheck(!req.destinationPath.empty() && req.destinationPath.find('\0') == std::string::npos &&
+        fstat(req.destinationDir, &opened) == 0 && S_ISDIR(opened.st_mode) &&
+        lstat(req.destinationPath.c_str(), &named) == 0 && S_ISDIR(named.st_mode) &&
+        opened.st_dev == named.st_dev && opened.st_ino == named.st_ino,
+        "输出目录已变化，请重新选择");
+}
+
+std::string temporaryName()
+{
+    static std::atomic<uint64_t> counter{0};
+    return ".mwb-" + std::to_string(getpid()) + "-" +
+        std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()) +
+        "-" + std::to_string(counter++) + ".partial";
+}
+
+int moveExclusive(int dir, const std::string& source, const std::string& destination)
+{
+#ifdef __APPLE__
+    return renameatx_np(dir, source.c_str(), dir, destination.c_str(), RENAME_EXCL);
+#else
+    return renameat2(dir, source.c_str(), dir, destination.c_str(), RENAME_NOREPLACE);
+#endif
+}
+
+// Some PC document providers reject RENAME_NOREPLACE and do not offer hard
+// links. Test the operation on an empty file before copying any audio. Never
+// substitute a plain rename, which could overwrite a racing writer.
+bool supportsExclusiveMove(int dir)
+{
+#ifdef __APPLE__
+    (void)dir;
+    return true;
+#else
+    const auto first = temporaryName();
+    const auto second = temporaryName();
+    OwnedFd probe(openat(dir, first.c_str(), O_CREAT | O_EXCL | O_RDWR | O_CLOEXEC | O_NOFOLLOW, 0600));
+    storageCheck(probe.get() >= 0, "无法创建测试文件，请检查设备和输出权限");
+    const bool supported = moveExclusive(dir, first, second) == 0;
+    const int code = errno;
+    rollbackOwned(dir, supported ? second : first, probe.get());
+    storageCheck(supported || code == EINVAL || code == ENOSYS || code == EOPNOTSUPP || code == EPERM || code == EACCES,
+        "无法确认输出存储状态，请检查设备");
+    return supported;
+#endif
+}
+
+std::string copyAndCommit(const Request& req, int dir, int source, const std::string& suffix, Control& control,
+                          const std::function<void()>& check, bool archive)
+{
+    const int64_t size = fileStatus(source).st_size;
+    require(size > 0, "处理结果为空");
+    checkDestination(req);
+    struct statvfs space{};
+    if (fstatvfs(dir, &space) == 0 && space.f_frsize > 0 && space.f_blocks > 0) {
+        const uint64_t blocks = 1 + (static_cast<uint64_t>(size) - 1) / space.f_frsize;
+        storageCheck(space.f_bavail >= blocks, "输出空间不足，请更换目录");
+    }
+    const bool atomic = supportsExclusiveMove(dir);
+    const int limit = archive ? 1 : 1000;
+    for (int i = 0; i < limit; ++i) {
+        const auto name = req.stem + (i == 0 ? "" : " (" + std::to_string(i + 1) + ")") + suffix;
+        checkDestination(req);
+        check();
+        if (atomic) {
+            struct stat existing{};
+            if (fstatat(dir, name.c_str(), &existing, AT_SYMLINK_NOFOLLOW) == 0) continue;
+            storageCheck(errno == ENOENT, "无法检查同名文件，请确认输出权限");
+        }
+        auto created = atomic ? temporaryName() : name;
+        OwnedFd out(openat(dir, created.c_str(), O_CREAT | O_EXCL | O_RDWR | O_CLOEXEC | O_NOFOLLOW, 0600));
+        if (out.get() < 0 && errno == EEXIST) continue;
+        storageCheck(out.get() >= 0, "无法创建副本，请检查设备和输出权限");
+        try {
+            copyFile(source, out.get(), control, archive ? 1 : 85, archive ? 64 : 93);
+            struct stat status{};
+            storageCheck(fsync(out.get()) == 0 && fstat(out.get(), &status) == 0 && status.st_size == size,
+                "输出同步或长度校验失败，请检查剩余空间和设备");
+            // Read back the actual destination, including providers with direct exclusive creation.
+            std::vector<uint8_t> before(256 * 1024), after(before.size());
+            for (int64_t pos = 0; pos < size;) {
+                const int start = archive ? 65 : 94;
+                control.checkpoint(start + static_cast<int>((98 - start) * pos / size));
+                const auto bytes = std::min<int64_t>(size - pos, before.size());
+                readAt(source, before.data(), bytes, pos);
+                readAt(out.get(), after.data(), bytes, pos);
+                storageCheck(std::equal(before.begin(), before.begin() + bytes, after.begin()), "副本校验失败");
+                pos += bytes;
+            }
+            control.checkpoint(99);
+            check();
+            checkDestination(req);
+            storageCheck(stillOwned(dir, created, out.get()), "临时文件已移走或被替换");
+            if (atomic) {
+                if (moveExclusive(dir, created, name) != 0) {
+                    if (errno != EEXIST) throw StorageError("无法安全提交成品，请检查存储设备");
+                    rollbackOwned(dir, created, out.get());
+                    continue;
+                }
+                created = name;
+            }
+            checkDestination(req);
+            storageCheck(stillOwned(dir, created, out.get()), "输出文件已移走或被替换，请检查目录");
+            control.committed();
+            return name;
+        } catch (...) {
+            rollbackOwned(dir, created, out.get());
+            throw;
+        }
+    }
+    throw std::runtime_error(archive ? "归档目标已存在，原件保留" : "同名文件过多，请更换输出目录");
 }
 
 void noSidecar(int dir, const std::string& stem)
@@ -186,66 +316,26 @@ std::string archiveCopy(const Request& req, const Info& input, Control& control)
     else if (input.format == "Opus") suffix = ".opus";
     else if (input.format == "WavPack") suffix = ".wv";
     else throw std::runtime_error("该音频格式暂不能归档");
-    const auto name = req.stem + suffix;
     const int base = req.destinationDir;
+    checkDestination(req);
     OwnedFd artist(archiveFolder(base, req.folders[0]));
     OwnedFd album(archiveFolder(artist.get(), req.folders[1]));
     const int dir = album.get();
     auto check = [&] {
-        require(sameFolder(base, req.folders[0], artist.get()) &&
+        storageCheck(sameFolder(base, req.folders[0], artist.get()) &&
             sameFolder(artist.get(), req.folders[1], dir), "归档目录已变化，请重新预览");
         noSidecar(dir, req.stem);
         ensureUnchanged(req);
     };
-    check();
-    OwnedFd out(openat(dir, name.c_str(), O_CREAT | O_EXCL | O_RDWR | O_CLOEXEC | O_NOFOLLOW, 0600));
-    require(out.get() >= 0, "归档目标已存在或不可写，原件保留");
-    try {
-        copyFile(req.source, out.get(), control, 1, 64);
-        require(fsync(out.get()) == 0, "归档同步失败");
-        std::vector<uint8_t> before(256 * 1024), after(before.size());
-        for (int64_t pos = 0; pos < input.size;) {
-            control.checkpoint(65 + static_cast<int>(34.0 * pos / input.size));
-            const auto bytes = std::min<int64_t>(input.size - pos, before.size());
-            readAt(req.source, before.data(), bytes, pos);
-            readAt(out.get(), after.data(), bytes, pos);
-            require(std::equal(before.begin(), before.begin() + bytes, after.begin()), "归档副本校验失败");
-            pos += bytes;
-        }
-        check();
-        require(stillOwned(dir, name, out.get()) && fileStatus(out.get()).st_size == input.size,
-            "归档副本已被替换或移动");
-        control.checkpoint(100);
-        return req.folders[0] + "/" + req.folders[1] + "/" + name;
-    } catch (...) {
-        rollbackOwned(dir, name, out.get());
-        throw;
-    }
+    return req.folders[0] + "/" + req.folders[1] + "/" + copyAndCommit(req, dir, req.source, suffix, control, check, true);
 }
 
 std::string publish(const Request& req, int staged, const std::string& extension, Control& control)
 {
     validateName(req.stem);
-    for (int i = 0; i < 1000; ++i) {
-        const auto name = req.stem + (i == 0 ? "" : " (" + std::to_string(i + 1) + ")") + extension;
-        const int dir = req.destinationDir;
-        OwnedFd out(openat(dir, name.c_str(), O_CREAT | O_EXCL | O_WRONLY | O_CLOEXEC | O_NOFOLLOW, 0600));
-        if (out.get() < 0 && errno == EEXIST) continue;
-        require(out.get() >= 0, "输出目录不可写，请重新选择目录");
-        try {
-            copyFile(staged, out.get(), control, 85, 99);
-            require(fsync(out.get()) == 0, "输出文件同步失败");
-            ensureUnchanged(req);
-            control.checkpoint(100);
-            require(stillOwned(dir, name, out.get()), "输出文件已移走或被替换，请检查目录");
-            return name;
-        } catch (...) {
-            rollbackOwned(dir, name, out.get());
-            throw;
-        }
-    }
-    throw std::runtime_error("同名文件过多，请更换输出目录");
+    return copyAndCommit(req, req.destinationDir, staged, extension, control, [&] { ensureUnchanged(req); }, false);
 }
+
 // Decode once into a private PCM file when required. The normal FLAC/ALAC
 // to WAV paths can write directly into the unpublished output. After a DSP
 // change, lossless encoders are verified against the transformed PCM.
@@ -330,7 +420,7 @@ std::string process(const Request& req, Control& control)
 {
     control.checkpoint(0);
     ensureUnchanged(req);
-    require(S_ISDIR(fileStatus(req.destinationDir).st_mode), "请选择输出目录");
+    checkDestination(req);
     require(S_ISDIR(fileStatus(req.scratchDir).st_mode), "暂存目录不可用");
     const Info input = inspect(req.source);
     if (req.mode == "archive") return archiveCopy(req, input, control);

@@ -3,6 +3,7 @@ import { Lifecycle } from '../adapters/Lifecycle';
 import { Workspace, PAGES } from '../core/Workspace';
 import { VERSION } from '../adapters/Settings';
 import { Action, InfoBadge, Caption, Heading, IconAction } from '../ui/Controls';
+import { LocationDialogs } from '../ui/LocationDialogs';
 import { LibraryPage } from '../ui/LibraryPage';
 import { ConvertPage, TasksPage } from '../ui/Tasks';
 import { ExtensionsPage } from '../ui/ExtensionsPage';
@@ -208,7 +209,8 @@ struct Index {
           PlayerBar({ model: this.model })
         }.height('100%').layoutWeight(1)
       }.width('100%').height('100%').backgroundColor($r('app.color.canvas'))
-      .enabled(!this.model.confirmExit && !this.model.confirmFocus && !this.model.confirmReset)
+      .enabled(!this.model.confirmExit && !this.model.confirmFocus && !this.model.confirmReset &&
+        !this.model.locations.proposal && !this.model.locations.missing)
       .onDragMove((event: DragEvent) => { event.dragBehavior = DragBehavior.COPY; })
       .onDrop((event: DragEvent) => { this.model.drop(event); })
       .onAreaChange((_before: Area, value: Area) => {
@@ -219,6 +221,8 @@ struct Index {
         this.exitConfirmation()
       } else if (this.model.confirmFocus || this.model.confirmReset) {
         this.editConfirmation()
+      } else if (this.model.locations.proposal || this.model.locations.missing) {
+        LocationDialogs({ model: this.model })
       } else if (this.model.status.length) {
         Text(this.model.status).fontSize(14).fontColor($r('app.color.on_action')).backgroundColor($r('app.color.action'))
           .padding({ left: 20, right: 20, top: 12, bottom: 12 }).borderRadius(12).margin({ bottom: 90 })

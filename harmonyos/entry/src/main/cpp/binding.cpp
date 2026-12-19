@@ -27,6 +27,7 @@ struct Work {
     std::vector<uint8_t> picture;
     std::string output;
     std::string error;
+    bool storageFault = false;
     std::shared_ptr<mw::Control> control;
 };
 
@@ -109,6 +110,9 @@ void execute(napi_env, void* data)
             case Operation::Cover: work.picture = mw::cover(work.source); break;
             case Operation::Convert: work.output = mw::process(work.request, *work.control); break;
         }
+    } catch (const mw::StorageError& error) {
+        work.error = error.what();
+        work.storageFault = true;
     } catch (const std::runtime_error& error) {
         work.error = error.what();
     } catch (...) {
@@ -150,6 +154,11 @@ void complete(napi_env env, napi_status status, void* data)
         napi_resolve_deferred(env, work->promise, result);
     } else {
         napi_create_error(env, nullptr, text(env, work->error), &result);
+        if (work->storageFault) {
+            napi_value flag = nullptr;
+            napi_get_boolean(env, true, &flag);
+            napi_set_named_property(env, result, "storageFault", flag);
+        }
         napi_reject_deferred(env, work->promise, result);
     }
     napi_delete_async_work(env, work->handle);
@@ -178,6 +187,9 @@ void readRequest(napi_env env, const napi_value* argv, Work& work)
         mw::require(napi_get_element(env, edits, i, &value) == napi_ok, "修改字段缺失");
         work.request.edits[i] = readText(env, value, i == mw::FieldCount - 1 ? 1024 * 1024 : 4096);
     }
+    work.request.libraryPath = readText(env, option("libraryPath"), 4096);
+    work.request.libraryKey = readText(env, option("libraryKey"), 128);
+    work.request.destinationPath = readText(env, option("destinationPath"), 4096);
     work.request.sampleRate = readNumber(env, option("sampleRate"));
     work.request.bitDepth = readNumber(env, option("bitDepth"));
     work.request.firstTick = readNumber(env, option("firstTick"));

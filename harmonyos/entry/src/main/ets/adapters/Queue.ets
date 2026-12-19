@@ -4,9 +4,15 @@ import nativeAudio, { JobOptions } from 'libworkbench.so';
 import { ArchiveItem } from '../core/Organize';
 import { CueSheet, CuePart } from '../core/Cue';
 import { emptyEdits, Track, transcodeStem } from '../core/Library';
-import { errorCode, openFolder, openTrack, PictureRef, readSidecar } from './Files';
+import { errorCode, filePath, openFolder, openTrack, PictureRef, readSidecar, recheckOutput } from './Files';
 import { describeDsp, preset } from '../core/Profiles';
 import { Settings } from './Settings';
+import { LibraryRoot } from '../core/Locations';
+import { fromRoot } from './LibraryLocations';
+
+interface NativeError extends Error {
+  storageFault?: boolean;
+}
 
 let sequence: number = 0;
 
@@ -28,6 +34,8 @@ export class Job {
   @Trace state: string = '等待中';
   @Trace progress: number = 0;
   @Trace message: string = '';
+  storageInterrupted: boolean = false;
+  sourceInterrupted: boolean = false;
 
   constructor(source: Track, mode: string, config: Settings, edits: string[], sheet?: CueSheet, part?: CuePart,
     picture?: PictureRef) {
@@ -67,6 +75,7 @@ export class Queue {
   @Trace jobs: Job[] = [];
   @Trace current?: Job;
   cache: string = '';
+  sourceAvailable?: (item: Track) => boolean;
   saved?: (edits: string[], source: Track, picture?: PictureRef) => void;
   private settings: Settings;
   private timer: number = -1;
@@ -127,8 +136,21 @@ export class Queue {
     }
   }
 
+  disconnectSource(root: LibraryRoot): void {
+    for (const job of this.jobs) {
+      if (!job.pending || !fromRoot(job.source, root)) continue;
+      job.sourceInterrupted = true;
+      if (job === this.current) {
+        nativeAudio.control(job.id, 'cancel');
+      } else {
+        job.state = '音乐库离线';
+        job.message = '请重新连接音乐库后重试';
+      }
+    }
+  }
+
   retry(job: Job): void {
-    if (job.pending || !this.settings.output) return;
+    if (job.pending || !this.settings.output || this.sourceAvailable?.(job.source) === false) return;
     if (this.closed) return;
     const retry = new Job(job.source, job.mode, this.settings, job.edits, job.sheet, job.part, job.picture);
     retry.compression = job.compression;
@@ -156,6 +178,42 @@ export class Queue {
     if (this.timer !== -1) clearInterval(this.timer);
   }
 
+  // Block all remaining writers to the same destination. Keep jobs visible
+  // for an explicit re-selection and retry, never auto-resume on reattachment.
+  private interruptOutput(uri: string, key: string): void {
+    const cfg = this.settings;
+    if (cfg.output !== uri || cfg.outputKey !== key) return;
+    if (cfg.remembered) cfg.unavailableOutput = uri;
+    cfg.remembered = false;
+    cfg.verifiedGrant = false;
+    cfg.needsPicker = true;
+    cfg.output = '';
+    for (const job of this.jobs) {
+      if (job.destination !== uri || job.destinationKey !== key || !job.pending) continue;
+      if (job === this.current) {
+        job.storageInterrupted = true;
+        nativeAudio.control(job.id, 'cancel');
+      } else {
+        job.state = '待重新授权';
+        job.message = '输出存储状态改变，已停止本次写入';
+      }
+    }
+    cfg.log('输出存储异常 · 等待重新选择目录');
+    cfg.save();
+  }
+
+  async checkAfterReturn(): Promise<void> {
+    const cfg = this.settings;
+    const uri = cfg.output;
+    const key = cfg.outputKey;
+    if (!uri || this.closed) return;
+    try {
+      await recheckOutput(uri, key, cfg.remembered, cfg.verifiedGrant);
+    } catch (_) {
+      if (!this.closed) this.interruptOutput(uri, key);
+    }
+  }
+
   private async next(): Promise<void> {
     if (this.current || this.closed) return;
     const job = this.jobs.find((item: Job) => item.state === '等待中');
@@ -163,26 +221,40 @@ export class Queue {
     this.current = job;
     job.state = '进行中';
     const files: fs.File[] = [];
+    let checkingOutput = false;
     try {
+      if (this.sourceAvailable?.(job.source) === false) {
+        job.sourceInterrupted = true;
+        throw new Error('音乐库已断开');
+      }
       if (job.sheet && (await readSidecar(job.sheet.uri, true)) !== job.sheet.text) {
         throw new Error('分轨表已经变化，请重新载入 CUE');
       }
       files.push(await openTrack(job.source.uri));
       files.push(await openFolder(this.cache));
+      checkingOutput = true;
+      if (this.settings.output !== job.destination || this.settings.outputKey !== job.destinationKey) {
+        throw new Error('输出目录已变化，请重新选择');
+      }
+      await recheckOutput(job.destination, job.destinationKey, this.settings.remembered, this.settings.verifiedGrant);
       files.push(await openFolder(job.destination));
       if (nativeAudio.directoryKey(files[2].fd) !== job.destinationKey) {
         throw new Error('输出目录已变化，请重新选择');
       }
+      checkingOutput = false;
       if (job.picture) files.push(await openTrack(job.picture.uri));
+      if (job.sourceInterrupted) throw new Error('音乐库已断开');
+      if (job.storageInterrupted) throw new Error('输出存储状态已变化');
       if (this.closed || this.current?.state === '取消中') throw new Error('任务已取消');
       const stem = job.part?.stem ?? transcodeStem(job.edits[0] || job.source.field(0), job.source.name);
       const options: JobOptions = {
+        libraryPath: filePath(job.source.libraryUri), libraryKey: job.source.libraryKey,
         stamp: job.source.info.stamp, mode: job.mode, stem: job.archive?.stem ?? stem,
         sampleRate: job.sampleRate, bitDepth: job.bitDepth,
         compression: job.compression, edits: job.edits, firstTick: job.part?.firstTick ?? -1,
         endTick: job.part?.endTick ?? -1, picture: job.picture ? files[3].fd : -1,
         pictureStamp: job.picture?.stamp ?? '', artistFolder: job.archive?.artist ?? '',
-        albumFolder: job.archive?.album ?? ''
+        albumFolder: job.archive?.album ?? '', destinationPath: filePath(job.destination)
       };
       const result = nativeAudio.run(files[0].fd, files[1].fd, files[2].fd, job.id, options);
       this.timer = setInterval(() => {
@@ -198,11 +270,22 @@ export class Queue {
       if (this.closed || this.current?.state === '取消中') {
         job.state = '已取消';
         job.message = '原件保留';
+      } else if (job.sourceInterrupted) {
+        job.state = '音乐库离线';
+        job.message = '请重新连接音乐库后重试';
       } else {
         const cause = error as BusinessError;
-        job.state = '失败';
+        if (checkingOutput || (error as NativeError).storageFault || job.storageInterrupted) {
+          this.interruptOutput(job.destination, job.destinationKey);
+          job.state = '待重新授权';
+        } else if (cause.message === '音乐库已断开或发生变化，请重新连接') {
+          job.state = '音乐库离线';
+        } else {
+          job.state = '失败';
+        }
         // Native errors are fixed messages. System errors may contain a path, so expose only the code.
         job.message = cause.code ? '文件访问失败，请检查目录授权' + errorCode(cause) : (cause.message || '任务未完成');
+        if (job.storageInterrupted && job.message === '任务已取消') job.message = '存储已断开或授权已失效';
       }
       this.settings.log(job.title + ' · ' + job.state);
     } finally {

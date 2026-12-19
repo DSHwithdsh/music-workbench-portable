@@ -4,6 +4,8 @@ import { fileIo as fs } from '@kit.CoreFileKit';
 import { image } from '@kit.ImageKit';
 import { BusinessError } from '@kit.BasicServicesKit';
 import { Lifecycle } from '../adapters/Lifecycle';
+import { fromRoot, LibraryLocations } from '../adapters/LibraryLocations';
+import { LibraryRoot } from './Locations';
 import { Settings } from '../adapters/Settings';
 import { Playback } from '../adapters/Playback';
 import { Organizer } from '../adapters/Organizer';
@@ -22,6 +24,7 @@ export const PAGES: string[] = ['搜索与发现', '下载与任务', '本地转
 export class Workspace {
   readonly organizer: Organizer = new Organizer();
   readonly settings: Settings = new Settings();
+  readonly locations: LibraryLocations = new LibraryLocations(this.settings);
   readonly playback: Playback = new Playback(this.settings);
   readonly queue: Queue = new Queue(this.settings);
   @Trace page: number = 4;
@@ -124,7 +127,7 @@ export class Workspace {
   }
 
   @Computed get writable(): boolean {
-    return !!this.focus?.canEdit && !!this.focus.info.stamp;
+    return !!this.focus?.canEdit && !!this.focus.info.stamp && this.locations.connected(this.focus);
   }
 
   clearPicture(): void {
@@ -161,7 +164,22 @@ export class Workspace {
   async start(context: common.UIAbilityContext): Promise<void> {
     this.context = context;
     Lifecycle.beforeClose = () => this.beforeClose();
+    let visible = true;
+    Lifecycle.visibility = (shown: boolean) => {
+      visible = shown;
+      if (shown && !this.disposed && !this.picking) this.locations.probe();
+    };
+    this.locations.shouldPoll = () => visible || this.scanning || !!this.queue.current ||
+      this.playback.state === 'playing' || this.organizer.busy;
+    Lifecycle.foreground = () => {
+      if (!this.disposed && !this.picking) {
+        this.queue.checkAfterReturn();
+        this.locations.probe();
+      }
+    };
     Lifecycle.cleanup = () => this.close();
+    this.locations.lost = (root: LibraryRoot) => this.onLibraryLost(root);
+    this.queue.sourceAvailable = (item: Track) => this.locations.connected(item);
     this.queue.cache = context.cacheDir;
     this.queue.saved = (edits: string[], source: Track, picture?: PictureRef) => {
       if (this.focus !== source || this.picture?.ref.stamp !== picture?.stamp) return;
@@ -171,7 +189,7 @@ export class Workspace {
     };
     this.settings.open(context);
     const previous = this.settings.unavailableOutput;
-    if (previous) {
+    if (previous && !this.settings.needsPicker) {
       this.picking = true;
       const grant = await authorizeOutput(previous, this.settings.outputKey, true);
       this.settings.remembered = grant !== FolderState.Unavailable;
@@ -182,6 +200,7 @@ export class Workspace {
         this.settings.output = previous;
         this.settings.unavailableOutput = '';
       } else {
+        this.settings.needsPicker = true;
         this.notify('无法确认上次的输出目录，请检查存储设备并重新选择');
       }
     }
@@ -199,6 +218,8 @@ export class Workspace {
       this.notify('设备未提供上次使用的编码器，已切换到 FLAC');
       this.settings.saveSoon();
     }
+    const root = this.settings.library;
+    if (!this.disposed && root) await this.reconnectLibrary(root);
   }
 
   private beforeClose(): boolean {
@@ -233,6 +254,7 @@ export class Workspace {
     if (this.disposed) return;
     this.disposed = true;
     this.cancelled = true;
+    this.locations.close();
     this.queue.close();
     this.organizer.reset();
     this.playback.stop();
@@ -261,12 +283,74 @@ export class Workspace {
     this.picking = true;
     try {
       const uris = await choose(this.context, folder);
-      if (uris.length) await this.importUris(uris, folder);
+      if (folder && uris.length) await this.proposeLibrary(uris[0]);
+      else if (uris.length) await this.importUris(uris, false);
     } catch (error) {
-      this.notify('未能打开选择器' + errorCode(error as BusinessError));
+      this.notify((folder ? '未能打开音乐库，请检查目录和授权' : '未能打开选择器') + errorCode(error as BusinessError));
     } finally {
       this.picking = false;
     }
+  }
+
+  private async proposeLibrary(uri: string): Promise<void> {
+    const root = await this.locations.identify(uri);
+    if (this.disposed) return;
+    if (this.settings.library?.matches(root)) {
+      // An explicit picker selection can renew a grant that was revoked in system settings.
+      if (await this.locations.use(root, true)) await this.importUris([uri], true, false, root);
+    } else {
+      this.locations.proposal = root;
+    }
+  }
+
+  async acceptLibrary(remember: boolean): Promise<void> {
+    const root = this.locations.proposal;
+    if (!root || this.picking || this.scanning) return;
+    this.locations.proposal = undefined;
+    this.picking = true;
+    try {
+      if (!await this.locations.use(root, remember) || this.disposed) return;
+      await this.importUris([root.uri], true, false, root);
+      if (remember && !this.settings.library?.matches(root)) {
+        this.notify('本次可读取，系统未授予持久权限。原默认音乐库保持不变。');
+      }
+    } catch (_) {
+      this.notify('无法使用该音乐库，请检查目录权限');
+    } finally {
+      this.picking = false;
+    }
+  }
+
+  async reconnectLibrary(root: LibraryRoot): Promise<void> {
+    if (this.picking || this.scanning || this.disposed) return;
+    this.picking = true;
+    try {
+      if (await this.locations.reconnect(root) && !this.disposed) {
+        await this.importUris([root.uri], true, false, root);
+      }
+    } finally {
+      this.picking = false;
+    }
+  }
+
+  private onLibraryLost(root: LibraryRoot): void {
+    const belongs = (item: Track): boolean => fromRoot(item, root);
+    this.organizer.reset();
+    if (this.playback.track && belongs(this.playback.track)) this.playback.stop();
+    this.queue.disconnectSource(root);
+    if (this.sheet && belongs(this.sheet.source)) this.sheet = undefined;
+    this.tracks = this.tracks.filter((item: Track) => !belongs(item));
+    const retained = new Set<string>(this.tracks.map((item: Track) => item.uri));
+    this.selected = this.selected.filter((uri: string) => retained.has(uri));
+    if (this.focus && belongs(this.focus) && !this.dirty) {
+      this.focus = undefined;
+      this.resetDraft();
+      this.coverRequest++;
+      this.cover?.release().catch(() => {});
+      this.cover = undefined;
+      if (this.tracks.length) this.focusOn(this.tracks[0]);
+    }
+    this.albumKey = '';
   }
 
   async drop(event: DragEvent): Promise<void> {
@@ -281,13 +365,25 @@ export class Workspace {
       }
       // This acknowledges a URI handoff only. Import may still reject an unsupported file.
       event.setResult(DragResult.DRAG_SUCCESSFUL);
+      if (uris.length === 1) {
+        let folder = false;
+        try {
+          folder = (await fs.lstat(filePath(uris[0]))).isDirectory();
+        } catch (_) {
+          // File URI grants may not have a corresponding local path.
+        }
+        if (folder) {
+          await this.proposeLibrary(uris[0]);
+          return;
+        }
+      }
       await this.importUris(uris, false, true);
     } catch (_) {
       this.notify('无法读取拖放内容，请使用“添加文件”');
     }
   }
 
-  private async importUris(uris: string[], folder: boolean, mixed: boolean = false): Promise<void> {
+  private async importUris(uris: string[], folder: boolean, mixed: boolean = false, root?: LibraryRoot): Promise<void> {
     this.organizer.reset();
     this.scanning = true;
     this.scanned = 0;
@@ -296,12 +392,18 @@ export class Workspace {
     const index = new Map<string, Track>();
     const added: Track[] = [];
     const seen = new Set<string>();
+    let scanningRoot = root;
     this.tracks.forEach((track: Track) => index.set(track.uri, track));
     const visit = async (uri: string): Promise<void> => {
       if (this.cancelled || seen.has(uri)) return;
       seen.add(uri);
       try {
         const track = await readTrack(uri);
+        if (scanningRoot) {
+          track.libraryUri = scanningRoot.uri;
+          track.libraryKey = scanningRoot.key;
+          if (!this.locations.connected(track)) return;
+        }
         index.set(track.uri, track);
         added.push(track);
       } catch (error) {
@@ -324,7 +426,12 @@ export class Workspace {
               directory = false;
             }
           }
+          scanningRoot = root;
           if (directory) {
+            if (!scanningRoot) {
+              scanningRoot = await this.locations.identify(uri);
+              if (!await this.locations.use(scanningRoot, false)) continue;
+            }
             skipped += await walk(uri, () => this.cancelled, visit);
           } else {
             await visit(uri);
@@ -337,15 +444,20 @@ export class Workspace {
       this.scanning = false;
       if (!this.disposed) {
         const list: Track[] = [];
-        index.forEach((t: Track) => list.push(t));
+        index.forEach((t: Track) => {
+          if (this.locations.connected(t) && (!root || this.cancelled || skipped > 0 || !fromRoot(t, root) || seen.has(t.uri))) {
+            list.push(t);
+          }
+        });
         this.tracks = list;
-        if (added.length) {
+        const connected = added.filter((item: Track) => this.locations.connected(item));
+        if (connected.length) {
           this.query = '';
           this.format = '';
           this.albumKey = '';
           this.byAlbum = false;
-          this.selected = added.map((t: Track) => t.uri);
-          this.focusOn(added[0]);
+          this.selected = connected.map((t: Track) => t.uri);
+          this.focusOn(connected[0]);
           if (this.page !== 2 && this.page !== 3) this.go(4);
         }
         const message = (this.cancelled ? '已停止' : '导入完成') + ' · 读取 ' + added.length.toString() +
@@ -366,18 +478,19 @@ export class Workspace {
       if (!paths.length) return;
       const key = await directoryKey(paths[0]);
       const previous = this.settings.output || this.settings.unavailableOutput;
-      const grant = await authorizeOutput(paths[0], key, false);
+      const grant = await authorizeOutput(paths[0], key, false, this.settings.library?.uri === paths[0]);
       const remember = grant !== FolderState.Unavailable;
       if (!remember && !await fs.access(filePath(paths[0]), fs.AccessModeType.WRITE)) {
         this.notify('当前目录不可写，请选择其他目录');
         return;
       }
       if (previous && previous !== paths[0] && (this.settings.remembered || this.settings.unavailableOutput)) {
-        await forgetOutput(previous).catch(() => {
+        await forgetOutput(previous, this.settings.library?.uri === previous).catch(() => {
           this.settings.log('请在系统设置中检查旧目录授权');
         });
       }
       this.settings.unavailableOutput = '';
+      this.settings.needsPicker = false;
       this.settings.outputKey = key;
       this.settings.output = paths[0];
       this.settings.remembered = remember;
@@ -397,7 +510,8 @@ export class Workspace {
     this.picking = true;
     try {
       if (this.settings.remembered || this.settings.unavailableOutput) {
-        await forgetOutput(this.settings.output || this.settings.unavailableOutput);
+        const uri = this.settings.output || this.settings.unavailableOutput;
+        await forgetOutput(uri, this.settings.library?.uri === uri);
       }
     } catch (_) {
       this.notify('未能撤销系统授权，请在系统设置中检查');
@@ -406,6 +520,7 @@ export class Workspace {
     }
     this.settings.output = '';
     this.settings.outputKey = '';
+    this.settings.needsPicker = false;
     this.settings.unavailableOutput = '';
     this.settings.remembered = false;
     this.settings.verifiedGrant = false;
@@ -461,7 +576,8 @@ export class Workspace {
 
   play(track?: Track): void {
     const target = track ?? this.playback.track ?? this.focus;
-    if (target) this.playback.toggle(target);
+    if (target && this.locations.connected(target)) this.playback.toggle(target);
+    else if (target) this.notify('音乐库已断开，请先重新连接');
   }
 
   step(delta: number, play: boolean): void {

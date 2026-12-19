@@ -35,6 +35,7 @@ public:
     void checkpoint(int percent);
     void cancel();
     void pause(bool enabled);
+    void committed() { progress.store(100); }
     int percent() const { return progress.load(); }
 private:
     std::mutex mutex;
@@ -60,6 +61,9 @@ struct Request {
     std::array<std::string, 2> folders{};
     int sampleRate = 0; // 0 = preserve the input
     int bitDepth = 0;
+    std::string libraryPath{};
+    std::string libraryKey{};
+    std::string destinationPath{}; // check path identity, never use it for file creation
 };
 
 std::string versions();

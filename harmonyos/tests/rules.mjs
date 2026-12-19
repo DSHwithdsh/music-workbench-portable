@@ -7,6 +7,19 @@ const require = createRequire(import.meta.url);
 const [directory, parity] = process.argv.slice(2);
 const library = require(resolve(directory, 'Library.js'));
 const { stampFor, shift } = require(resolve(directory, 'Lyrics.js'));
+const { LibraryRoot, replaceRoot, savedLibrary } = require(resolve(directory, 'Locations.js'));
+const firstRoot = new LibraryRoot('file://docs/Music%20%231', '9007199254740993/18446744073709551615');
+const swappedRoot = new LibraryRoot(firstRoot.uri, '9007199254740993/18446744073709551614');
+const alt = new LibraryRoot('file://docs/音乐库', '24/5');
+assert.ok(savedLibrary(JSON.stringify(firstRoot)).matches(firstRoot));
+assert.ok(!swappedRoot.matches(firstRoot));
+assert.ok(!alt.matches(firstRoot));
+assert.deepEqual(replaceRoot([firstRoot, alt], swappedRoot), [alt, swappedRoot]);
+for (const value of ['{', '', '[]', 'true', 'null', JSON.stringify({ uri: 'https://example.com', key: '1/2' }),
+                     JSON.stringify({ uri: 'file://docs/music', key: 1 }), JSON.stringify({ uri: 'file://docs/x', key: '1x2' })]) {
+  assert.equal(savedLibrary(value), undefined);
+}
+console.log('PASS default library identity · different media at the same URI · damaged settings');
 const { Statistics } = require(resolve(directory, 'Statistics.js'));
 const { Track, albums, filterTracks, transcodeStem, quality, parseLinks, harmonyVersion } = library;
 

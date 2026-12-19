@@ -3,6 +3,7 @@ import { preferences } from '@kit.ArkData';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { DEPTHS, optionValue, preset, RATES, readOption, restorePresets, SavedPreset } from '../core/Profiles';
 import { two } from '../core/Library';
+import { LibraryRoot, savedLibrary } from '../core/Locations';
 
 export const VERSION: string = '0.1.0';
 export const THEMES: string[] = ['跟随系统', '浅色', '深色'];
@@ -11,11 +12,13 @@ export const THEMES: string[] = ['跟随系统', '浅色', '深色'];
 export class Settings {
   @Trace theme: number = 0;
   @Trace volume: number = 40;
+  @Trace library?: LibraryRoot;
   @Trace output: string = '';
   @Trace unavailableOutput: string = '';
   outputKey: string = '';
   @Trace remembered: boolean = false;
   @Trace verifiedGrant: boolean = false;
+  @Trace needsPicker: boolean = false;
   @Trace compression: number = 5;
   @Trace profile: string = 'flac';
   @Trace sampleRate: number = 0;
@@ -43,10 +46,13 @@ export class Settings {
       this.bitDepth = readOption(p.getSync('dsp_bit_depth', 'original'), DEPTHS);
       const custom = p.getSync('harmonyos_presets', '');
       if (typeof custom === 'string') this.custom = restorePresets(custom);
+      const source = p.getSync('harmonyos_default_library', '');
+      if (typeof source === 'string') this.library = savedLibrary(source);
       const output = p.getSync('transcode_output', '');
       this.unavailableOutput = typeof output === 'string' && output.startsWith('file://') ? output : '';
       const directoryId = p.getSync('harmonyos_output_identity', '');
       this.outputKey = typeof directoryId === 'string' ? directoryId : '';
+      this.needsPicker = p.getSync('harmonyos_output_needs_picker', false) === true;
       this.statistics = p.getSync('local_statistics', true) === true;
       this.showNotes = p.getSync('harmonyos_last_seen', '') !== VERSION;
       const log = p.getSync('recent_events', '');
@@ -100,12 +106,14 @@ export class Settings {
     try {
       p.putSync('theme', this.theme);
       p.putSync('local_statistics', this.statistics);
+      p.putSync('harmonyos_output_needs_picker', this.needsPicker);
       p.putSync('volume', Math.round(this.volume));
       p.putSync('flac_compression', this.compression);
       p.putSync('active_transcode_preset', this.profile);
       p.putSync('dsp_sample_rate', optionValue(this.sampleRate));
       p.putSync('dsp_bit_depth', optionValue(this.bitDepth));
       p.putSync('harmonyos_presets', JSON.stringify(this.custom));
+      p.putSync('harmonyos_default_library', this.library ? JSON.stringify(this.library) : '');
       p.putSync('transcode_output', this.remembered ? this.output : this.unavailableOutput);
       p.putSync('harmonyos_output_identity', this.remembered || this.unavailableOutput ? this.outputKey : '');
       p.putSync('recent_events', this.entries.join('\n'));

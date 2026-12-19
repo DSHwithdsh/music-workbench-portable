@@ -6,6 +6,13 @@
 #include <unistd.h>
 
 namespace mw {
+struct StorageError : std::runtime_error {
+    using std::runtime_error::runtime_error;
+};
+inline void storageCheck(bool condition, const char* message)
+{
+    if (!condition) throw StorageError(message);
+}
 inline void require(bool condition, const char* message)
 {
     if (!condition) throw std::runtime_error(message);
