@@ -267,6 +267,7 @@ jobs:
                       test_separate_lyrics_directory test_lyric_source_failure_preserves_successful_output; do
             python -m unittest -v "test_v030_workflows.LocalWorkflowTests.$test"
           done
+          python evidence/verify_discover_window.py
           python -c 'from mac_ui_acceptance import run_gui_smoke; run_gui_smoke("build/reports/preview.json")' || {
             full_status=$?
             python evidence/probe_pages.py build/reports || true
