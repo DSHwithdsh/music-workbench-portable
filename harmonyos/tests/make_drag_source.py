@@ -1,45 +1,13 @@
 """Make a separate simulator-only sender, with synthetic music and sidecars and no permissions."""
 import argparse
-import json
 from pathlib import Path
-import shutil
+from simulator_project import project
 from test_core import png, tone
 
 
 def make(dest):
-    root = Path(__file__).resolve().parents[1]
-    dest.mkdir(exist_ok=False, parents=True)
-    for path in ("hvigorfile.ts", "hvigor/hvigor-config.json5", "entry/hvigorfile.ts",
-                 "AppScope/resources/base/media/app_icon.svg", "entry/src/main/resources/base/element/string.json",
-                 "entry/src/main/resources/base/element/color.json", "entry/src/main/resources/base/profile/main_pages.json"):
-        (dest / path).parent.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(root / path, dest / path)
-    def write(path, data):
-        file = dest / path
-        file.parent.mkdir(parents=True, exist_ok=True)
-        file.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n")
-    def read(path):
-        return json.loads((root / path).read_text())
-    identity = read("AppScope/app.json5")
-    identity["app"]["bundleName"] = "io.github.dshwithdsh.mwbdragtest"
-    write("AppScope/app.json5", identity)
-    write("AppScope/resources/base/element/string.json", {"string": [{"name": "app_name", "value": "合成音频测试"}]})
-    write("oh-package.json5", read("oh-package.json5"))
-    write("entry/oh-package.json5", {"name": "entry", "version": "0.1.0", "dependencies": {}})
-    profile = read("build-profile.json5")
-    profile["app"].pop("signingConfigs", None)
-    for product in profile["app"]["products"]:
-        product.pop("signingConfig", None)
-    write("build-profile.json5", profile)
-    write("entry/build-profile.json5", {"apiType": "stageMode", "targets": [{"name": "default"}]})
-    module = read("entry/src/main/module.json5")["module"]
-    module.pop("requestPermissions", None)
-    module["abilities"][0].update(minWindowWidth=350, minWindowHeight=300)
-    write("entry/src/main/module.json5", {"module": module})
-    for name in ("pages/Index.ets", "entryability/EntryAbility.ets"):
-        target = dest / "entry/src/main/ets" / name
-        target.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(root / "tests/drag_source" / target.name, target)
+    project(dest, "io.github.dshwithdsh.mwbdragtest", "合成音频测试",
+            Path(__file__).resolve().parent / "drag_source/Index.ets")
     audio = dest / "entry/src/main/resources/rawfile/synthetic.wav"
     audio.parent.mkdir(parents=True)
     tone(audio, 3)

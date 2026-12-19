@@ -14,9 +14,9 @@ Windows 端源码路径以下相对 `src/`，Mac 端相对 `macos-v0.3/src/`。�
 | --- | --- | --- | --- |
 | 启动、页面、键鼠 | portable_entry、apple_music_ui、Tk、windows_drop | mac_entry、mac_glass、mac_page_symbols 及 AppKit 列表、按钮、拖放和焦点桥接 | Stage 单主窗口、ArkUI 导航、桌面表格、原生文件选择与键盘操作，保留窗口系统装饰 |
 | 搜索发现 | music_catalog 的歌曲、专辑、艺人检索及分享链接解析 | 同名模块，另有 native_discover、mac_link_editor | 先支持本地检索与离线解析，在线目录接入单列验收 |
-| 下载与任务 | music_core.Pipeline、本地下载器、service_manager、WSL1 及登录 | mac_service、mac_docker_setup、Docker Desktop 和 ARM 下载器 | 暂不运行 AMDL。用户自有独立服务需先定义合法授权的任务协议。不得从本地工作流探测端口 |
+| 下载与任务 | music_core.Pipeline、本地下载器、service_manager、WSL1 及登录 | mac_service、mac_docker_setup、Docker Desktop 和 ARM 下载器 | 仅离线解析。[同机融合开发引擎或独立服务](amdl-local.md)需要合法授权、明确的任务接口与真机测试。只用独立测试包验证过 HDC 转发至合成服务 |
 | 转码与 CUE | freac_engine 的 BoCA、FFmpeg、DSP、profile、parse_cue、split_cue | 同类流水线，mac_runtime 选择随包编码器 | WAV / FLAC / ALAC 无损互转、单文件 CUE、队列与进度、系统 AAC-LC 128/256/320 和 MP3 320 已通过 API 26 模拟器测试。[采样率、位深、命名预设](../../validation/harmonyos-v0.1.0/dsp.md)已接入。响度与多源 CUE 待做 |
-| 标签、封面与歌词 | music_tags.TagWriter、music_matching、Mutagen、预览、备份及恢复 | 原生标签表格和表单，增加路径检查 | WAV、FLAC、MP3、音频 M4A 的受保护新副本，无图时可补 PNG / JPEG。预览、内嵌歌词、LRC 导出和 TTML 导入已接入。在线匹配、批量事务另验 |
+| 标签、封面与歌词 | music_tags.TagWriter、music_matching、Mutagen、预览、备份及恢复 | 原生标签表格和表单，增加路径检查 | WAV、FLAC、MP3、音频 M4A 的受保护新副本，无图时可补 PNG / JPEG。预览、内嵌歌词、LRC 导出和 TTML 导入已接入。[拖动多首、歌词、封面到标签页](../../validation/harmonyos-v0.1.0/desktop-input.md)可做本地匹配和逐首预览。在线匹配、批量事务另验 |
 | 音乐库 | music_library 扫描、专辑分组和多词检索。试听经 FFmpeg 解码后调用 MCI | 相同分组规则，native_library 及独立播放进程 | 系统文件与目录授权、异步扫描、专辑过滤、AVPlayer、按 SHA-256 查重、保留原件的归档副本。外置盘撤权和断开仍需真机验收 |
 | 归档与冲突 | music_organizer 模板、侧车文件、独占创建 | 增加 UTF-8 字节上限及跨卷保护 | 复用安全曲名、冲突不覆盖。已按字节摘要检查重复。原库迁移和附属文件联动另验 |
 | 扩展与账号 | extension_host 固定 ZIP 摘要、凭据存储、Windows 子进程 | mac_vault、钥匙串、原生授权提示 | 内置可停用模块，当前不加载插件或读取账号，凭据计划接 ASSET |
