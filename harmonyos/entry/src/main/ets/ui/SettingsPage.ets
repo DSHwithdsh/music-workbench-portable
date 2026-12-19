@@ -113,7 +113,7 @@ export struct SettingsPage {
           }
           this.preferencesPanel()
           OutputFolder({ model: this.model })
-          if (this.model.settings.output) {
+          if (this.model.settings.output || this.model.settings.unavailableOutput) {
             Row({ space: 10 }) {
               Blank()
               Caption({ value: '移除授权不会删除已有文件' })

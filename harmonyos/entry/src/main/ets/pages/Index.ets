@@ -1,4 +1,5 @@
 import { common } from '@kit.AbilityKit';
+import { Lifecycle } from '../adapters/Lifecycle';
 import { Workspace, PAGES } from '../core/Workspace';
 import { VERSION } from '../adapters/Settings';
 import { Action, InfoBadge, Caption, Heading, IconAction } from '../ui/Controls';
@@ -23,7 +24,7 @@ struct Index {
   }
 
   aboutToDisappear(): void {
-    this.model.close();
+    Lifecycle.release();
   }
 
   @Builder
@@ -143,6 +144,33 @@ struct Index {
   }
 
   @Builder
+  exitConfirmation() {
+    Column() {
+      Column({ space: 14 }) {
+        Heading({ title: this.model.exiting ? '正在结束本地任务' : '退出 Music 工作台？' })
+        if (this.model.exiting) {
+          Caption({ value: '等待写入结束或撤销未完成的副本…' })
+        } else {
+          if (this.model.queue.current || this.model.scanning) {
+            Text('仍有未完成的任务。退出将停止扫描和队列，已经完成的文件会保留。')
+              .fontSize(15).lineHeight(24).fontColor($r('app.color.ink'))
+          }
+          if (this.model.dirty) {
+            Text('当前标签或歌词编辑稿尚未另存，退出将放弃修改。')
+              .fontSize(15).lineHeight(24).fontColor($r('app.color.ink'))
+          }
+          Row({ space: 12 }) {
+            Blank()
+            Action({ label: '确认退出', run: () => { this.model.exitAfterCancel(); } })
+            Action({ label: '留在工作台', primary: true, run: () => { this.model.confirmExit = false; } })
+          }.width('100%')
+        }
+      }.width(390).padding(24).borderRadius(20).backgroundColor($r('app.color.surface'))
+      .alignItems(HorizontalAlign.Start)
+    }.width('100%').height('100%').backgroundColor('#68000000').justifyContent(FlexAlign.Center)
+  }
+
+  @Builder
   editConfirmation() {
     Column() {
       Column({ space: 14 }) {
@@ -180,13 +208,15 @@ struct Index {
           PlayerBar({ model: this.model })
         }.height('100%').layoutWeight(1)
       }.width('100%').height('100%').backgroundColor($r('app.color.canvas'))
-      .enabled(!this.model.confirmFocus && !this.model.confirmReset)
+      .enabled(!this.model.confirmExit && !this.model.confirmFocus && !this.model.confirmReset)
       .onDrop((event: DragEvent) => { this.model.drop(event); })
       .onAreaChange((_before: Area, value: Area) => {
         this.model.width = Number(value.width);
         this.model.height = Number(value.height);
       })
-      if (this.model.confirmFocus || this.model.confirmReset) {
+      if (this.model.confirmExit) {
+        this.exitConfirmation()
+      } else if (this.model.confirmFocus || this.model.confirmReset) {
         this.editConfirmation()
       } else if (this.model.status.length) {
         Text(this.model.status).fontSize(14).fontColor($r('app.color.on_action')).backgroundColor($r('app.color.action'))

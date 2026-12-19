@@ -47,8 +47,13 @@ export class Playback {
     let file: fs.File | undefined = undefined;
     try {
       file = await openTrack(track.uri);
+      let player: media.AVPlayer;
       if (!canIUse('SystemCapability.Multimedia.Media.AVPlayer')) throw new Error('无法使用播放器');
-      const player = await media.createAVPlayer();
+      if (canIUse('SystemCapability.Multimedia.Media.Core')) {
+        player = await media.createAVPlayer();
+      } else {
+        throw new Error('无法使用播放器');
+      }
       if (token !== this.generation) {
         await player.release();
         await fs.close(file);
@@ -104,8 +109,10 @@ export class Playback {
     this.dragging = !commit;
     if (!commit) return;
     try {
-      if (!canIUse('SystemCapability.Multimedia.Media.AVPlayer')) return;
-      this.player?.seek(Math.min(Math.round(position), this.duration - 1), media.SeekMode.SEEK_CLOSEST);
+      if (!this.player || this.duration <= 0) return;
+      if (canIUse('SystemCapability.Multimedia.Media.Core')) {
+        this.player?.seek(Math.min(Math.round(position), this.duration - 1), media.SeekMode.SEEK_CLOSEST);
+      }
     } catch (_) {
       this.settings.log('当前格式无法定位');
     }

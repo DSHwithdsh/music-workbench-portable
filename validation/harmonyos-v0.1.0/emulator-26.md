@@ -22,3 +22,11 @@
 - 应用初测曾因全局 ArkUI 构造器与自定义 Badge 重名而异常退出，已改成独立组件 InfoBadge。更换输出目录后的按钮未即时刷新，改为可观察参数组件后复验。初版编辑保护层自身截获子控件点击，移除阻断后通过切曲确认和继续编辑测试。
 - 使用 `tools/test.sh` 运行核心、配色和纯 TypeScript 规则。`tests/reference_rules.py` 只从两个指定提交读取无副作用的函数。Mac 29 个文件名、Windows 26 个文件名、每端 63 个音质标记和 8 个 TTML 时间戳共 197 个比对通过。曾观察到 0.125 秒与 Python 相差一厘秒，改为与两端相同的中点取偶规则。
 - 上表来自逐次构建，在同一模拟器执行。红白/红黑首次验证的调试 HAP 为 4,472,095 字节，SHA-256 `083e45800d757fde896bfff46b60f772f0f1c050e194d9a59242edbc5e200684`。后续最终交付构建单列。没有签名或真机结论。
+
+## 退出保护和目录复核
+
+使用[华为 PC 应用预关闭](https://developer.huawei.com/consumer/cn/doc/HarmonyOS-Guides/app-stop-for-2in1/)的 UIAbility.onPrepareToTerminate 和[系统授予权限](https://developer.huawei.com/consumer/cn/doc/HarmonyOS-Guides/permissions-for-all/)中列出的 PREPARE_APP_TERMINATE。点击系统标题栏关闭时，600 秒样本暂停在 2%，选“留在工作台”保留进程和暂停进度。再关闭并确认，观察到任务取消后进程退出，输出目录没有新增长音频文件。另一次从系统选择器载入独立 LRC，点击关闭得到未保存提示，返回再还原后与原件的三行歌词一致。强制结束进程、异常断电和真实托盘退出仍需专项测试。
+
+[持久授权指南](https://developer.huawei.com/consumer/cn/doc/HarmonyOS-guides/file-persistpermission/)与[API 说明](https://developer.huawei.com/consumer/cn/doc/harmonyos-references/js-apis-fileshare/)区分临时授权、持久化、激活和校验。观察到该 PC 模拟器对下载目录及其测试子目录的 persistPermission 与 activatePermission 调用成功，但 checkPersistentPermission 分别复核读写、读、写均返回 false。因此“已记住位置”只表示保存了用户的目录选择。本次系统允许的访问由激活结果、目录描述符、设备号与目录编号、写权限和实际独占创建共同约束。未把此现象推断为系统保证的永久权限。失效时可重新选择或忘记位置。
+
+在模拟器将合成测试专用空目录改名，并在原路径创建同名目录。原目录能恢复，替换后设备号相同但目录编号不同，应用停在“原目录未确认，请重新选择”。这不是稳定硬盘序列号，仍需做物理设备换盘和撤权测试。另选下载目录并重装调试构建后，启动时成功复核当前权限，播放 FLAC 的进度达到 1332 ms，重新转码产生带 (2) 的 FLAC。宿主 Debug 增开 AddressSanitizer 和 UndefinedBehaviorSanitizer、设置出错即停，基础音频用例通过。

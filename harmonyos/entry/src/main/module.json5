@@ -5,7 +5,10 @@
     "description": "$string:module_desc",
     "mainElement": "EntryAbility",
     "deviceTypes": ["2in1"],
-    "requestPermissions": [{ "name": "ohos.permission.FILE_ACCESS_PERSIST" }],
+    "requestPermissions": [
+      { "name": "ohos.permission.FILE_ACCESS_PERSIST" },
+      { "name": "ohos.permission.PREPARE_APP_TERMINATE" }
+    ],
     "deliveryWithInstall": true,
     "installationFree": false,
     "pages": "$profile:main_pages",

@@ -118,11 +118,16 @@ void ensureUnchanged(const Request& req)
     require(stamp(req.source) == req.stamp, "源文件已变化，请重新导入");
 }
 
-void rollbackOwned(int dir, const std::string& name, int fd)
+bool stillOwned(int dir, const std::string& name, int fd)
 {
     struct stat current{}, owned{};
-    if (fstat(fd, &owned) == 0 && fstatat(dir, name.c_str(), &current, AT_SYMLINK_NOFOLLOW) == 0 &&
-        current.st_dev == owned.st_dev && current.st_ino == owned.st_ino && S_ISREG(current.st_mode)) {
+    return fstat(fd, &owned) == 0 && fstatat(dir, name.c_str(), &current, AT_SYMLINK_NOFOLLOW) == 0 &&
+        current.st_dev == owned.st_dev && current.st_ino == owned.st_ino && S_ISREG(current.st_mode);
+}
+
+void rollbackOwned(int dir, const std::string& name, int fd)
+{
+    if (stillOwned(dir, name, fd)) {
         require(unlinkat(dir, name.c_str(), 0) == 0, "未能移除未完成的副本，请检查输出目录");
     }
 }
@@ -144,6 +149,7 @@ std::string publish(const Request& req, int staged, const std::string& extension
             require(fsync(out.get()) == 0, "输出文件同步失败");
             ensureUnchanged(req);
             control.checkpoint(100);
+            require(stillOwned(dir, name, out.get()), "输出文件已移走或被替换，请检查目录");
             return name;
         } catch (...) {
             rollbackOwned(dir, name, out.get());

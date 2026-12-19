@@ -13,6 +13,7 @@ export class Job {
   source: Track;
   mode: string;
   destination: string;
+  destinationKey: string;
   compression: number;
   edits: string[];
   @Trace state: string = '等待中';
@@ -24,6 +25,7 @@ export class Job {
     this.source = source;
     this.mode = mode;
     this.destination = config.output;
+    this.destinationKey = config.outputKey;
     this.compression = config.compression;
     this.edits = edits.slice();
   }
@@ -94,6 +96,14 @@ export class Queue {
     this.jobs = this.jobs.filter((job: Job) => job.pending);
   }
 
+  async cancelAndWait(): Promise<void> {
+    this.jobs.forEach((job: Job) => this.cancel(job));
+    // Let the native worker finish its rollback before the process exits.
+    while (this.current) {
+      await new Promise<void>((resolve) => { setTimeout(resolve, 50); });
+    }
+  }
+
   close(): void {
     this.closed = true;
     this.jobs.forEach((job: Job) => this.cancel(job));
@@ -111,6 +121,9 @@ export class Queue {
       files.push(await openTrack(job.source.uri));
       files.push(await openFolder(this.cache));
       files.push(await openFolder(job.destination));
+      if (nativeAudio.directoryKey(files[2].fd) !== job.destinationKey) {
+        throw new Error('输出目录已变化，请重新选择');
+      }
       if (this.closed || this.current?.state === '取消中') throw new Error('任务已取消');
       const stem = transcodeStem(job.edits[0] || job.source.field(0), job.source.name);
       const result = nativeAudio.run(files[0].fd, files[1].fd, files[2].fd, job.id, job.source.info.stamp,

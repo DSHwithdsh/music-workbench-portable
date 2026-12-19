@@ -1,3 +1,5 @@
+import { hilog } from '@kit.PerformanceAnalysisKit';
+import { util } from '@kit.ArkTS';
 import { common } from '@kit.AbilityKit';
 import { fileIo as fs, fileShare, fileUri, picker } from '@kit.CoreFileKit';
 import { unifiedDataChannel, uniformTypeDescriptor, uniformDataStruct } from '@kit.ArkData';
@@ -43,34 +45,86 @@ function folderPolicy(uri: string): fileShare.PolicyInfo[] {
 }
 
 export async function openFolder(uri: string): Promise<fs.File> {
-  return fs.open(filePath(uri), fs.OpenMode.READ_ONLY | fs.OpenMode.DIR | fs.OpenMode.NOFOLLOW);
+  try {
+    return await fs.open(filePath(uri), fs.OpenMode.READ_ONLY | fs.OpenMode.DIR | fs.OpenMode.NOFOLLOW);
+  } catch (error) {
+    throw new Error('无法打开目录，请重新授权' + errorCode(error as BusinessError));
+  }
 }
 
-export async function authorizeOutput(uri: string, restore: boolean): Promise<boolean> {
-  if (!uri.startsWith('file://')) return false;
-  const policy = folderPolicy(uri);
+export async function releaseFile(file: fs.File): Promise<void> {
   try {
-    if (!restore) await fileShare.persistPermission(policy);
+    await fs.close(file);
+  } catch (error) {
+    hilog.warn(0, 'MusicWorkbench', '关闭文件失败%{public}s', errorCode(error as BusinessError));
+  }
+}
+
+export async function directoryKey(uri: string): Promise<string> {
+  const directory = await openFolder(uri);
+  try {
+    return nativeAudio.directoryKey(directory.fd);
+  } finally {
+    await releaseFile(directory);
+  }
+}
+
+// A stored preference, a persistent grant and permission to use a directory now are distinct.
+// The API 26 PC image can report false even after persistPermission and activatePermission succeed.
+export enum FolderState {
+  Unavailable,
+  Accessible,
+  Persistent
+}
+
+export async function authorizeOutput(uri: string, key: string, restore: boolean): Promise<FolderState> {
+  if (!uri.startsWith('file://') || !key) return FolderState.Unavailable;
+  const policy = folderPolicy(uri);
+  let created = false;
+  try {
+    if (!restore) {
+      await fileShare.persistPermission(policy);
+      created = true;
+    }
     await fileShare.activatePermission(policy);
-    const directory = await openFolder(uri);
-    await fs.close(directory);
-    return true;
+    const grants = await fileShare.checkPersistentPermission(policy);
+    const same = (await directoryKey(uri)) === key;
+    if (!same || !await fs.access(filePath(uri), fs.AccessModeType.WRITE)) {
+      throw new Error('输出目录不可写或已变化');
+    }
+    return grants[0] === true ? FolderState.Persistent : FolderState.Accessible;
   } catch (_) {
-    return false;
+    if (created) await forgetOutput(uri).catch(() => {});
+    return FolderState.Unavailable;
   }
 }
 
 export async function forgetOutput(uri: string): Promise<void> {
   if (!uri) return;
-  await fileShare.revokePermission(folderPolicy(uri));
+  const policy = folderPolicy(uri);
+  try {
+    await fileShare.deactivatePermission(policy).catch(() => {});
+    await fileShare.revokePermission(policy);
+  } catch (_) {
+    throw new Error('未能撤销目录授权');
+  }
 }
 
 export async function openTrack(uri: string): Promise<fs.File> {
-  return fs.open(uri, fs.OpenMode.READ_ONLY | fs.OpenMode.NOFOLLOW);
+  try {
+    return await fs.open(uri, fs.OpenMode.READ_ONLY | fs.OpenMode.NOFOLLOW);
+  } catch (error) {
+    throw new Error('无法打开文件，请重新导入' + errorCode(error as BusinessError));
+  }
 }
 
 export function dropUris(event: DragEvent): string[] {
-  const records = event.getData().getRecords();
+  let records: unifiedDataChannel.UnifiedRecord[];
+  try {
+    records = event.getData().getRecords();
+  } catch (_) {
+    return [];
+  }
   const values: string[] = [];
   for (const record of records) {
     if (record instanceof unifiedDataChannel.File) {
@@ -125,10 +179,15 @@ export async function walk(uri: string, cancelled: () => boolean,
 }
 
 async function systemInfo(file: fs.File): Promise<Details> {
-  const stat = await fs.stat(file.fd);
-  if (!canIUse('SystemCapability.Multimedia.Media.AVMetadataExtractor')) throw new Error('元数据不可用');
-  const reader = await media.createAVMetadataExtractor();
+  let reader: media.AVMetadataExtractor | undefined = undefined;
   try {
+    if (!canIUse('SystemCapability.Multimedia.Media.AVMetadataExtractor')) throw new Error('元数据不可用');
+    if (canIUse('SystemCapability.Multimedia.Media.Core')) {
+      reader = await media.createAVMetadataExtractor();
+    } else {
+      throw new Error('元数据不可用');
+    }
+    const stat = await fs.stat(file.fd);
     reader.fdSrc = { fd: file.fd, offset: 0, length: stat.size };
     const data = await reader.fetchMetadata();
     const durationMs = Number(data.duration ?? '0');
@@ -144,8 +203,14 @@ async function systemInfo(file: fs.File): Promise<Details> {
         [], [], [data.dateTime ?? ''], [data.genre ?? ''], []]
     };
     return result;
+  } catch (error) {
+    throw new Error('未能从系统解析音轨' + errorCode(error as BusinessError));
   } finally {
-    await reader.release();
+    try {
+      await reader?.release();
+    } catch (_) {
+      hilog.warn(0, 'MusicWorkbench', '系统媒体读取器未能正常释放');
+    }
   }
 }
 
@@ -162,7 +227,7 @@ export async function readTrack(uri: string): Promise<Track> {
     const folders = file.path.split('/');
     return new Track(uri, file.name, folders[folders.length - 2] ?? '', info);
   } finally {
-    await fs.close(file);
+    await releaseFile(file);
   }
 }
 
@@ -179,13 +244,23 @@ export async function readCover(track: Track): Promise<image.PixelMap | undefine
       await source.release();
     }
   } finally {
-    await fs.close(file);
+    await releaseFile(file);
   }
 }
 
 export async function readLyrics(uri: string): Promise<string> {
-  const path = filePath(uri);
-  const size = (await fs.stat(path)).size;
-  if (size < 1 || size > 1048576) throw new Error('歌词文件需介于 1 字节和 1 MiB 之间');
-  return (await fs.readText(path)).replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n');
+  const file = await openTrack(uri);
+  try {
+    const size = (await fs.stat(file.fd)).size;
+    if (size < 1 || size > 1048576) throw new Error('文件大小不合适');
+    const bytes = new ArrayBuffer(size);
+    if (await fs.read(file.fd, bytes, { offset: 0, length: size }) !== size) throw new Error('读取不完整');
+    const text = util.TextDecoder.create('utf-8', { fatal: true }).decodeToString(new Uint8Array(bytes));
+    if (text.includes('\u0000') || !text.trim()) throw new Error('文本格式不支持');
+    return text.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n');
+  } catch (_) {
+    throw new Error('请选择 1 MiB 内有效的 UTF-8 歌词');
+  } finally {
+    await releaseFile(file);
+  }
 }

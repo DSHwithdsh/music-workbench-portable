@@ -12,6 +12,7 @@ export interface AudioInfo {
 }
 
 export const versions: () => string;
+export const directoryKey: (directory: number) => string;
 export const inspect: (source: number) => Promise<AudioInfo>;
 export const cover: (source: number) => Promise<ArrayBuffer>;
 export const run: (source: number, cache: number, directory: number, id: number, stamp: string, mode: string,

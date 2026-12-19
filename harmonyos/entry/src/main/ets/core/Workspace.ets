@@ -2,10 +2,11 @@ import { common } from '@kit.AbilityKit';
 import { fileIo as fs } from '@kit.CoreFileKit';
 import { image } from '@kit.ImageKit';
 import { BusinessError } from '@kit.BasicServicesKit';
+import { Lifecycle } from '../adapters/Lifecycle';
 import { Settings } from '../adapters/Settings';
 import { Playback } from '../adapters/Playback';
 import { Queue } from '../adapters/Queue';
-import { authorizeOutput, choose, dropUris, errorCode, filePath, forgetOutput, openFolder,
+import { authorizeOutput, choose, directoryKey, dropUris, errorCode, filePath, FolderState, forgetOutput,
   readCover, readLyrics, readTrack, walk } from '../adapters/Files';
 import { ttml } from '../adapters/LyricReader';
 import { Album, albums, emptyEdits, filterTracks, MusicLink, parseLinks, Track } from './Library';
@@ -42,6 +43,9 @@ export class Workspace {
   @Trace preview: boolean = false;
   @Trace confirmFocus?: Track;
   @Trace confirmReset: boolean = false;
+  @Trace confirmExit: boolean = false;
+  @Trace exiting: boolean = false;
+  private allowExit: boolean = false;
   @Trace showLog: boolean = false;
   @Trace draftSaved: boolean = false;
   private context?: common.UIAbilityContext;
@@ -128,6 +132,8 @@ export class Workspace {
 
   async start(context: common.UIAbilityContext): Promise<void> {
     this.context = context;
+    Lifecycle.beforeClose = () => this.beforeClose();
+    Lifecycle.cleanup = () => this.close();
     this.queue.cache = context.cacheDir;
     this.queue.saved = (edits: string[], source: Track) => {
       if (this.focus !== source) return;
@@ -136,18 +142,54 @@ export class Workspace {
         (this.changes.includes(i) ? value.trim() : ''))) this.draftSaved = true;
     };
     this.settings.open(context);
-    const previous = this.settings.output;
+    const previous = this.settings.unavailableOutput;
     if (previous) {
-      this.settings.persistent = await authorizeOutput(previous, true);
-      if (!this.settings.persistent) {
-        this.settings.output = '';
-        this.notify('上次的输出目录不可用，请确认存储设备并重新选择');
+      this.picking = true;
+      const grant = await authorizeOutput(previous, this.settings.outputKey, true);
+      this.settings.remembered = grant !== FolderState.Unavailable;
+      this.settings.verifiedGrant = grant === FolderState.Persistent;
+      this.picking = false;
+      if (this.disposed) return;
+      if (this.settings.remembered) {
+        this.settings.output = previous;
+        this.settings.unavailableOutput = '';
+      } else {
+        this.notify('无法确认上次的输出目录，请检查存储设备并重新选择');
       }
     }
     this.settings.log('工作台就绪');
   }
 
+  private beforeClose(): boolean {
+    if (this.allowExit || this.disposed) return false;
+    if (this.exiting || this.confirmExit) return true;
+    if (this.queue.current || this.scanning || this.dirty) {
+      this.confirmExit = true;
+      return true;
+    }
+    this.settings.save(true);
+    return false;
+  }
+
+  async exitAfterCancel(): Promise<void> {
+    if (this.exiting || !this.context) return;
+    this.exiting = true;
+    this.cancelScan();
+    try {
+      await this.queue.cancelAndWait();
+      this.settings.save(true);
+      this.allowExit = true;
+      await this.context.terminateSelf();
+    } catch (_) {
+      this.allowExit = false;
+      this.confirmExit = false;
+      this.exiting = false;
+      this.notify('无法退出，请稍后重试');
+    }
+  }
+
   close(): void {
+    if (this.disposed) return;
     this.disposed = true;
     this.cancelled = true;
     this.queue.close();
@@ -155,7 +197,7 @@ export class Workspace {
     this.coverRequest++;
     this.cover?.release().catch(() => {});
     if (this.statusTimer !== -1) clearTimeout(this.statusTimer);
-    this.settings.save();
+    this.settings.save(true);
   }
 
   notify(message: string): void {
@@ -222,10 +264,14 @@ export class Workspace {
     try {
       for (const uri of uris) {
         if (this.cancelled) break;
-        if (folder || (mixed && (await fs.lstat(filePath(uri))).isDirectory())) {
-          skipped += await walk(uri, () => this.cancelled, visit);
-        } else {
-          await visit(uri);
+        try {
+          if (folder || (mixed && (await fs.lstat(filePath(uri))).isDirectory())) {
+            skipped += await walk(uri, () => this.cancelled, visit);
+          } else {
+            await visit(uri);
+          }
+        } catch (_) {
+          skipped++;
         }
       }
     } finally {
@@ -259,18 +305,27 @@ export class Workspace {
     try {
       const paths = await choose(this.context, true);
       if (!paths.length) return;
-      const folder = await openFolder(paths[0]);
-      await fs.close(folder);
-      const previous = this.settings.output;
-      const persistent = await authorizeOutput(paths[0], false);
-      if (previous && previous !== paths[0] && this.settings.persistent) {
-        await forgetOutput(previous).catch(() => {});
+      const key = await directoryKey(paths[0]);
+      const previous = this.settings.output || this.settings.unavailableOutput;
+      const grant = await authorizeOutput(paths[0], key, false);
+      const remember = grant !== FolderState.Unavailable;
+      if (!remember && !await fs.access(filePath(paths[0]), fs.AccessModeType.WRITE)) {
+        this.notify('当前目录不可写，请选择其他目录');
+        return;
       }
+      if (previous && previous !== paths[0] && (this.settings.remembered || this.settings.unavailableOutput)) {
+        await forgetOutput(previous).catch(() => {
+          this.settings.log('请在系统设置中检查旧目录授权');
+        });
+      }
+      this.settings.unavailableOutput = '';
+      this.settings.outputKey = key;
       this.settings.output = paths[0];
-      this.settings.persistent = persistent;
-      this.settings.log(persistent ? '已记住输出目录' : '已选择临时输出目录');
+      this.settings.remembered = remember;
+      this.settings.verifiedGrant = grant === FolderState.Persistent;
+      this.settings.log(remember ? '已记住输出目录' : '已选择临时输出目录');
       this.settings.save();
-      this.notify(persistent ? '输出目录已保存' : '当前为临时授权，下次启动请重新选择');
+      this.notify(remember ? '输出目录已保存，使用前会复核访问权限' : '当前为临时授权，下次启动请重新选择');
     } catch (error) {
       this.notify('无法打开输出目录' + errorCode(error as BusinessError));
     } finally {
@@ -280,15 +335,21 @@ export class Workspace {
 
   async clearOutput(): Promise<void> {
     if (this.queue.current || this.picking) return;
-    if (this.settings.persistent) {
-      try {
-        await forgetOutput(this.settings.output);
-      } catch (_) {
-        this.notify('未能撤销系统授权，请在系统设置中检查');
+    this.picking = true;
+    try {
+      if (this.settings.remembered || this.settings.unavailableOutput) {
+        await forgetOutput(this.settings.output || this.settings.unavailableOutput);
       }
+    } catch (_) {
+      this.notify('未能撤销系统授权，请在系统设置中检查');
+    } finally {
+      this.picking = false;
     }
     this.settings.output = '';
-    this.settings.persistent = false;
+    this.settings.outputKey = '';
+    this.settings.unavailableOutput = '';
+    this.settings.remembered = false;
+    this.settings.verifiedGrant = false;
     this.settings.save();
   }
 

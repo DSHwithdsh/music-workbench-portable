@@ -11,7 +11,10 @@ export class Settings {
   @Trace theme: number = 0;
   @Trace volume: number = 40;
   @Trace output: string = '';
-  @Trace persistent: boolean = false;
+  @Trace unavailableOutput: string = '';
+  outputKey: string = '';
+  @Trace remembered: boolean = false;
+  @Trace verifiedGrant: boolean = false;
   @Trace compression: number = 5;
   @Trace profile: string = 'flac';
   @Trace entries: string[] = [];
@@ -32,7 +35,9 @@ export class Settings {
       this.theme = this.number('theme', 0, 0, THEMES.length - 1);
       this.profile = p.getSync('active_transcode_preset', 'flac') === 'wav' ? 'wav' : 'flac';
       const output = p.getSync('transcode_output', '');
-      this.output = typeof output === 'string' && output.startsWith('file://') ? output : '';
+      this.unavailableOutput = typeof output === 'string' && output.startsWith('file://') ? output : '';
+      const directoryId = p.getSync('harmonyos_output_identity', '');
+      this.outputKey = typeof directoryId === 'string' ? directoryId : '';
       this.statistics = p.getSync('local_statistics', true) === true;
       this.showNotes = p.getSync('harmonyos_last_seen', '') !== VERSION;
       const log = p.getSync('recent_events', '');
@@ -44,15 +49,24 @@ export class Settings {
   }
 
   private number(key: string, fallback: number, min: number, max: number): number {
-    const value = this.store?.getSync(key, fallback);
-    return typeof value === 'number' && Number.isFinite(value) &&
-      value >= min && value <= max ? Math.round(value) : fallback;
+    try {
+      const value = this.store?.getSync(key, fallback);
+      return typeof value === 'number' && Number.isFinite(value) &&
+        value >= min && value <= max ? Math.round(value) : fallback;
+    } catch (_) {
+      this.writeFailed = true;
+      return fallback;
+    }
   }
 
   applyTheme(index: number): void {
-    this.theme = index;
-    this.context?.getApplicationContext().setColorMode(index === 0 ? ConfigurationConstant.ColorMode.COLOR_MODE_NOT_SET :
-      (index === 1 ? ConfigurationConstant.ColorMode.COLOR_MODE_LIGHT : ConfigurationConstant.ColorMode.COLOR_MODE_DARK));
+    try {
+      this.context?.getApplicationContext().setColorMode(index === 0 ? ConfigurationConstant.ColorMode.COLOR_MODE_NOT_SET :
+        (index === 1 ? ConfigurationConstant.ColorMode.COLOR_MODE_LIGHT : ConfigurationConstant.ColorMode.COLOR_MODE_DARK));
+      this.theme = index;
+    } catch (_) {
+      this.log('当前系统未能切换外观');
+    }
   }
 
   log(message: string): void {
@@ -69,7 +83,7 @@ export class Settings {
     this.timer = setTimeout(() => { this.save(); }, 250);
   }
 
-  save(): void {
+  save(finalWrite: boolean = false): void {
     if (this.timer !== -1) clearTimeout(this.timer);
     this.timer = -1;
     const p = this.store;
@@ -80,9 +94,14 @@ export class Settings {
       p.putSync('volume', Math.round(this.volume));
       p.putSync('flac_compression', this.compression);
       p.putSync('active_transcode_preset', this.profile);
-      p.putSync('transcode_output', this.persistent ? this.output : '');
+      p.putSync('transcode_output', this.remembered ? this.output : this.unavailableOutput);
+      p.putSync('harmonyos_output_identity', this.remembered || this.unavailableOutput ? this.outputKey : '');
       p.putSync('recent_events', this.entries.join('\n'));
       if (!this.showNotes) p.putSync('harmonyos_last_seen', VERSION);
+      if (finalWrite) {
+        p.flushSync();
+        return;
+      }
       p.flush().then(() => { this.writeFailed = false; }).catch(() => { this.writeFailed = true; });
     } catch (_) {
       this.writeFailed = true;

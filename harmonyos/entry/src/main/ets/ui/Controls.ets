@@ -85,7 +85,9 @@ export struct OutputFolder {
           .fontSize(15).fontWeight(FontWeight.Medium).fontColor($r('app.color.ink'))
           .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
         Caption({ value: this.model.settings.output ?
-          (this.model.settings.persistent ? '已记住目录 · 同名自动编号' : '本次授权 · 同名自动编号') : '成品写入新文件，保留原件' })
+          (this.model.settings.verifiedGrant ? '已持久授权 · 同名自动编号' :
+            (this.model.settings.remembered ? '已记住位置 · 启动时复核权限' : '本次授权 · 同名自动编号')) :
+          (this.model.settings.unavailableOutput ? '原目录未确认，请重新选择' : '成品写入新文件，保留原件') })
       }.alignItems(HorizontalAlign.Start).layoutWeight(1)
       Action({ label: this.model.settings.output ? '更换目录' : '选择目录', run: () => { this.model.chooseOutput(); }, primary: false, available: !this.model.queue.current && !this.model.picking })
     }.width('100%').backgroundColor($r('app.color.surface')).borderRadius(14).padding(16)

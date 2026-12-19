@@ -224,6 +224,23 @@ napi_value control(napi_env env, napi_callback_info info)
     }
 }
 
+napi_value directoryKey(napi_env env, napi_callback_info info)
+{
+    // Keep 64-bit inode and device numbers out of JS floating-point arithmetic.
+    size_t count = 1;
+    napi_value argv[1]{};
+    try {
+        mw::require(napi_get_cb_info(env, info, &count, argv, nullptr, nullptr) == napi_ok && count == 1,
+                    "缺少目录句柄");
+        const auto status = mw::fileStatus(readNumber(env, argv[0]));
+        mw::require(S_ISDIR(status.st_mode), "所选路径不是目录");
+        return text(env, std::to_string(status.st_dev) + "/" + std::to_string(status.st_ino));
+    } catch (const std::exception& error) {
+        napi_throw_error(env, nullptr, error.what());
+        return nullptr;
+    }
+}
+
 napi_value versions(napi_env env, napi_callback_info)
 {
     return text(env, mw::versions());
@@ -233,6 +250,7 @@ napi_value init(napi_env env, napi_value exports)
 {
     napi_property_descriptor methods[] = {
         {"versions", nullptr, versions, nullptr, nullptr, nullptr, napi_default, nullptr},
+        {"directoryKey", nullptr, directoryKey, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"inspect", nullptr, start<Operation::Inspect>, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"cover", nullptr, start<Operation::Cover>, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"run", nullptr, start<Operation::Convert>, nullptr, nullptr, nullptr, napi_default, nullptr},
