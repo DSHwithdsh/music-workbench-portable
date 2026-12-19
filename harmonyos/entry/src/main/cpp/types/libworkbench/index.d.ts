@@ -15,6 +15,8 @@ export const versions: () => string;
 export const encoders: () => Promise<number>;
 export const fileStamp: (fd: number) => string;
 export const directoryKey: (directory: number) => string;
+// Caller closes the returned anonymous WAV descriptor, including on interrupted playback.
+export const previewAlac: (source: number, cache: number, id: number, stamp: string) => Promise<number>;
 export const inspect: (source: number) => Promise<AudioInfo>;
 export const cover: (source: number) => Promise<ArrayBuffer>;
 export interface JobOptions {

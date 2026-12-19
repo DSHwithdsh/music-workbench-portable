@@ -72,5 +72,7 @@ std::string versions();
 std::string stamp(int fd);
 Info inspect(int fd);
 std::vector<uint8_t> cover(int fd);
+// The caller owns the anonymous WAV descriptor returned by this function.
+int previewAlac(int source, int directory, const std::string& identity, Control& control);
 std::string process(const Request& request, Control& control);
 } // namespace mw

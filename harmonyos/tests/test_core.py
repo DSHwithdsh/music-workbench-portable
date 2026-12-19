@@ -1,6 +1,7 @@
 """Only synthetic inputs. No user directories, media, logins or network requests."""
 import argparse
 import hashlib
+import io
 import math
 from pathlib import Path
 import struct
@@ -87,7 +88,7 @@ def digest(path):
 
 
 def pcm(path):
-    with wave.open(str(path), "rb") as stream:
+    with wave.open(path if isinstance(path, io.BytesIO) else str(path), "rb") as stream:
         shape = stream.getparams()[:4]
         samples = hashlib.sha256()
         for data in iter(lambda: stream.readframes(65536), b""):
@@ -170,6 +171,12 @@ def suite(binary, directory):
         original = pcm(raw)
         apple = dest / run("alac", raw, dest, stem)
         assert run("inspect", apple).startswith(f"ALAC {rate} {width * 8} {channels} ")
+        before = set(dest.iterdir())
+        buffer = subprocess.check_output([binary, "preview", apple, dest, "test"])
+        assert pcm(io.BytesIO(buffer)) == original
+        run("preview-cancel", apple, dest, "test", reject="任务已取消")
+        run("preview-stale", apple, dest, "test", reject="重新确认")
+        assert set(dest.iterdir()) == before
         assert original == pcm(dest / run("wav", apple, dest, stem))
         intermediate = dest / run("flac", apple, dest, stem)
         assert original == pcm(dest / run("wav", intermediate, dest, stem))
@@ -177,7 +184,7 @@ def suite(binary, directory):
         assert original == pcm(dest / run("wav", second, dest, stem))
     for bits in (8, 32):
         run("alac", root / f"原声 {bits} 位.wav", dest, "不可降位", reject="16 位和 24 位")
-    print("ALAC: 6 PCM formats, 18 exact round trips, 8/32-bit rejection passed")
+    print("ALAC: 6 anonymous PCM previews, cancellation and stale inputs, 18 exact round trips, 8/32-bit rejection passed")
     source = root / "原声 16 位.wav"
     collision = dest / "保留.flac"
     collision.write_bytes(b"untouched")

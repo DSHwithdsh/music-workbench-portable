@@ -5,13 +5,14 @@
 #include <memory>
 
 namespace {
-enum class Operation { Inspect, Cover, Convert, Capabilities };
+enum class Operation { Inspect, Cover, Convert, Capabilities, Preview };
 
 struct Work {
     explicit Work(Operation op) : operation(op) {}
     ~Work()
     {
         if (source >= 0) close(source);
+        if (preview >= 0) close(preview);
         if (cache >= 0) close(cache);
         if (directory >= 0) close(directory);
         if (request.picture >= 0) close(request.picture);
@@ -20,6 +21,7 @@ struct Work {
     napi_async_work handle = nullptr;
     napi_deferred promise = nullptr;
     int source = -1, cache = -1, directory = -1;
+    int preview = -1;
     int id = 0;
     int encoders = 0;
     mw::Request request{};
@@ -109,6 +111,9 @@ void execute(napi_env, void* data)
             case Operation::Capabilities: work.encoders = mw::availableEncoders(); break;
             case Operation::Inspect: work.info = mw::inspect(work.source); break;
             case Operation::Cover: work.picture = mw::cover(work.source); break;
+            case Operation::Preview:
+                work.preview = mw::previewAlac(work.source, work.cache, work.request.stamp, *work.control);
+                break;
             case Operation::Convert: work.output = mw::process(work.request, *work.control); break;
         }
     } catch (const mw::IncompleteCopy& error) {
@@ -142,6 +147,8 @@ void complete(napi_env env, napi_status status, void* data)
     if (work->error.empty()) {
         if (work->operation == Operation::Capabilities) {
             result = integer(env, work->encoders);
+        } else if (work->operation == Operation::Preview) {
+            result = integer(env, work->preview);
         } else if (work->operation == Operation::Inspect) {
             result = toObject(env, work->info);
         } else if (work->operation == Operation::Cover) {
@@ -156,7 +163,8 @@ void complete(napi_env env, napi_status status, void* data)
         }
     }
     if (work->error.empty()) {
-        napi_resolve_deferred(env, work->promise, result);
+        // Transfer ownership only after the result has reached ArkTS.
+        if (napi_resolve_deferred(env, work->promise, result) == napi_ok) work->preview = -1;
     } else {
         napi_create_error(env, nullptr, text(env, work->error), &result);
         if (work->storageFault) {
@@ -219,13 +227,23 @@ napi_value start(napi_env env, napi_callback_info info)
 {
     auto work = std::make_unique<Work>(Op);
     try {
-        constexpr size_t expected = Op == Operation::Convert ? 5 : (Op == Operation::Capabilities ? 0 : 1);
+        constexpr size_t expected = Op == Operation::Convert ? 5 :
+            (Op == Operation::Preview ? 4 : (Op == Operation::Capabilities ? 0 : 1));
         size_t count = expected;
         napi_value argv[expected ? expected : 1]{};
         mw::require(napi_get_cb_info(env, info, &count, argv, nullptr, nullptr) == napi_ok && count == expected,
                     "音频参数缺失");
         if constexpr (Op != Operation::Capabilities) work->source = descriptor(env, argv[0]);
         if constexpr (Op == Operation::Convert) readRequest(env, argv, *work);
+        if constexpr (Op == Operation::Preview) {
+            work->cache = descriptor(env, argv[1]);
+            work->id = readNumber(env, argv[2]);
+            mw::require(work->id < 0, "试听编号无效");
+            work->request.stamp = readText(env, argv[3], 256);
+            work->control = std::make_shared<mw::Control>();
+            std::lock_guard<std::mutex> lock(registryMutex);
+            mw::require(registry.emplace(work->id, work->control).second, "重复试听请求");
+        }
         napi_value promise = nullptr;
         mw::require(napi_create_promise(env, &work->promise, &promise) == napi_ok &&
             napi_create_async_work(env, nullptr, text(env, "MusicWorkbenchAudio"), execute,
@@ -300,6 +318,7 @@ napi_value init(napi_env env, napi_value exports)
         {"encoders", nullptr, start<Operation::Capabilities>, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"inspect", nullptr, start<Operation::Inspect>, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"cover", nullptr, start<Operation::Cover>, nullptr, nullptr, nullptr, napi_default, nullptr},
+        {"previewAlac", nullptr, start<Operation::Preview>, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"run", nullptr, start<Operation::Convert>, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"control", nullptr, control, nullptr, nullptr, nullptr, napi_default, nullptr}
     };

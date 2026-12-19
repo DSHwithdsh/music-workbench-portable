@@ -175,7 +175,7 @@ export class Workspace {
       if (shown && !this.disposed && !this.picking) this.locations.probe();
     };
     this.locations.shouldPoll = () => visible || this.scanning || !!this.queue.current ||
-      this.playback.state === 'playing' || this.organizer.busy;
+      this.playback.state === 'playing' || this.playback.preparingPreview || this.organizer.busy;
     Lifecycle.foreground = () => {
       if (!this.disposed && !this.picking) {
         this.queue.checkAfterReturn();
@@ -187,6 +187,7 @@ export class Workspace {
     this.queue.refreshSources = () => this.locations.probe();
     this.queue.sourceAvailable = (item: Track) => this.locations.connected(item);
     this.queue.cache = context.cacheDir;
+    this.playback.cache = context.cacheDir;
     this.queue.saved = (edits: string[], source: Track, picture?: PictureRef) => {
       if (this.focus !== source || this.picture?.ref.stamp !== picture?.stamp) return;
       // A completed copy leaves the source unchanged. Edits made during conversion stay dirty.

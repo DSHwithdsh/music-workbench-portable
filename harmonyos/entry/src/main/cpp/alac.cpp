@@ -181,6 +181,8 @@ void decodeAlac(int input, int wave, bool compare, int first, int last, Control&
         if (result == AVERROR_EOF) break;
         require(result >= 0, "读取 ALAC 音轨失败");
         if (packet->stream_index == audio->index) {
+            require(!av_packet_get_side_data(packet.get(), AV_PKT_DATA_ENCRYPTION_INFO, nullptr),
+                "仅支持未加密的本地 ALAC");
             require(packet->size > 0 && !(packet->flags & AV_PKT_FLAG_CORRUPT) &&
                 avcodec_send_packet(codec.get(), packet.get()) >= 0, "ALAC 数据包已损坏");
             receive(false);

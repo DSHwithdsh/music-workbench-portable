@@ -1,9 +1,9 @@
 import { fileIo as fs } from '@kit.CoreFileKit';
 import { media } from '@kit.MediaKit';
-import { BusinessError } from '@kit.BasicServicesKit';
+import { BusinessError, deviceInfo } from '@kit.BasicServicesKit';
 import nativeAudio from 'libworkbench.so';
 import { Track } from '../core/Library';
-import { errorCode, openTrack } from './Files';
+import { errorCode, openFolder, openTrack, releaseFile } from './Files';
 import { Settings } from './Settings';
 
 @ObservedV2
@@ -13,6 +13,11 @@ export class Playback {
   @Trace position: number = 0;
   @Trace duration: number = 0;
   @Trace failure: string = '';
+  cache: string = '';
+  @Trace preparingPreview: boolean = false;
+  private previewFd: number = -1;
+  private previewId: number = 0;
+  private usingPreview: boolean = false;
   private player?: media.AVPlayer;
   private file?: fs.File;
   private generation: number = 0;
@@ -38,19 +43,46 @@ export class Playback {
       }
       return;
     }
+    // Native ALAC decoding starts at API 22. Below it, prepare can reject
+    // before the player posts the unsupported-format callback.
+    const preview = track.info.format === 'ALAC' && !!track.info.stamp && deviceInfo.sdkApiVersion < 22;
+    await this.begin(track, preview);
+  }
+
+  private async decode(file: fs.File, track: Track, token: number): Promise<number> {
+    const directory = await openFolder(this.cache);
+    try {
+      if (token !== this.generation) return -1;
+      // Positive IDs belong to queued file writes. A switch cancels only this preview.
+      this.previewId = -token;
+      return await nativeAudio.previewAlac(file.fd, directory.fd, -token, track.info.stamp);
+    } finally {
+      if (this.previewId === -token) this.previewId = 0;
+      await releaseFile(directory);
+    }
+  }
+
+  private async begin(track: Track, preview: boolean): Promise<void> {
     const token = ++this.generation;
-    await this.dispose();
-    if (token !== this.generation) return;
+    // Publish the pending source before release yields. Disconnects must
+    // cancel the new track even if the previous player's release is slow.
+    const releasing = this.dispose();
     this.track = track;
+    this.usingPreview = preview;
+    this.preparingPreview = preview;
     this.duration = track.info.durationMs;
     this.failure = '';
     this.state = 'loading';
+    await releasing;
+    if (token !== this.generation) return;
     let file: fs.File | undefined = undefined;
+    let temporary = -1;
     try {
       file = await openTrack(track.uri);
+      if (token !== this.generation) return;
       if (track.info.stamp && nativeAudio.fileStamp(file.fd) !== track.info.stamp) {
-        await fs.close(file).catch(() => {});
         if (this.generation === token) {
+          this.preparingPreview = false;
           this.track = undefined;
           this.state = 'idle';
           this.duration = 0;
@@ -58,6 +90,14 @@ export class Playback {
           this.settings.log(this.failure);
         }
         return;
+      }
+      let length = track.info.size;
+      if (preview) {
+        this.settings.log('正在本地解码 ALAC 试听');
+        temporary = await this.decode(file, track, token);
+        if (token !== this.generation) return;
+        length = (await fs.stat(temporary)).size;
+        if (token !== this.generation) return;
       }
       let player: media.AVPlayer;
       if (canIUse('SystemCapability.Multimedia.Media.Core') && canIUse('SystemCapability.Multimedia.Media.AVPlayer')) {
@@ -67,18 +107,24 @@ export class Playback {
       }
       if (token !== this.generation) {
         await player.release();
-        await fs.close(file);
         return;
       }
       this.player = player;
-      this.file = file;
-      file = undefined;
+      const descriptor = preview ? temporary : file.fd;
+      if (preview) {
+        this.previewFd = temporary;
+        temporary = -1;
+      } else {
+        this.file = file;
+        file = undefined;
+      }
       player.on('stateChange', (state: media.AVPlayerState) => {
         if (token !== this.generation) return;
         this.state = state;
         if (state === 'initialized') {
           player.prepare().catch((error: BusinessError) => this.fail(token, error));
         } else if (state === 'prepared') {
+          this.preparingPreview = false;
           this.duration = player.duration > 0 ? player.duration : track.info.durationMs;
           try {
             player.setVolume(this.settings.volume / 100);
@@ -93,6 +139,14 @@ export class Playback {
         } else if (state === 'completed') {
           this.position = this.duration;
           this.settings.log('本曲试听结束');
+          if (this.previewFd >= 0) {
+            // Free private PCM at EOF. Replaying will prepare a fresh file.
+            ++this.generation;
+            this.dispose();
+            this.state = 'completed';
+            this.duration = track.info.durationMs;
+            this.position = this.duration;
+          }
         }
       });
       player.on('timeUpdate', (time: number) => {
@@ -108,10 +162,12 @@ export class Playback {
         }
       });
       player.on('error', (error: BusinessError) => this.fail(token, error));
-      player.fdSrc = { fd: this.file.fd, offset: 0, length: track.info.size };
+      player.fdSrc = { fd: descriptor, offset: 0, length: length };
     } catch (error) {
-      if (file) await fs.close(file).catch(() => {});
       this.fail(token, error as BusinessError);
+    } finally {
+      if (file) await releaseFile(file);
+      if (temporary >= 0) await this.closePreview(temporary);
     }
   }
 
@@ -150,13 +206,35 @@ export class Playback {
 
   private fail(token: number, error: BusinessError): void {
     if (token !== this.generation) return;
+    if (error.code === 5400106 && !this.usingPreview && this.track?.info.format === 'ALAC' &&
+      this.track.info.stamp && this.cache) {
+      this.begin(this.track, true);
+      return;
+    }
+    const wasPreview = this.usingPreview;
     ++this.generation;
     this.dispose();
-    this.failure = '试听失败，请检查授权或格式' + errorCode(error);
+    this.failure = (wasPreview ? 'ALAC 试听失败，请检查文件和暂存空间' : '试听失败，请检查授权或格式') + errorCode(error);
     this.settings.log(this.failure);
   }
 
+  private async closePreview(fd: number): Promise<void> {
+    try {
+      await fs.close(fd);
+    } catch (error) {
+      this.settings.log('释放试听临时文件失败' + errorCode(error as BusinessError));
+    }
+  }
+
   private async dispose(): Promise<void> {
+    if (this.previewId) {
+      nativeAudio.control(this.previewId, 'cancel');
+      this.previewId = 0;
+    }
+    const preview = this.previewFd;
+    this.previewFd = -1;
+    this.preparingPreview = false;
+    this.usingPreview = false;
     const previous = this.player;
     const handle = this.file;
     this.player = undefined;
@@ -166,6 +244,7 @@ export class Playback {
     this.dragging = false;
     this.state = 'idle';
     if (previous) await previous.release().catch(() => {});
-    if (handle) await fs.close(handle).catch(() => {});
+    if (handle) await releaseFile(handle);
+    if (preview >= 0) await this.closePreview(preview);
   }
 }

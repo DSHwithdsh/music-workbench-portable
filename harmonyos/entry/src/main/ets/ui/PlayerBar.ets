@@ -21,7 +21,8 @@ export struct PlayerBar {
         Text(this.model.playback.track?.title ?? this.model.focus?.title ?? '尚未选择曲目')
           .fontSize(15).fontColor($r('app.color.ink')).fontWeight(FontWeight.Medium)
           .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
-        Text(this.model.playback.failure || (this.model.playback.track?.artist ?? this.model.focus?.artist ?? '本地试听'))
+        Text(this.model.playback.preparingPreview ? '正在准备 ALAC 试听…' :
+          this.model.playback.failure || (this.model.playback.track?.artist ?? this.model.focus?.artist ?? '本地试听'))
           .fontSize(12).fontColor(this.model.playback.failure ? $r('app.color.danger') : $r('app.color.muted'))
           .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
       }.alignItems(HorizontalAlign.Start).width(this.model.narrow ? 110 : '19%')
@@ -32,7 +33,7 @@ export struct PlayerBar {
             .fontSize(19).fontColor([$r('app.color.on_action')])
         }.width(40).height(40).backgroundColor($r('app.color.action'))
         .id('playToggle').accessibilityText(this.model.playback.state === 'playing' ? '暂停试听' : '播放或恢复')
-        .enabled(!!this.model.focus).onClick(() => this.model.play())
+        .enabled(!!this.model.focus && !this.model.playback.preparingPreview).onClick(() => this.model.play())
         .keyboardShortcut('p', [ModifierKey.CTRL])
         IconAction({ icon: $r('sys.symbol.forward_end_fill'), label: '下一首', run: () => this.model.step(1, true), available: this.model.tracks.length > 1 })
       }

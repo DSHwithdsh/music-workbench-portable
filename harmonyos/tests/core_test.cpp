@@ -85,6 +85,20 @@ int run(int argc, char** argv)
     if (dir < 0) throw std::runtime_error("cannot open test directory");
     mw::Control control;
     mw::Request request{source, dir, dir, info.stamp, operation, argv[4]};
+    if (operation == "preview" || operation == "preview-stale" || operation == "preview-cancel") {
+        if (operation == "preview-cancel") control.cancel();
+        mw::OwnedFd wave(mw::previewAlac(source, dir, info.stamp +
+            (operation == "preview-stale" ? "!" : ""), control));
+        const auto status = mw::fileStatus(wave.get());
+        mw::require(status.st_nlink == 0 && status.st_size > 44 && status.st_size <= 16 * 1024 * 1024 &&
+            control.percent() == 100, "preview should be private and complete");
+        std::vector<uint8_t> bytes(status.st_size);
+        mw::readAt(wave.get(), bytes.data(), bytes.size(), 0);
+        std::cout.write(reinterpret_cast<const char*>(bytes.data()), bytes.size());
+        close(source);
+        close(dir);
+        return 0;
+    }
     request.directCreate = std::getenv("MWB_TEST_DIRECT") != nullptr;
     request.sourcePath = argv[2];
     request.destinationPath = argv[3];

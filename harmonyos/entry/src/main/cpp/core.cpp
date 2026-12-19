@@ -434,6 +434,19 @@ std::string convertAudio(const Request& req, const Info& input, int out, Control
 }
 } // namespace
 
+int previewAlac(int source, int directory, const std::string& identity, Control& control)
+{
+    control.checkpoint(0);
+    require(S_ISDIR(fileStatus(directory).st_mode) && stamp(source) == identity,
+        "请重新确认 ALAC 原文件");
+    OwnedFd wave(scratch(directory));
+    decodeAlac(source, wave.get(), false, 1, 99, control);
+    require(stamp(source) == identity && fileStatus(wave.get()).st_size > 44,
+        "解码时原文件已发生变化");
+    control.checkpoint(100);
+    return wave.release();
+}
+
 std::string process(const Request& req, Control& control)
 {
     control.checkpoint(0);
