@@ -1,21 +1,13 @@
 import { label, matchesReference, Reference, references, ServiceItem, ServicePage } from './Catalog';
 import { trackOrder } from './DownloadPlan';
 import { Track } from './Library';
+import { HostedEntry, OriginRecord } from './Origin';
 
 // Only the credentials-free, final-file subset of the two desktop reports.
 // The original URL, machine name, absolute prefix and log text are discarded.
 interface Receipt { path: string; sha256: string; }
 interface ReportTask { url: string; status: string; verified: Receipt[]; }
-interface CatalogRow extends Receipt {
-  allowExport: boolean;
-  object?: string;
-  country?: string;
-  adamId?: string;
-  collectionId?: string;
-  artistId?: string;
-  playlistId?: string;
-}
-interface Input { downloads?: ReportTask[]; version?: number; items?: CatalogRow[]; }
+interface Input { downloads?: ReportTask[]; version?: number; items?: OriginRecord[]; }
 
 export class ArchiveEntry {
   paths: string[];
@@ -34,6 +26,7 @@ export class ArchiveEntry {
 
 export class ArchiveSelection {
   entries: ArchiveEntry[] = [];
+  hosted: HostedEntry[] = [];
   omitted: number = 0;
   private pathBudget: number = 16 * 1024 * 1024;
 
@@ -87,7 +80,7 @@ function code(value?: string): boolean {
   return value === undefined || value === '' || (typeof value === 'string' && /^\d{1,20}$/.test(value));
 }
 
-function portableEntry(row: CatalogRow): ArchiveEntry | undefined {
+function portableEntry(row: OriginRecord): ArchiveEntry | undefined {
   if (!row || row.allowExport !== true || (row.object !== undefined && row.object !== '') || !goodDigest(row.sha256) ||
     !code(row.adamId) || !code(row.collectionId) || !code(row.artistId) ||
     (row.playlistId !== undefined && (typeof row.playlistId !== 'string' ||
@@ -135,7 +128,7 @@ function recordedEntry(file: Receipt, url: string): ArchiveEntry | undefined {
   }
 }
 
-export function archiveSelection(raw: string): ArchiveSelection {
+export function archiveSelection(raw: string, allowHosted: boolean = false): ArchiveSelection {
   let data: Input;
   try {
     data = JSON.parse(raw.replace(/^\uFEFF/, '')) as Input;
@@ -157,13 +150,31 @@ export function archiveSelection(raw: string): ArchiveSelection {
       }
     }
   } else if (data && data.version === 1 && Array.isArray(data.items) && !data.downloads && data.items.length <= 10000) {
+    const remote = allowHosted && data.items.some((r: OriginRecord) => !!r && !!r.object);
+    const paths = new Set<string>();
     for (const row of data.items) {
-      selection.add(portableEntry(row));
+      if (!remote) {
+        selection.add(portableEntry(row));
+        continue;
+      }
+      if (row && row.allowExport === false) {
+        selection.omitted++;
+        continue;
+      }
+      try {
+        const id = (selection.hosted.length + 1).toString(16).padStart(32, '0');
+        const file = new HostedEntry(row, id);
+        if (paths.has(file.path)) throw new Error('重复文件');
+        paths.add(file.path);
+        selection.hosted.push(file);
+      } catch (_) {
+        throw new Error('请检查 HTTPS 清单，文件记录不完整、重复或混用了本地路径');
+      }
     }
   } else {
     throw new Error('请选择工作台 0.4.1 任务报告或本地成品清单');
   }
-  if (!selection.entries.length) throw new Error('没有可核对的成品。请确认任务已完成并包含文件校验值');
+  if (!selection.entries.length && !selection.hosted.length) throw new Error('没有可核对的成品。请确认任务已完成并包含文件校验值');
   return selection;
 }
 

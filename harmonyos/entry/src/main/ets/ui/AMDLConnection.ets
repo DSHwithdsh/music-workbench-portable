@@ -7,9 +7,17 @@ export struct AMDLConnection {
   @Require @Param model: Workspace;
   @Require @Param downloads: Downloads;
   @Local pin: string = '';
+  @Local address: string = '';
+  @Local token: string = '';
+
+  private reset(): void {
+    this.pin = '';
+    this.address = '';
+    this.token = '';
+  }
 
   aboutToDisappear(): void {
-    this.pin = '';
+    this.reset();
   }
 
   private submit(): void {
@@ -17,6 +25,34 @@ export struct AMDLConnection {
     const code = this.pin;
     this.pin = '';
     this.downloads.pair(code);
+  }
+
+  private direct(): void {
+    if (!this.address.trim() || this.model.picking || this.downloads.reading) return;
+    const token = this.token;
+    this.token = '';
+    this.downloads.selectHosted(this.address, token);
+  }
+
+  @Builder
+  directInputs() {
+    TextInput({ text: this.address, placeholder: '文件服务目录，如 https://music.example.com/files/' })
+      .id('originAddress').fontSize(15).height(40).maxLength(1024).borderRadius(10)
+      .backgroundColor($r('app.color.canvas')).fontColor($r('app.color.ink')).caretColor($r('app.color.accent'))
+      .enableAutoFill(false).onChange((value: string) => {
+        if (value !== this.address) this.token = '';
+        this.address = value;
+      })
+    Row({ space: 12 }) {
+      TextInput({ text: this.token, placeholder: '访问令牌（可选，仅本次连接使用）' }).id('originBearer')
+        .type(InputType.Password).maxLength(4096).fontSize(15).height(40).layoutWeight(1).borderRadius(10)
+        .showPasswordIcon(false).enableAutoFill(false).copyOption(CopyOptions.None)
+        .backgroundColor($r('app.color.canvas')).fontColor($r('app.color.ink')).caretColor($r('app.color.accent'))
+        .onChange((value: string) => { this.token = value; }).onSubmit(() => this.direct())
+      Action({ label: '核对可下载歌曲', primary: true, available: !!this.address.trim() && !this.model.picking,
+        run: () => this.direct() })
+    }.width('100%')
+    Caption({ value: '确认地址属于自己的文件服务。这里无需 Apple 账号或密码。' })
   }
 
   build() {
@@ -32,24 +68,29 @@ export struct AMDLConnection {
         Column({ space: 14 }) {
           Row({ space: 10 }) {
             SymbolGlyph($r('sys.symbol.folder')).fontSize(23).fontColor([$r('app.color.accent')])
-            Heading({ title: '导入已有下载' })
+            Heading({ title: this.downloads.hosted ? '直连 HTTPS 文件源' : '导入已有下载' })
             Blank()
-            InfoBadge({ text: '本机可用' })
+            InfoBadge({ text: '无需配对' })
           }.width('100%')
-          Text('选取 Windows 或 Mac 版 logs 中的任务报告，或工作台成品清单。再选择音频所在目录，核对文件后即可选歌。')
-            .fontSize(15).lineHeight(23).fontColor($r('app.color.muted'))
+          if (!this.downloads.hosted) {
+            Text('选择 Windows 或 Mac 版的任务报告，再选本地成品目录。已有 HTTPS 文件服务也可直接打开工作台的远程清单。')
+              .fontSize(15).lineHeight(23).fontColor($r('app.color.muted'))
+          }
           Row({ space: 10 }) {
-            Action({ label: this.downloads.reportCount ? '更换任务报告' : '选择任务报告',
+            Action({ label: this.downloads.reportCount ? '更换报告或清单' : '选择任务报告或清单',
               primary: !this.downloads.reportCount && !this.downloads.fingerprint,
-              available: !this.model.picking && !this.downloads.actions && !this.downloads.pairing,
-              run: () => { this.pin = ''; this.model.chooseArchive(false); } })
+              available: !this.model.picking && !this.downloads.actions && !this.downloads.pairing && !this.downloads.reading,
+              run: () => { this.reset(); this.model.chooseArchive(false); } })
             if (this.downloads.reading) {
               Action({ label: '取消核对', run: () => this.downloads.cancelRead() })
-            } else if (this.downloads.reportCount) {
+            } else if (this.downloads.reportCount && !this.downloads.hosted) {
               Action({ label: '选择成品目录', primary: true, available: !this.model.picking && !this.downloads.actions,
                 run: () => { this.model.chooseArchive(true); } })
             }
           }.width('100%')
+          if (this.downloads.hosted && !this.downloads.reading) {
+            this.directInputs()
+          }
           if (this.downloads.message && this.downloads.reportMode) {
             Text(this.downloads.message).id('archiveMessage').fontSize(14).lineHeight(21)
               .fontColor(this.downloads.failure ? $r('app.color.danger') : $r('app.color.muted'))
@@ -67,8 +108,8 @@ export struct AMDLConnection {
             .fontSize(15).lineHeight(24).fontColor($r('app.color.muted'))
           Row({ space: 12 }) {
             Action({ label: this.downloads.fingerprint ? '更换连接文件' : '选择连接文件',
-              primary: false, available: !this.model.picking && !this.downloads.pairing && !this.downloads.actions,
-              run: () => { this.pin = ''; this.model.chooseConnection(); } })
+              primary: false, available: !this.model.picking && !this.downloads.pairing && !this.downloads.actions && !this.downloads.reading,
+              run: () => { this.reset(); this.model.chooseConnection(); } })
             if (this.downloads.fingerprint) {
               Column({ space: 4 }) {
                 Text('指纹  ' + this.downloads.fingerprint).fontSize(15).fontWeight(FontWeight.Medium)
@@ -95,7 +136,7 @@ export struct AMDLConnection {
         }.width('100%').padding(20).alignItems(HorizontalAlign.Start).borderRadius(15)
         .backgroundColor($r('app.color.surface'))
         Row({ space: 12 }) {
-          Text('两种来源任选一种。搜索 Apple 曲库或处理本地文件可以跳过。')
+          Text('选择一种下载来源即可。搜索 Apple 曲库或处理本地文件可以跳过。')
             .fontSize(14).lineHeight(22).fontColor($r('app.color.muted')).layoutWeight(1)
           Action({ label: '使用指南', run: () => { this.model.guide = 1; } })
         }.width('100%')

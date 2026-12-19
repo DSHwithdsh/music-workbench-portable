@@ -74,7 +74,7 @@ export struct DownloadPage {
       this.sourcePicker()
       Blank()
       if (!this.model.compact) {
-        Caption({ value: (this.downloads.local ? '本机 · ' : '已连接 · ') + this.downloads.count.toString() + ' 首' +
+        Caption({ value: (this.downloads.local ? '本机 · ' : this.downloads.hosted ? 'HTTPS · ' : '已连接 · ') + this.downloads.count.toString() + ' 首' +
           (this.downloads.reportSkipped ? ' · 跳过 ' + this.downloads.reportSkipped.toString() + ' 项' : '') })
       }
       Action({ label: '断开', available: !this.downloads.unfinished && !this.downloads.pairing && !this.downloads.busy && !this.downloads.reading,

@@ -1,8 +1,7 @@
 import { util } from '@kit.ArkTS';
 import { hash } from '@kit.CoreFileKit';
-import { BusinessError, deviceInfo } from '@kit.BasicServicesKit';
-import { http } from '@kit.NetworkKit';
-import { rcp } from '@kit.RemoteCommunicationKit';
+import { BusinessError } from '@kit.BasicServicesKit';
+import { Https, Reply } from './Https';
 import { availabilityCounts, BLOCK_SIZE, privateHost, Reference, ServiceItem, ServicePage, servicePage } from '../core/Catalog';
 
 interface PublicIdentity { protocol: number; host: string; ca: string; pin: string; }
@@ -26,30 +25,6 @@ export interface RemoteTask {
   problem: string;
 }
 
-class Reply {
-  status: number;
-  body: ArrayBuffer;
-  range: string;
-  tag: string;
-  type: string;
-  constructor(status: number, body: ArrayBuffer, range: string, tag: string, type: string) {
-    this.status = status;
-    this.body = body;
-    this.range = range;
-    this.tag = tag;
-    this.type = type;
-  }
-}
-
-function field(headers: Record<string, string>, name: string): string {
-  for (const key of Object.keys(headers)) {
-    if (key.toLowerCase() === name && typeof headers[key] === 'string') return headers[key];
-  }
-  return '';
-}
-function single(value: string | string[] | undefined): string {
-  return typeof value === 'string' ? value : (value && value.length === 1 ? value[0] : '');
-}
 function stringOf(payload: ArrayBuffer): string {
   return util.TextDecoder.create('utf-8').decodeToString(new Uint8Array(payload));
 }
@@ -84,12 +59,10 @@ export interface DownloadSource {
 export class AMDLClient implements DownloadSource {
   readonly endpoint: string;
   readonly fingerprint: string;
-  private trust: PublicIdentity;
+  private net: Https;
   private token: string = '';
   private expires: number = 0;
   private closed: boolean = false;
-  private calls: Set<http.HttpRequest> = new Set<http.HttpRequest>();
-  private legacy?: rcp.Session;
 
   constructor(data: ArrayBuffer) {
     let info: PublicIdentity;
@@ -103,7 +76,7 @@ export class AMDLClient implements DownloadSource {
       info.ca.length > 4096 || typeof info.pin !== 'string' || !/^[A-Za-z0-9+/]{43}=$/.test(info.pin)) {
       throw new Error('请选择 Music 工作台下载服务生成的连接文件');
     }
-    this.trust = info;
+    this.net = new Https(info.ca, info.pin);
     this.endpoint = info.host + ':17890';
     const digest = hash.createHash('sha256');
     digest.update(data);
@@ -118,10 +91,7 @@ export class AMDLClient implements DownloadSource {
     this.closed = true;
     this.token = '';
     this.expires = 0;
-    this.calls.forEach((req: http.HttpRequest) => { req.destroy(); });
-    this.calls.clear();
-    this.legacy?.close();
-    this.legacy = undefined;
+    this.net.close();
   }
 
   async disconnect(): Promise<void> {
@@ -135,60 +105,6 @@ export class AMDLClient implements DownloadSource {
       }
     }
     this.close();
-  }
-
-  // maxRedirects first appeared in net.http at API 23. On older PCs RCP
-  // explicitly disables redirects instead of silently dropping that option.
-  private async earlier(url: string, post: boolean, headers: Record<string, string>, body: string): Promise<Reply> {
-    if (!canIUse('SystemCapability.Collaboration.RemoteCommunication')) {
-      throw new Error('当前系统缺少安全连接组件，请升级系统');
-    }
-    try {
-      if (!this.legacy) this.legacy = rcp.createSession();
-      const config: rcp.Configuration = {
-        transfer: { autoRedirect: false, timeout: { connectMs: 4000, transferMs: 16000 } },
-        proxy: 'no-proxy',
-        security: {
-          remoteValidation: { content: this.trust.ca },
-          certificatePinning: { kind: 'public-key', publicKeyHash: this.trust.pin, hashAlgorithm: 'SHA-256' }
-        }
-      };
-      const fields: rcp.RequestHeaders = {};
-      for (const key of Object.keys(headers)) fields[key] = headers[key];
-      const req = new rcp.Request(url, post ? 'POST' : 'GET', fields, body || undefined, undefined, undefined, config);
-      const reply = await this.legacy.fetch(req);
-      return new Reply(reply.statusCode, reply.body ?? new ArrayBuffer(0), single(reply.headers['content-range']),
-        single(reply.headers['etag']), single(reply.headers['content-type']));
-    } catch (error) {
-      if (this.closed) throw new Error('连接已结束');
-      throw error as Error;
-    }
-  }
-
-  private async send(url: string, post: boolean, headers: Record<string, string>, body: string, limit: number): Promise<Reply> {
-    if (deviceInfo.sdkApiVersion < 23) return this.earlier(url, post, headers, body);
-    const options: http.HttpRequestOptions = {
-      method: post ? http.RequestMethod.POST : http.RequestMethod.GET, header: headers,
-      caData: this.trust.ca, certificatePinning: { publicKeyHash: this.trust.pin, hashAlgorithm: 'SHA-256' },
-      usingCache: false, usingProxy: false, usingProtocol: http.HttpProtocol.HTTP1_1,
-      connectTimeout: 4000, readTimeout: 16000, maxLimit: limit, expectDataType: http.HttpDataType.ARRAY_BUFFER
-    };
-    if (deviceInfo.sdkApiVersion >= 23) options.maxRedirects = 0;
-    if (body) options.extraData = body;
-    const req = http.createHttp();
-    this.calls.add(req);
-    try {
-      const response = await req.request(url, options);
-      const names = response.header as Record<string, string>;
-      const bytes = response.result instanceof ArrayBuffer ? response.result as ArrayBuffer : new ArrayBuffer(0);
-      return new Reply(response.responseCode, bytes, field(names, 'content-range'), field(names, 'etag'),
-        field(names, 'content-type'));
-    } catch (error) {
-      if (this.closed) throw new Error('连接已结束');
-      throw error as Error;
-    } finally {
-      if (this.calls.delete(req)) req.destroy();
-    }
   }
 
   private async request(path: string, post: boolean, payload: string = '', key: string = '',
@@ -209,7 +125,7 @@ export class AMDLClient implements DownloadSource {
     const limit = remote ? BLOCK_SIZE + 1024 : 512 * 1024;
     let result: Reply;
     try {
-      result = await this.send('https://' + this.endpoint + '/api/v1/' + path, post, headers, payload, limit);
+      result = await this.net.send('https://' + this.endpoint + '/api/v1/' + path, post, headers, payload, limit);
     } catch (err) {
       const code = (err as BusinessError).code;
       if ([2300060, 2300090, 1007900060, 1007900090].includes(code)) throw new Error('证书或公钥不匹配，请重新选择连接文件');

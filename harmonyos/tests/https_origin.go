@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"crypto/rand"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/binary"
 	"encoding/json"
 	"encoding/pem"
@@ -45,7 +46,8 @@ func tone(seconds int) []byte {
 }
 
 func main() {
-	if len(os.Args) != 2 || os.Mkdir(os.Args[1], 0700) != nil {
+	anonymous := len(os.Args) == 3 && os.Args[2] == "--anonymous-loopback"
+	if (!anonymous && len(os.Args) != 2) || os.Mkdir(os.Args[1], 0700) != nil {
 		panic("choose a new temporary folder")
 	}
 	save := func(name string, b []byte) {
@@ -61,7 +63,8 @@ func main() {
 	var interrupted atomic.Bool
 	var fullStarts atomic.Int32
 	handler := func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != "GET" || r.Header.Get("Authorization") != "Bearer "+secret || !strings.HasPrefix(r.URL.Path, prefix) {
+		auth := r.Header.Get("Authorization")
+		if r.Method != "GET" || (!anonymous || auth != "") && auth != "Bearer "+secret || !strings.HasPrefix(r.URL.Path, prefix) {
 			w.WriteHeader(401)
 			return
 		}
@@ -105,6 +108,8 @@ func main() {
 	server := httptest.NewTLSServer(http.HandlerFunc(handler))
 	defer server.Close()
 	save("test.pem", pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: server.Certificate().Raw}))
+	pin := sha256.Sum256(server.Certificate().RawSubjectPublicKeyInfo)
+	save("pin", []byte(base64.StdEncoding.EncodeToString(pin[:])))
 	save("address", []byte(server.URL+prefix))
 	var items []map[string]any
 	for i, name := range list {

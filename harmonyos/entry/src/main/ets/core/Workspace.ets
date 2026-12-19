@@ -419,7 +419,7 @@ export class Workspace {
   }
 
   async chooseConnection(): Promise<void> {
-    if (!this.context || this.picking || this.downloads.connected || this.downloads.pairing) return;
+    if (!this.context || this.picking || this.downloads.connected || this.downloads.pairing || this.downloads.reading) return;
     this.picking = true;
     try {
       const uris = await choose(this.context, false, 'amdl');

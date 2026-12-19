@@ -230,6 +230,24 @@ function validField(text: string, pattern: RegExp): boolean {
   return typeof text === 'string' && (!text || pattern.test(text));
 }
 
+export function checkSong(a: ServiceItem, seen: Set<string>, refs: Reference[]): void {
+  if (!a || typeof a.asset_id !== 'string' || !/^[0-9a-f]{32}$/.test(a.asset_id) || seen.has(a.asset_id) ||
+    !Number.isInteger(a.bytes) || a.bytes < 44 || a.bytes > MAX_AUDIO || !EXPORT_TYPES.includes(a.format) ||
+    (a.albumArtist !== undefined && typeof a.albumArtist !== 'string') ||
+    !label(a.title) || typeof a.artist !== 'string' || typeof a.album !== 'string' ||
+    !Number.isInteger(a.disc) || a.disc < 0 || a.disc > 9999 ||
+    !Number.isInteger(a.track) || a.track < 0 || a.track > 99999 ||
+    !validField(a.adamId, /^\d{1,20}$/) || !validField(a.collectionId, /^\d{1,20}$/) ||
+    !validField(a.artistId, /^\d{1,20}$/) || !validField(a.playlistId, /^pl\.[a-zA-Z0-9-]{1,100}$/) ||
+    !validField(a.country, /^[a-z]{2}$/) || !Number.isInteger(a.sampleRate) || a.sampleRate < 0 || a.sampleRate > 768000 ||
+    !Number.isInteger(a.bitDepth) || a.bitDepth < 0 || a.bitDepth > 64 ||
+    (refs.length && !refs.some((ref: Reference) => matchesReference(a, ref)))) throw new Error('服务曲目与请求不符');
+  a.title = label(a.title);
+  a.artist = label(a.artist);
+  a.album = label(a.album);
+  if (a.albumArtist !== undefined) a.albumArtist = label(a.albumArtist);
+}
+
 export function servicePage(raw: string, offset: number, refs: Reference[]): ServicePage {
   const data = JSON.parse(raw) as ServicePage;
   if (!data || !Array.isArray(data.items) || data.items.length > 50 || !Number.isInteger(data.total) ||
@@ -238,21 +256,7 @@ export function servicePage(raw: string, offset: number, refs: Reference[]): Ser
     (data.total > offset && !data.items.length)) throw new Error('服务返回的曲目列表不完整');
   const seen = new Set<string>();
   for (const a of data.items) {
-    if (!a || typeof a.asset_id !== 'string' || !/^[0-9a-f]{32}$/.test(a.asset_id) || seen.has(a.asset_id) ||
-      !Number.isInteger(a.bytes) || a.bytes < 44 || a.bytes > MAX_AUDIO || !EXPORT_TYPES.includes(a.format) ||
-      (a.albumArtist !== undefined && typeof a.albumArtist !== 'string') ||
-      !label(a.title) || typeof a.artist !== 'string' || typeof a.album !== 'string' ||
-      !Number.isInteger(a.disc) || a.disc < 0 || a.disc > 9999 ||
-      !Number.isInteger(a.track) || a.track < 0 || a.track > 99999 ||
-      !validField(a.adamId, /^\d{1,20}$/) || !validField(a.collectionId, /^\d{1,20}$/) ||
-      !validField(a.artistId, /^\d{1,20}$/) || !validField(a.playlistId, /^pl\.[a-zA-Z0-9-]{1,100}$/) ||
-      !validField(a.country, /^[a-z]{2}$/) || !Number.isInteger(a.sampleRate) || a.sampleRate < 0 || a.sampleRate > 768000 ||
-      !Number.isInteger(a.bitDepth) || a.bitDepth < 0 || a.bitDepth > 64 ||
-      (refs.length && !refs.some((ref: Reference) => matchesReference(a, ref)))) throw new Error('服务曲目与请求不符');
-    a.title = label(a.title);
-    a.artist = label(a.artist);
-    a.album = label(a.album);
-    if (a.albumArtist !== undefined) a.albumArtist = label(a.albumArtist);
+    checkSong(a, seen, refs);
     seen.add(a.asset_id);
   }
   return data;

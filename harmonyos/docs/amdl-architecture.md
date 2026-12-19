@@ -5,7 +5,7 @@
 ## 用户看到的流程
 
 1. 首次启动可以跳过指南。输入关键词选地区查 Apple 曲库，或在「下载与任务」直接查服务提供的歌曲。用户本地音乐库有独立搜索入口。
-2. 选取已核对的本机成品或连接服务后，可在 Apple 结果点「只看可下载」。客户端只发送结果的类型、地区和编号。查不到提示「未找到可下载的歌曲」。未连接时引导选择来源，网络异常时保留选择并提示重试。
+2. 选取已核对的本机成品、直连 HTTPS 文件目录或连接工作台服务后，可在 Apple 结果点「只看可下载」。客户端只发送结果的类型、地区和编号。查不到提示「未找到可下载的歌曲」。未连接时引导选择来源，网络异常时保留选择并提示重试。
 3. 勾选单曲、打开专辑或使用批量链接。下发的是当前选择。已有链接草稿保留，只有明确点「查询全部链接」才一起查询。整张专辑和歌单按可用歌曲拆分，多种音源可按格式筛选。不会把目录中缺失的音频算作已下载。
 4. 选择原文件或一种以上的输出，确认目录并开始。每首歌有独立的进度、暂停、继续、取消和失败重试。原文件通过摘要核验，转码副本使用现有的本地处理核心。点击「加入音乐库」后可试听、检查标签或归档。
 5. 安装和设置交给系统管理。用户可把输出和音乐库留在外置盘。不在外置盘失联时回落到内置音乐目录。换盘后需要复核原目录或重新选取。默认库重选会询问是否记住。
@@ -15,8 +15,9 @@
 | 位置 | 责任 | 运行条件 |
 | --- | --- | --- |
 | [AppleDirectory.ets](../entry/src/main/ets/adapters/AppleDirectory.ets) 与 [Catalog.ts](../entry/src/main/ets/core/Catalog.ts) | 明确触发的 Apple 公开目录查询、地区、类别、专辑、艺人、选择和返回、离线拆分链接 | HAP 可单独使用，公开检索需要网络 |
-| [Downloads.ets](../entry/src/main/ets/adapters/Downloads.ets) 和 [DownloadPlan.ts](../entry/src/main/ets/core/DownloadPlan.ts) | 当前草稿、查询、分页、筛选、查重、输出计划、队列、失败项 | ArkTS。用户配对后才向下载服务发请求 |
+| [Downloads.ets](../entry/src/main/ets/adapters/Downloads.ets) 和 [DownloadPlan.ts](../entry/src/main/ets/core/DownloadPlan.ts) | 当前草稿、查询、分页、筛选、查重、输出计划、队列、失败项 | ArkTS。配对后才能查询工作台服务，文件源直连在用户点击核对时才发请求 |
 | [ArchiveClient.ets](../entry/src/main/ets/adapters/ArchiveClient.ets) | 读取报告或便携清单，核对文件，提供本地检索、分段读取和校验。与 HTTPS 来源共用下载队列、转码及入库。 | 只认本次选择的成品目录。未用目录扫描代替报告。 |
+| [HostedClient.ets](../entry/src/main/ets/adapters/HostedClient.ets) 和 [Origin.ts](../entry/src/main/ets/core/Origin.ts) | 在原生应用内核对 HTTPS 清单、选歌并分段读取，与本地成品共享索引和队列 | 用户输入固定目录，可选本次连接的访问令牌，要求系统信任证书 |
 | [AMDLClient.ets](../entry/src/main/ets/adapters/AMDLClient.ets) | 连接文件、证书和公钥校验、会话和分段协议。API 23 以上使用 Network Kit，较早的系统走可禁用重定向的 RCP 分支 | 必须有实际可用的系统能力。未验证的系统不能仅看编译结果下结论 |
 | [DownloadJob.ets](../entry/src/main/ets/adapters/DownloadJob.ets) 和 [DownloadFile.ets](../entry/src/main/ets/adapters/DownloadFile.ets) | 一次只收取一首，检查输出授权、空间、字节数和 SHA-256。支持同一会话内的分段续传，成品回执和副本重试 | 由 HAP 保管文件描述符。服务不知道鸿蒙的输出路径 |
 | [core.cpp](../entry/src/main/cpp/core.cpp) 和 [metadata.cpp](../entry/src/main/cpp/metadata.cpp) | 独占创建暂存文件，检查卷和文件身份，读回校验，原样发布或转码。多值字段、封面、已有标签受保护 | C++ 与 Node-API。转码需要可用的私有临时空间，AAC / MP3 按系统编码器能力展示 |
@@ -30,7 +31,7 @@ API 20 的文档选择器允许新建文件，但模拟器拒绝清理本次创�
 
 ## 哪些工作可以在一台电脑上完成
 
-本地播放、音乐库、整理、转码、标签编辑和 Apple 公开目录操作都由原生 HAP 承担。分段下载还要有能提供成品的服务。选择已有文件来源时，**没有要求用户另备 Windows 或 Mac**。是否能只靠一台指定华为 PC 完整跑通这条路径仍要实测。
+本地播放、音乐库、整理、转码、标签编辑和 Apple 公开目录操作都由原生 HAP 承担。已有文件可以离线导入。使用带有清单的 HTTPS 文件服务时，HAP 可直接取回完整文件，**无需另一台 Windows 或 Mac，也无需在同机安装 Linux**。如需工作台配对、批量索引和来源端管理，可另行运行独立服务。真机仍待验收。
 
 [华为官方说明](https://consumer.huawei.com/cn/support/content/zh-cn16091898/)介绍的融合开发引擎提供 openEuler 虚拟化 Linux 环境。下载服务可作为普通用户程序运行，不依赖 Docker、桌面守护进程或 USB 直通。它的 Linux ARM64 可执行文件不属于原生 HAP。[系统 localhost 转发说明](https://consumer.huawei.com/cn/support/content/zh-cn16114638/)提供了同机通信的候选路径。开发机上的模拟器与独立 openEuler 虚拟机之间使用了开发转接，不能证明原生 HAP 可以直接访问实际引擎。
 

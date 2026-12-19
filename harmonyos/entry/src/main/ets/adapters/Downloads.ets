@@ -3,6 +3,7 @@ import { appendDraft, canonical, Reference, references, ServiceItem } from '../c
 import { defaultChoice, plans, trackOrder } from '../core/DownloadPlan';
 import { AMDLClient, DownloadSource } from './AMDLClient';
 import { ArchiveClient, readReport } from './ArchiveClient';
+import { HostedClient } from './HostedClient';
 import { ArchiveSelection } from '../core/Archive';
 import { delay, OutputIndex } from './DownloadFile';
 import { DownloadJob } from './DownloadJob';
@@ -25,6 +26,8 @@ export class Downloads {
   @Trace reading: boolean = false;
   @Trace reportCount: number = 0;
   @Trace reportMode: boolean = false;
+  @Trace hosted: boolean = false;
+  private loading?: HostedClient;
   @Trace reportSkipped: number = 0;
   @Trace local: boolean = false;
   private stopReading: boolean = false;
@@ -94,14 +97,17 @@ export class Downloads {
     this.fingerprint = '';
     this.endpoint = '';
     this.report = undefined;
+    this.hosted = false;
     this.reportCount = 0;
     this.status('');
     try {
       const report = await readReport(uri);
       if (this.closed) return;
       this.report = report;
-      this.reportCount = report.entries.length;
-      this.status('已读到 ' + this.reportCount.toString() + ' 份成品，请选择存放这些文件的目录');
+      this.hosted = report.hosted.length > 0;
+      this.reportCount = this.hosted ? report.hosted.length : report.entries.length;
+      this.status(this.hosted ? 'HTTPS 清单 · ' + this.reportCount.toString() + ' 首。核对时将逐首查询首字节和长度。' :
+        '已读到 ' + this.reportCount.toString() + ' 份成品，请选择存放这些文件的目录');
     } catch (error) {
       this.status(readable(error as Error, '无法读取任务报告或成品清单'), true);
     }
@@ -109,9 +115,18 @@ export class Downloads {
 
   cancelRead(): void {
     this.stopReading = true;
+    this.loading?.close();
   }
 
   async selectFolder(uri: string): Promise<void> {
+    if (!this.hosted) await this.readSource(uri, '');
+  }
+
+  async selectHosted(address: string, token: string): Promise<void> {
+    if (this.hosted) await this.readSource(address, token);
+  }
+
+  private async readSource(uri: string, token: string): Promise<void> {
     if (!this.report || this.actions || this.pairing || this.connected || this.closed || this.reading) return;
     this.reading = true;
     this.stopReading = false;
@@ -119,21 +134,33 @@ export class Downloads {
     const check = (): void => {
       if (this.closed || this.stopReading) throw new Error('核对已取消');
     };
-    let archive: ArchiveClient | undefined;
+    const total = this.reportCount;
+    const progress = (n: number): void => {
+      this.status((this.hosted ? '核对可下载歌曲 · ' : '核对文件内容 · ') + (n + 1).toString() + ' / ' + total.toString());
+    };
+    let archive: DownloadSource | undefined;
     try {
-      archive = new ArchiveClient(uri);
-      const count = await archive.load(selection, check, (n: number) => {
-        this.status('核对文件内容 · ' + (n + 1).toString() + ' / ' + selection.entries.length.toString());
-      });
+      let count = 0;
+      if (this.hosted) {
+        const remote = new HostedClient(uri, token);
+        this.loading = remote;
+        archive = remote;
+        count = await remote.load(selection.hosted, check, progress);
+      } else {
+        const local = new ArchiveClient(uri);
+        archive = local;
+        count = await local.load(selection, check, progress);
+      }
       check();
+      this.loading = undefined;
       this.client = archive;
-      this.local = true;
+      this.local = !this.hosted;
       this.connected = true;
       this.count = count;
-      this.reportSkipped = selection.omitted + selection.entries.length - count;
+      this.reportSkipped = selection.omitted + total - count;
       this.report = undefined;
       this.reportCount = 0;
-      this.config.log('已核对本地成品 · ' + count.toString() + ' 份，跳过 ' + this.reportSkipped.toString() + ' 项');
+      this.config.log((this.hosted ? '已核对 HTTPS 文件源 · ' : '已核对本地成品 · ') + count.toString() + ' 份，跳过 ' + this.reportSkipped.toString() + ' 项');
       this.status('');
       if (this.pendingSelection) await this.search(false, this.targets);
       else if (!this.links) await this.search();
@@ -142,6 +169,7 @@ export class Downloads {
       if (!this.closed) this.status(this.stopReading ? '核对已取消，未写入文件' :
         readable(error as Error, '无法核对文件，请检查成品目录'), !this.stopReading);
     } finally {
+      this.loading = undefined;
       this.reading = false;
     }
   }
@@ -150,6 +178,7 @@ export class Downloads {
     if (this.connected || this.pairing || this.actions || this.reading) return;
     const next = new AMDLClient(data);
     this.reportMode = false;
+    this.hosted = false;
     this.report = undefined;
     this.reportCount = 0;
     this.pending?.close();
@@ -431,8 +460,10 @@ export class Downloads {
     const client = this.client;
     this.client = undefined;
     const local = this.local;
+    const hosted = this.hosted;
     this.local = false;
     this.reportMode = false;
+    this.hosted = false;
     this.reportSkipped = 0;
     this.count = 0;
     this.fingerprint = '';
@@ -443,12 +474,13 @@ export class Downloads {
       if (client) await client.disconnect();
     } finally {
       this.actions = false;
-      this.config.log(local ? '已断开本地成品目录' : '下载服务已断开');
+      this.config.log(local ? '已断开本地成品目录' : hosted ? '已断开 HTTPS 文件源' : '下载服务已断开');
     }
   }
 
   close(): void {
     this.closed = true;
+    this.loading?.close();
     this.report = undefined;
     this.pending?.close();
     this.client?.close();

@@ -88,6 +88,14 @@
 
 [ArchiveClient](../entry/src/main/ets/adapters/ArchiveClient.ets) 使用本机目录描述符，不打开端口，也不产生配对码。支持单份至多 16 MiB、10000 个成品的任务报告或带 SHA-256 的第 1 版本地清单。原始报告允许在所选目录内依次匹配去掉旧盘符和上层目录后的路径后缀。便携清单只认精确相对路径。任何一种都须先核对文件 SHA-256 和音频格式。只读取选定目录内的常规文件，逐层拒绝符号链接、隐藏目录及标签备份。路径、校验值不符或与源歌曲编号冲突的项目跳过。每一块读取重新检查目录及文件身份，暂停后不保留源文件句柄，发布前再检查已接收内容。关闭即清空本次来源，无自动重新授权。
 
+## 原生直连 HTTPS 文件目录
+
+原生客户端可直接读取与 `--write-origin-catalog` 相同的第 1 版清单。选定文件中的 `items[].object` 必须为未编码的相对对象名，`allowExport` 必须为真，要求 SHA-256、字节数、标题和音频格式。额外的 URL、信任配置和凭据字段不会用于连接。不支持在同一份直连清单中混入本机路径。服务端及本机导入仍分别使用既有格式。
+
+客户端单独接收用户填写的 HTTPS 基址。当前接受标准域名或点分十进制 IPv4、可选端口和目录，不支持带账号、查询和片段的地址、短域名或 IPv6 字面量。逐段编码对象名。系统证书验证，禁止重定向。仅在本次会话中使用可选的文件服务访问令牌。每段使用 HTTP GET、`Accept-Encoding: identity` 和单段 `Range`，检查 206、`Content-Range` 和实际长度。响应规则见 [RFC 9110](https://www.rfc-editor.org/rfc/rfc9110.html#name-206-partial-content)。开发依据为 [Network Kit HTTP](https://developer.huawei.com/consumer/cn/doc/harmonyos-references/js-apis-http)、[RCP](https://developer.huawei.com/consumer/cn/doc/harmonyos-references/remote-communication-rcp) 和配套 SDK 声明。
+
+应用在点击「核对可下载歌曲」时按清单逐首取首字节。403、404、410 略过，401 提示检查令牌。超时、证书、长度、状态码等异常不产生部分索引。核对完成后检索在本机进行，Apple 查询词和编号不会发给文件源。下载中来源变化在读取或校验时提示。直连不发送配对、任务和回执请求，队列在客户端维护。此模式与带配对协议的独立服务可以分别使用。
+
 ## 服务端 HTTPS 来源检查
 
 `--probe-origin` 只在操作者明确选择后于建立索引阶段执行。使用固定 HTTPS 前缀和清单内对象，请求 `Range: bytes=0-0`，要求 206、准确的 `Content-Range`、原始编码以及恰好 1 字节。来源返回 401、403、404 或 410 时略过对象。网络错误、错误长度、重定向及其他异常使本次检查失败。全部不可用不会启动空服务。清单内容、上游链接及上游凭据不在响应中。

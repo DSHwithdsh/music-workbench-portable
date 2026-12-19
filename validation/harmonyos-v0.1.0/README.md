@@ -13,7 +13,7 @@
 ## 分项记录
 
 - [当前主应用 · 引导、Apple 曲库、批量下载、续传、取消和本地处理](amdl.md) · [音频摘要](amdl-media.json)
-- [导入旧下载](archive-local.md) · [两端任务报告](amdl-reports.md) · [HTTPS 断点续传和文件核验](https-downloads.md) · [独立更新提醒](updates.md)
+- [原生 HAP 公网直连和两秒样例](direct.md) · [导入旧下载](archive-local.md) · [两端任务报告](amdl-reports.md) · [HTTPS 断点续传和文件核验](https-downloads.md) · [独立更新提醒](updates.md)
 - [早期独立 openEuler 服务与 API 26 模拟器联合验证](companion.md) · [真机复测步骤](../../harmonyos/tests/companion/README.md)
 - [两个正式版的 35 个 Python 函数与 openEuler ARM64 原版离线测试](reuse.md)
 - [工具链与三方库交叉编译](toolchain.md) · [API 20 分轮测试](emulator-20.md) · [API 26 分轮测试](emulator-26.md)
