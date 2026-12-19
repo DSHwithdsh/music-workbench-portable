@@ -12,6 +12,8 @@
 
 ## 分项记录
 
+- [Navidrome · 分库查询、收藏、评分、歌单和本机保存](navidrome.md)
+
 - [当前主应用 · 引导、Apple 曲库、批量下载、续传、取消和本地处理](amdl.md) · [音频摘要](amdl-media.json)
 - [原生 HAP 公网直连和两秒样例](direct.md) · [导入旧下载](archive-local.md) · [两端任务报告](amdl-reports.md) · [HTTPS 断点续传和文件核验](https-downloads.md) · [独立更新提醒](updates.md)
 - [早期独立 openEuler 服务与 API 26 模拟器联合验证](companion.md) · [真机复测步骤](../../harmonyos/tests/companion/README.md)

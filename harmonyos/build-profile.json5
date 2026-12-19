@@ -13,6 +13,19 @@
             "useNormalizedOHMUrl": true
           }
         }
+      },
+      {
+        "name": "navidrome",
+        "compileSdkVersion": "26.0.0",
+        "compatibleSdkVersion": "6.0.0(20)",
+        "targetSdkVersion": "26.0.0",
+        "runtimeOS": "HarmonyOS",
+        "buildOption": {
+          "strictMode": {
+            "caseSensitiveCheck": true,
+            "useNormalizedOHMUrl": true
+          }
+        }
       }
     ],
     "buildModeSet": [
@@ -24,7 +37,10 @@
     {
       "name": "entry",
       "srcPath": "./entry",
-      "targets": [{ "name": "default", "applyToProducts": ["default"] }]
+      "targets": [
+        { "name": "default", "applyToProducts": ["default"] },
+        { "name": "navidrome", "applyToProducts": ["navidrome"] }
+      ]
     }
   ]
 }

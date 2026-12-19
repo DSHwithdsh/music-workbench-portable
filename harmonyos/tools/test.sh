@@ -26,6 +26,8 @@ fi
 python3 tests/theme.py
 python3 tests/test_staging.py
 node "$tsc" --strict --skipLibCheck --target ES2020 --module commonjs --outDir "$out/rules" entry/src/main/ets/core/*.ts
+node "$tsc" --strict --skipLibCheck --target ES2020 --module commonjs --outDir "$out/navidrome" entry/src/navidrome/ets/optional/NavProtocol.ts
+node tests/navidrome.mjs "$out/navidrome"
 node tests/releases.mjs "$out/rules"
 node tests/origin.mjs "$out/rules"
 if [[ -n "${MWB_REFERENCE_ROOT:-}" ]]; then

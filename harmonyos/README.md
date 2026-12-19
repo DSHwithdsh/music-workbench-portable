@@ -23,6 +23,18 @@
 
 [上游源码核查](docs/amdl-source-analysis.md) · [架构与限制](docs/amdl-architecture.md) · [接口约定](docs/task-api.md) · [本轮测试](../validation/harmonyos-v0.1.0/amdl.md)
 
+## 可选的 Navidrome
+
+默认安装包不含 Navidrome 客户端，下载和本地曲库统计可独立运行。需要连接自己的服务器时，使用同一应用的选装构建。在「扩展中心」开启 Navidrome，填写 HTTPS 主页地址和新建的 Navidrome API 密钥。连接后先以只读方式浏览。开启「允许修改」后可以更改收藏、评分或将一首歌加入现有歌单。离开该页断开连接，下次仍需手动连接。
+
+如选择「保存连接」，工作台在本机系统保险箱内保存一组地址和密钥。要清除，请断开后点「移除连接」并确认。再关闭扩展开关即可停用。如需移除程序代码，换回默认构建。两个构建使用相同包名，不能并排安装，换包前请备份应用数据。参见[选装说明和验收](../validation/harmonyos-v0.1.0/navidrome.md)。
+
+```sh
+cd harmonyos
+MWB_PRODUCT=navidrome bash tools/build.sh
+MWB_PRODUCT=navidrome MWB_BUILD_MODE=app bash tools/build.sh
+```
+
 ## 当前可用
 
 - 原生窗口有七页，支持跟随系统、红白浅色和红黑深色。Ctrl+1 到 Ctrl+7 切换页面，Ctrl+O 添加文件，Ctrl+Shift+O 扫描目录，Ctrl+P 播放或暂停。[两套主题实拍](../validation/harmonyos-v0.1.0/screenshots.md)
@@ -34,7 +46,7 @@
 
 ## 已知边界
 
-目前下载来源包括本机已有成品、直连 HTTPS 文件和独立的工作台服务。Apple 公共目录能检索和展示曲目，尚未接通账户登录、Wrapper 和从 Apple 取得整首音频。Navidrome、SFTP、SMB 和更新下载单独验收。早期[独立实验](tests/companion/README.md)与本次主应用使用的服务不是同一协议。
+目前下载来源包括本机已有成品、直连 HTTPS 文件和独立的工作台服务。Apple 公共目录能检索和展示曲目，尚未接通账户登录、Wrapper 和从 Apple 取得整首音频。Navidrome 为选装模块，SFTP、SMB 和更新下载仍待接入。早期[独立实验](tests/companion/README.md)与本次主应用使用的服务不是同一协议。
 
 两代 PC 模拟器仅使用合成数据。真机签名、扬声器实际听感、USB 热插拔、折叠形态、锁屏长任务和手机实际碰传仍需实体设备。大文件需要预留内置临时空间和目标目录空间。输出复制被强行中止后，请按任务记录检查未完成副本。
 

@@ -1,3 +1,4 @@
+import { HAS_NAVIDROME, NavidromePanel } from 'entry/ets/optional/Navidrome';
 import { Workspace } from '../core/Workspace';
 import { duration, fileSize } from '../core/Library';
 import { FormatCount, Statistics } from '../core/Statistics';
@@ -78,16 +79,13 @@ export struct ExtensionsPage {
   build() {
     Scroll() {
       Column({ space: 14 }) {
+        if (HAS_NAVIDROME) {
+          NavidromePanel()
+        }
         this.localStatistics()
-        Column({ space: 10 }) {
-          Row({ space: 12 }) {
-            Heading({ title: 'Navidrome' })
-            InfoBadge({ text: '待接入' })
-          }.width('100%')
-          Text('服务器连接、歌单、文件同步和助手配对暂未开放。本版本不接收账号或密钥。')
-            .fontSize(14).lineHeight(22).fontColor($r('app.color.muted'))
-        }.width('100%').padding(20).backgroundColor($r('app.color.surface')).borderRadius(16)
-        .alignItems(HorizontalAlign.Start)
+        if (!HAS_NAVIDROME) {
+          NavidromePanel()
+        }
         Caption({ value: '仅启用随应用安装的内置模块。Windows 和 macOS 扩展包无法直接装入。' })
       }.width('100%').alignItems(HorizontalAlign.Start)
     }.width('100%').layoutWeight(1).align(Alignment.TopStart)

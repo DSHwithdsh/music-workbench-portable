@@ -49,21 +49,26 @@ if [[ -n "${MWB_BUILD_ROOT:-}" ]]; then
   root="$external/project"
 fi
 
+product="${MWB_PRODUCT:-default}"
+case "$product" in
+  default|navidrome) ;;
+  *) echo "Set MWB_PRODUCT to default or navidrome." >&2; exit 2 ;;
+esac
 cd "$root"
 python3 tools/prepare.py "$@"
 python3 tools/build_media.py
 ohpm install --all
-hap=entry/build/default/outputs/default/entry-default-unsigned.hap
+hap="entry/build/$product/outputs/$product/entry-$product-unsigned.hap"
 case "${MWB_BUILD_MODE:-debug}" in
   debug)
-    hvigorw --mode module -p module=entry@default -p product=default \
+    hvigorw --mode module -p module="entry@$product" -p product="$product" \
       -p buildMode=debug assembleHap --no-daemon
-    python3 tools/check_hap.py "$hap"
+    python3 tools/check_hap.py "$hap" --product "$product"
     ;;
   app)
-    hvigorw --mode project -p product=default -p buildMode=release assembleApp --no-daemon
-    app="build/outputs/default/${root##*/}-default-unsigned.app"
-    python3 tools/check_hap.py "$hap" --app "$app"
+    hvigorw --mode project -p product="$product" -p buildMode=release assembleApp --no-daemon
+    app="build/outputs/$product/${root##*/}-$product-unsigned.app"
+    python3 tools/check_hap.py "$hap" --product "$product" --app "$app"
     printf '%s\n' "$root/$app"
     ;;
   *)

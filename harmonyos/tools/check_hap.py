@@ -38,7 +38,7 @@ def dependencies(data, name):
     return needed
 
 
-def check(path, release=False):
+def check(path, release=False, product='default'):
     with zipfile.ZipFile(path) as hap:
         assert hap.testzip() is None
         names = hap.namelist()
@@ -54,7 +54,12 @@ def check(path, release=False):
         assert module["mainElement"] == "EntryAbility"
         assert {p["name"] for p in module["requestPermissions"]} == {
             "ohos.permission.INTERNET", "ohos.permission.FILE_ACCESS_PERSIST", "ohos.permission.PREPARE_APP_TERMINATE"}
-        assert len(hap.read("ets/modules.abc")) > 1024
+        code = hap.read("ets/modules.abc")
+        assert len(code) > 1024
+        for marker in (b'musicworkbench.navidrome.v1', b'getOpenSubsonicExtensions', b'apiKeyAuthentication',
+                       b'getMusicFolders', b'getStarred2', b'songIdToAdd'):
+            assert (marker in code) == (product == "navidrome"), ("wrong extension payload", marker)
+        assert b'BEGIN CERTIFICATE-----\nMI' not in code, "test certificate in application code"
         assert {n for n in names if n.endswith(".so")} == {"libs/arm64-v8a/" + lib for lib in BUNDLED}
         for name in BUNDLED:
             linked = dependencies(hap.read("libs/arm64-v8a/" + name), name)
@@ -71,14 +76,14 @@ def check(path, release=False):
           hashlib.sha256(path.read_bytes()).hexdigest())
 
 
-def check_app(path, hap):
+def check_app(path, hap, product):
     with zipfile.ZipFile(path) as bundle:
         assert bundle.testzip() is None
-        assert sorted(bundle.namelist()) == ["entry-default.hap", "pac.json", "pack.info"]
+        assert sorted(bundle.namelist()) == [f"entry-{product}.hap", "pac.json", "pack.info"]
         # Hvigor pretty-prints pack.info again in the embedded HAP. Compare
         # both JSON structures and every other member byte for byte.
         pack = json.loads(bundle.read("pack.info"))
-        with zipfile.ZipFile(io.BytesIO(bundle.read("entry-default.hap"))) as inner, zipfile.ZipFile(hap) as standalone:
+        with zipfile.ZipFile(io.BytesIO(bundle.read(f"entry-{product}.hap"))) as inner, zipfile.ZipFile(hap) as standalone:
             assert inner.testzip() is None
             assert sorted(inner.namelist()) == sorted(standalone.namelist())
             assert inner.read("pack.info") == bundle.read("pack.info")
@@ -94,7 +99,7 @@ def check_app(path, hap):
         assert entry["mainAbility"] == "EntryAbility" and entry["deviceType"] == ["2in1"]
         assert entry["apiVersion"]["compatible"] == 20 and entry["apiVersion"]["target"] == 26
         assert entry["distro"]["deliveryWithInstall"] and not entry["distro"]["installationFree"]
-        assert pack["packages"][0]["name"] == "entry-default"
+        assert pack["packages"][0]["name"] == f"entry-{product}"
     print("PC APP", path.stat().st_size, hashlib.sha256(path.read_bytes()).hexdigest())
 
 
@@ -104,7 +109,8 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("hap", type=Path)
     parser.add_argument("--app", type=Path, help="Check a release HAP and its matching unsigned APP")
+    parser.add_argument("--product", choices=("default", "navidrome"), default="default")
     args = parser.parse_args()
-    check(args.hap, release=args.app is not None)
+    check(args.hap, release=args.app is not None, product=args.product)
     if args.app:
-        check_app(args.app, args.hap)
+        check_app(args.app, args.hap, args.product)
