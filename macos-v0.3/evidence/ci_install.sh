@@ -19,7 +19,7 @@ if [[ $1 == coexist ]]; then
   echo "8455b935d65b9d281d6e8d77f343a37d2db6845fb3509d16abfa3bf10488f185  $work/old.dmg" | shasum -a 256 -c -
   hdiutil attach -readonly -nobrowse -mountpoint "$work/disk" "$work/old.dmg"
   sudo ditto "$work/disk/MusicWorkbench.app" "$old"
-  hdiutil detach "$work/disk"
+  python3 -I evidence/eject_test_image.py "$work/disk"
   mkdir -p "$MUSIC_WORKBENCH_ROOT"
   echo '{"output":"synthetic-040"}' > "$MUSIC_WORKBENCH_ROOT/settings.json"
   check_old() {
@@ -36,8 +36,8 @@ hdiutil attach -readonly -nobrowse -mountpoint "$work/disk" "../dist/$disk"
 hdiutil attach -readonly -nobrowse -mountpoint "$work/runtime" "$work/disk/MusicWorkbench.app/Contents/Resources/WorkbenchRuntime.dmg"
 zipfile="$work/runtime.zip"
 ditto -c -k --keepParent "$work/runtime/MusicWorkbench.app" "$zipfile"
-hdiutil detach "$work/runtime"
-hdiutil detach "$work/disk"
+python3 -I evidence/eject_test_image.py "$work/runtime"
+python3 -I evidence/eject_test_image.py "$work/disk"
 sha=$(shasum -a 256 "$zipfile" | cut -d' ' -f1)
 echo "$sha" > "$out/zip-sha256.txt"
 dir=$(python build_local_installer.py "$zipfile" --sha256 "$sha" --output "$work")

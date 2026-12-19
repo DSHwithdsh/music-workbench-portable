@@ -59,7 +59,7 @@ elif [[ $1 == share ]]; then
     mkdir "$work/disk"
     hdiutil attach -readonly -nobrowse -mountpoint "$work/disk" "build/qa-artifact/dist/$disk"
     ditto "$work/disk/MusicWorkbench.app" "$work/MusicWorkbench.app"
-    hdiutil detach "$work/disk"
+    python3 -I evidence/eject_test_image.py "$work/disk"
     codesign --verify --deep --strict "$work/MusicWorkbench.app"
     set -- "$@" --executable "$work/MusicWorkbench.app/Contents/MacOS/MusicWorkbench"
   fi

@@ -220,7 +220,7 @@ jobs:
           mkdir "$RUNNER_TEMP/candidate"
           hdiutil attach -readonly -nobrowse -mountpoint "$RUNNER_TEMP/candidate" "$disk"
           ditto "$RUNNER_TEMP/candidate/MusicWorkbench.app" "$RUNNER_TEMP/MusicWorkbench.app"
-          hdiutil detach "$RUNNER_TEMP/candidate"
+          python3 -I "$GITHUB_WORKSPACE/macos-v0.3/evidence/eject_test_image.py" "$RUNNER_TEMP/candidate"
           codesign --verify --deep --strict "$RUNNER_TEMP/MusicWorkbench.app"
           entry="$RUNNER_TEMP/MusicWorkbench.app/Contents/MacOS/MusicWorkbench"
           out="$GITHUB_WORKSPACE/macos-v0.3/build/reports"
@@ -426,7 +426,7 @@ jobs:
           mkdir "$RUNNER_TEMP/installed"
           hdiutil attach -readonly -nobrowse -mountpoint "$RUNNER_TEMP/installed" "$disk"
           ditto "$RUNNER_TEMP/installed/MusicWorkbench.app" dist/MusicWorkbench.app
-          hdiutil detach "$RUNNER_TEMP/installed"
+          python3 -I evidence/eject_test_image.py "$RUNNER_TEMP/installed"
           hdiutil create -size 2g -type SPARSE -fs ExFAT -volname MWREPLAY "$RUNNER_TEMP/update.sparseimage"
           hdiutil attach -nobrowse "$RUNNER_TEMP/update.sparseimage"
           test -d /Volumes/MWREPLAY
@@ -556,7 +556,7 @@ jobs:
             test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$plist")" = '401.1'
           done
           echo "WORKBENCH_SYSTEM_APP=$system_app" >> "$GITHUB_ENV"
-          hdiutil detach "$mount"
+          python3 -I "$GITHUB_WORKSPACE/source/macos-v0.3/evidence/eject_test_image.py" "$mount"
           test ! -e "$mount/MusicWorkbench.app"
           test -z "$(find "$app" -type l -print)"
           WORKBENCH_TEST_APP="$app" WORKBENCH_SYSTEM_APP="$system_app" \
