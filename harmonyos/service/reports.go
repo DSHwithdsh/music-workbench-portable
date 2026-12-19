@@ -213,13 +213,22 @@ func (lib *library) readReports(paths []string, original string) error {
 	return nil
 }
 
-// An offline handoff contains only relative paths, hashes and stable references.
-// Re-read titles, artwork and other tags on the receiving computer.
-func (lib *library) writeCatalog(name string) error {
+// Local handoffs need only relative paths, hashes and references. A remote
+// listing also needs the metadata and size before the first file request.
+func (lib *library) writeCatalog(name string, remote bool) error {
 	out := manifest{Version: 1}
 	for _, a := range lib.tracks {
 		if a.digest == "" || !safeRelative(a.relative) {
 			return errors.New("仅可导出已校验的本地成品")
+		}
+		if remote {
+			if !safeObject(a.relative) {
+				return errors.New("文件名含有容易混淆的网址转义，无法生成 HTTPS 对象名称")
+			}
+			out.Items = append(out.Items, manifestItem{
+				metadata: a.metadata, Object: a.relative, SHA256: a.digest, Export: true,
+			})
+			continue
 		}
 		out.Items = append(out.Items, manifestItem{
 			metadata: metadata{SongID: a.SongID, AlbumID: a.AlbumID, ArtistID: a.ArtistID, Playlist: a.Playlist, Country: a.Country},

@@ -23,8 +23,8 @@ const codeLifetime = 120 * time.Second
 
 type config struct {
 	collections, reports                                            []string
-	reportRoot, writeCatalog                                        string
-	check                                                           bool
+	reportRoot, writeCatalog, writeOrigin                           string
+	check, probeOrigin                                              bool
 	host, link, folder, artifacts, manifest, httpsOrigin, tokenFile string
 }
 
@@ -33,10 +33,16 @@ func loadLibrary(c config) (*library, error) {
 	if c.artifacts != "" && c.manifest != "" || len(c.reports) > 0 && (c.artifacts != "" || c.manifest != "") {
 		return nil, errors.New("任务报告、事件文件和授权清单只能选一种")
 	}
-	if len(c.reports) == 0 && (c.reportRoot != "" || c.writeCatalog != "") || len(c.reports) > 0 && c.folder == "" {
+	if len(c.reports) == 0 && (c.reportRoot != "" || c.writeCatalog != "" || c.writeOrigin != "") || len(c.reports) > 0 && c.folder == "" {
 		return nil, errors.New("请同时指定任务报告 --report 和成品目录 --share")
 	}
-	if c.writeCatalog != "" && (len(c.collections) > 0 || c.check) {
+	if c.writeCatalog != "" && c.writeOrigin != "" {
+		return nil, errors.New("请一次生成一种清单")
+	}
+	if c.probeOrigin && c.httpsOrigin == "" {
+		return nil, errors.New("请为 --probe-origin 指定 HTTPS 文件来源")
+	}
+	if (c.writeCatalog != "" || c.writeOrigin != "") && (len(c.collections) > 0 || c.check) {
 		return nil, errors.New("写入成品清单时请勿附加 --check 或 --collection")
 	}
 	if c.tokenFile != "" && c.httpsOrigin == "" || c.httpsOrigin != "" && c.manifest == "" {
@@ -109,10 +115,16 @@ func loadLibrary(c config) (*library, error) {
 		}
 		err = lib.importFile(path)
 	}
+	if err == nil && c.probeOrigin {
+		err = lib.probeOrigin(context.Background())
+	}
 	if err == nil && len(lib.tracks) == 0 {
 		err = errors.New("未找到可下载的音频，请检查目录、格式和清单")
 	}
 	if err != nil {
+		if lib.upstream != nil {
+			lib.upstream.client.CloseIdleConnections()
+		}
 		if lib.root != nil {
 			lib.root.Close()
 		}
@@ -139,14 +151,26 @@ func start(c config) error {
 	if lib.upstream != nil {
 		defer lib.upstream.client.CloseIdleConnections()
 	}
+	if c.writeOrigin != "" {
+		c.writeCatalog = c.writeOrigin
+	}
+	if c.probeOrigin {
+		fmt.Printf("已向指定来源逐项核对首字节和文件长度，未提供 %d 份。完整内容在保存前校验。\n", lib.unavailable)
+	} else if lib.upstream != nil {
+		fmt.Println("远程文件仅按清单列出，未联网检查。可加 --probe-origin 核对可读性。")
+	}
 	if c.writeCatalog != "" || c.check {
 		if c.writeCatalog != "" {
-			if err := lib.writeCatalog(c.writeCatalog); err != nil {
+			if err := lib.writeCatalog(c.writeCatalog, c.writeOrigin != ""); err != nil {
 				return err
 			}
-			fmt.Println("已新建成品清单。仅在自己的设备间传递清单和相对路径不变的音频。")
+			if c.writeOrigin != "" {
+				fmt.Println("已新建 HTTPS 文件清单，未上传音频。请核对服务器上的相对位置。")
+			} else {
+				fmt.Println("已新建成品清单。仅在自己的设备间传递清单和相对路径不变的音频。")
+			}
 		}
-		fmt.Printf("检查完成 · 可用 %d 份 · 跳过 %d 项。未启动网络服务。\n", len(lib.tracks), lib.ignored)
+		fmt.Printf("检查完成 · 索引 %d 份 · 跳过 %d 项。未启动网络服务。\n", len(lib.tracks), lib.ignored)
 		return nil
 	}
 	addr := net.JoinHostPort(c.host, port)
@@ -205,6 +229,8 @@ func main() {
 	})
 	flag.StringVar(&c.reportRoot, "report-root", "", "报告中原来的输出根目录，迁移 Windows 或 macOS 成品时使用")
 	flag.StringVar(&c.writeCatalog, "write-catalog", "", "从任务报告新建便携成品清单并退出，不启动服务")
+	flag.StringVar(&c.writeOrigin, "write-origin-catalog", "", "从本地已校验成品离线生成 HTTPS 文件清单，不传送文件")
+	flag.BoolVar(&c.probeOrigin, "probe-origin", false, "启动时逐项读取 HTTPS 文件首字节，略过来源明确不提供的项目")
 	flag.BoolVar(&c.check, "check", false, "只检查文件和索引并退出，不启动服务")
 	flag.StringVar(&c.manifest, "catalog", "", "仅共享清单里明确允许导出的资料")
 	flag.StringVar(&c.httpsOrigin, "origin", "", "仅用于清单内远程对象的固定 HTTPS 前缀")

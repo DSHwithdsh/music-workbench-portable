@@ -116,10 +116,10 @@ func TestReportSelectionAndRelocation(t *testing.T) {
 	}
 	check(lib)
 	dest := filepath.Join(parent, "catalog.json")
-	if err := lib.writeCatalog(dest); err != nil {
+	if err := lib.writeCatalog(dest, false); err != nil {
 		t.Fatal(err)
 	}
-	if lib.writeCatalog(dest) == nil {
+	if lib.writeCatalog(dest, false) == nil {
 		t.Fatal("overwrote catalog")
 	}
 	b, err := os.ReadFile(dest)

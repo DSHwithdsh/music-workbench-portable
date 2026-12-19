@@ -395,7 +395,7 @@ func TestRemoteRightsAndRanges(t *testing.T) {
 		t.Fatal("missing origin permission")
 	}
 	orig.token = "temporary"
-	if _, code := orig.get(context.Background(), a, 0, 100); code != 502 {
+	if _, code := orig.get(context.Background(), a, 0, 100); code != 404 {
 		t.Fatal("missing source")
 	}
 	a.remote = "合成 #1.wav"

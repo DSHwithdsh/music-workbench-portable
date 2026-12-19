@@ -75,6 +75,7 @@ type library struct {
 	tracks      []*asset
 	index       map[string]*asset
 	ignored     int
+	unavailable int
 }
 type requestFilter struct {
 	Term       string `json:"term"`
@@ -477,7 +478,7 @@ func (lib *library) load(in io.Reader) error {
 		}
 		var e error
 		switch {
-		case row.Object != "" && row.Path == "" && lib.upstream != nil && safeRelative(row.Object) && !strings.Contains(row.Object, "%") && digestPattern.MatchString(row.SHA256):
+		case row.Object != "" && row.Path == "" && lib.upstream != nil && safeObject(row.Object) && digestPattern.MatchString(row.SHA256):
 			e = lib.add(&asset{listing: listing{metadata: row.metadata}, remote: row.Object, digest: row.SHA256})
 		case row.Path != "" && row.Object == "":
 			e = lib.localChecked(row.Path, row.metadata, row.SHA256, nil)

@@ -91,3 +91,25 @@ CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -buildvcs=false -o "$HO
 ```
 
 在支持竞态检测的开发主机上另跑 `go test -race -count=1 ./...`。运行上游兼容性测试见[源码核查](../docs/amdl-source-analysis.md)。接口细节见[任务协议](../docs/task-api.md)。
+
+## 直接用已有的 HTTPS 文件服务
+
+如果服务器里的文件与原工作台成品按相同的相对路径存放，可从任务报告离线生成 HTTPS 对象清单，免去手填音频信息、文件大小和校验值。
+
+```sh
+./mwb-amdl-linux-arm64 --share /media/Music --report ./task.json \
+  --report-root 'D:\音乐 Out' --write-origin-catalog ./hosted.json
+```
+
+文件名必须和服务器对象名一致。用原始文件名，包括中文、空格、`#`、`&` 和普通的 `%`。不要预先编码路径。看起来已编码的 `%2F` 等名称会被拒绝。清单含标题、音频信息、相对位置和校验值，应自行保管。生成清单不会上传文件、创建网站或向来源发请求。
+
+把下面的示例域名替换为自己的固定 HTTPS 地址。第一次可加 `--check`，只检查不监听。
+
+```sh
+./mwb-amdl-linux-arm64 --catalog ./hosted.json \
+  --origin https://media.example.invalid/music/ --probe-origin --check
+```
+
+- `--probe-origin` 会向每个远程对象请求第一个字节并核对服务器返回的文件总长度。来源明确不提供的条目会略过。如果全部不可用、遇到网络错误、重定向、服务器不支持正确的单段读取或长度不一致，则停止并提示检查。去掉 `--check` 后可使用通过此检查的清单启动服务。
+- 默认只读清单。未加 `--probe-origin` 时，检索命中表示清单包含该项，实际可读性在下载时确认。启用后，检索反映启动检查时的情况。来源变化后请重新启动服务。
+- 来源要求访问令牌时，可加 `--origin-token-file` 指向私有文本文件。只使用文件服务为此用途发放的凭据。令牌不会发给工作台客户端。首次检查不会下载整首歌，实际保存前仍会回读并校验全部内容。暂时断网可在同一会话中重试。更换服务或关闭应用后需重新选择。

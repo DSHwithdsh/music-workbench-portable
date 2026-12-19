@@ -329,7 +329,10 @@ export class DownloadJob {
     this.disposed = true;
     this.canRetry = false;
     this.removable = true;
-    if (this.state === '取消中') this.state = '已取消';
+    if (this.state === '取消中') {
+      this.state = '已取消';
+      this.message = this.products.length ? '已保存的文件保留' : '';
+    }
     await this.cleanup();
     if (this.task && this.client.active && !this.needsAck) await this.command('cancel').catch(() => {});
   }
