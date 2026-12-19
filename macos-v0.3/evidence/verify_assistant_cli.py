@@ -10,7 +10,7 @@ import tempfile
 from verify_navidrome import Client, digest, encode
 
 
-def exercise(executable, server, work, component, music):
+def exercise(executable, server, work, component, music, *, worker_executable=None):
     assert __debug__ and os.getenv("RUNNER_ENVIRONMENT") == "github-hosted" and sys.platform == "darwin"
     from extension_host import Store
     from music_core import Settings
@@ -21,7 +21,7 @@ def exercise(executable, server, work, component, music):
     store = Store(app)
     store.install(Path(component).read_bytes())
     store.enable()
-    client = Client(store)
+    client = Client(store, worker_executable)
     proc = None
     try:
         key = client.connect(server, "QA management", "")

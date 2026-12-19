@@ -24,6 +24,17 @@ if [[ $1 == features ]]; then
   python evidence/check_assistant.py
   python evidence/check_navidrome_features.py "$work/navidrome" "$MUSIC_WORKBENCH_FFMPEG"
   python evidence/check_navidrome_features.py "$work/navidrome" "$MUSIC_WORKBENCH_FFMPEG" --ssh
+elif [[ $1 == packaged ]]; then
+  export MUSIC_WORKBENCH_FFMPEG="$(python -c 'import imageio_ffmpeg; print(imageio_ffmpeg.get_ffmpeg_exe())')"
+  export MUSIC_WORKBENCH_ROOT="$work/desktop-fixture"
+  archive="$work/navidrome_0.65.0_darwin_arm64.tar.gz"
+  mv "$work/server.tar.gz" "$archive"
+  (cd dist && shasum -a 256 -c mw-nd-*.zip.sha256 mw-ext-*.zip.sha256)
+  ditto -x -k dist/mw-nd-*.zip "$work/独立 助手"
+  cli="$work/独立 助手/mw-nd-assistant-1.0.0-macos-arm64/mw-nd-assistant"
+  codesign --verify --strict "$cli"
+  python -u evidence/verify_packaged_service.py --assistant "$cli" --component dist/mw-ext-*.zip \
+    --archive "$archive" --app dist/MusicWorkbench.app --output build/reports/packaged-service.json
 elif [[ $1 == managed ]]; then
   (cd build/assistant && shasum -a 256 -c mw-nd-*.zip.sha256)
   ditto -x -k build/assistant/mw-nd-*.zip "$work/独立 助手"
