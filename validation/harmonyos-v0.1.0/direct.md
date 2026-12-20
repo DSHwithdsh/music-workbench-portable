@@ -1,5 +1,7 @@
 # 原生 HAP 直连 HTTPS 下载
 
+2026-12-20 新增[3 分 12 秒整曲复测](full-track.md)和[整曲清单](https://raw.githubusercontent.com/DSHwithdsh/music-workbench-portable/3859ba67e141c691a24a939607727261cb4199fc/validation/harmonyos-v0.1.0/http-source/full.json)。下面保留最初的两秒样例和手动指定目录的方法。
+
 2026-12-19 UTC。用相同的未签名 release HAP 在两台官方 PC 模拟器上从项目公开仓库实测。此路径**不启动工作台服务、Linux 或 Wrapper**。仅访问自制的两秒合成音阶。Apple 的公开目录查询和从 Apple 服务器取得完整曲目是另两项能力。
 
 ## 直接粘贴一条链接

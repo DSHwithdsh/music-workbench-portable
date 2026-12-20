@@ -53,6 +53,7 @@ type metadata struct {
 	Rate        int    `json:"sampleRate"`
 	Bits        int    `json:"bitDepth"`
 	Size        int64  `json:"bytes"`
+	DurationMS  int64  `json:"durationMs,omitempty"` // Expected song length, independent of the offered file.
 }
 type listing struct {
 	metadata
@@ -221,7 +222,7 @@ func (lib *library) add(a *asset) error {
 	a.AlbumArtist = clean(a.AlbumArtist)
 	if len(lib.tracks) >= maxEntries || a.Title == "" || !allowedFormat[a.Format] ||
 		a.Size < 44 || a.Size > maxBytes || a.Disc < 0 || a.Disc > 9999 || a.Track < 0 || a.Track > 99999 ||
-		a.Rate < 0 || a.Rate > 768000 || a.Bits < 0 || a.Bits > 64 ||
+		a.Rate < 0 || a.Rate > 768000 || a.Bits < 0 || a.Bits > 64 || !validDuration(a.DurationMS) ||
 		(a.Country != "" && !region.MatchString(a.Country)) ||
 		(a.Playlist != "" && !playlistID.MatchString(a.Playlist)) {
 		return errors.New("音频信息或条目数量无效")
@@ -384,6 +385,7 @@ type amItem struct {
 		AlbumArtist string `json:"albumArtistName"`
 		Disc        int    `json:"discNumber"`
 		Track       int    `json:"trackNumber"`
+		DurationMS  int64  `json:"durationInMillis"`
 	} `json:"attributes"`
 	Relationships struct {
 		Artists struct {
@@ -407,6 +409,11 @@ type event struct {
 	Position int    `json:"position"`
 }
 
+func validDuration(ms int64) bool {
+	// Zero means absent. Values in JSON must be exact integers on the ArkTS side.
+	return ms >= 0 && ms <= (1<<53)-1
+}
+
 func (lib *library) events(in io.Reader) error {
 	lines := bufio.NewScanner(in)
 	lines.Buffer(make([]byte, 65536), 16<<20)
@@ -423,6 +430,7 @@ func (lib *library) events(in io.Reader) error {
 		a := ev.Track.Attributes
 		m := metadata{SongID: ev.Track.ID, Title: a.Name, Artist: a.Artist, Album: a.Album, Track: a.Track, Disc: a.Disc, AlbumID: ev.Album.ID, Playlist: ev.Playlist.ID}
 		m.AlbumArtist = a.AlbumArtist
+		m.DurationMS = a.DurationMS
 		if m.AlbumArtist == "" && ev.Album.ID != "" {
 			m.AlbumArtist = ev.Album.Attributes.Artist
 		}

@@ -16,7 +16,17 @@ hdc shell aa start -a EntryAbility -b io.github.dshwithdsh.musicworkbench
 
 首次可以跳过引导。工作台和设置放在内置盘，音乐库和输出位置可选择已授权的外置盘。
 
-## 试一首合成音乐
+## 不用登录就能试整曲下载
+
+打开「下载与任务 → 音乐下载 → 导入已有下载 → 通过清单链接」。粘贴下面的清单地址，令牌留空，点「读取并核对」。
+
+```text
+https://raw.githubusercontent.com/DSHwithdsh/music-workbench-portable/3859ba67e141c691a24a939607727261cb4199fc/validation/harmonyos-v0.1.0/http-source/full.json
+```
+
+选《落日回旋》，勾选「原文件」，需要时加选「ALAC · M4A」和「AAC-LC 256k」。选一个空文件夹，点「开始下载」，完成后点「加入音乐库」。整首长 3 分 12 秒。可将原文件与开发包里的 `sample/rondo.flac` 逐字节比较。样例由程序合成，下载来自项目公开目录。无需账号、额外服务或 Navidrome。
+
+## 两秒钟的快速检查
 
 「下载与任务 → 导入已有下载 → 通过清单链接」，粘贴下方链接，令牌留空，点「读取并核对」。选《四个音符》，选择原文件、FLAC 和 AAC-LC，指定新的空文件夹，开始下载。完成后点「加入音乐库」。
 

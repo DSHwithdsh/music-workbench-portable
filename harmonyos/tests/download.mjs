@@ -70,6 +70,29 @@ const filter = (items, refs = [song], offset = 0) => servicePage(JSON.stringify(
   items, total: items.length + offset, offset, unmatched: 0 }), offset, refs);
 for (const ref of [album, song, artist, playlist]) assert.deepEqual(filter([sample], [ref]).items, [sample]);
 assert.equal(filter([]).total, 0);
+const declared = { ...sample, durationMs:192000 };
+assert.equal(filter([declared]).items[0].durationMs,192000);
+for (const ms of [-1, 4.5, '180000', false, null, 2**53]) {
+  assert.throws(() => filter([{...sample, durationMs:ms}]));
+}
+assert.equal(plan.expectedDuration(sample, [song], list), 11230);
+assert.equal(plan.expectedDuration(sample, [album], list), 11230);
+assert.equal(plan.expectedDuration(sample, [artist], list), 11230);
+assert.equal(plan.expectedDuration(sample, [playlist], list), 0);
+assert.equal(plan.expectedDuration(sample, [], list), 0);
+assert.equal(plan.expectedDuration({...sample, adamId:''}, [album], list), 0);
+assert.equal(plan.expectedDuration({...sample, country:'cn'}, [song], list), 0);
+assert.equal(plan.expectedDuration({...sample, country:''}, [{...song,country:'cn'}], list), 0);
+assert.equal(plan.expectedDuration(declared, [song], list), 192000);
+assert.equal(plan.expectedDuration({...sample,durationMs:500}, [song], list), 11230);
+assert.equal(plan.expectedDuration(declared, [], []), 192000);
+for (const [actual, expected] of [[192000,192000], [190000,192000], [30000,30000], [800,800], [30000,0]]) {
+  plan.checkTrackLength(actual, expected);
+}
+for (const actual of [NaN, Infinity, 0, -1, 30000, 90000, 189999]) {
+  assert.throws(() => plan.checkTrackLength(actual,192000));
+}
+assert.throws(() => plan.checkTrackLength(30000,192000), /0:30.*3:12.*片段/);
 for (const change of [{ asset_id:'../anything' }, { format:'OTHER' }, { adamId:'0001' }, { country:'cn' },
   { bytes: 0 }, { bytes:2**33+1 }, { bytes: 2.5 }, { disc:-1 }, { track:'1' }, { title:'\u202e' },
   { sampleRate:900000 }, { bitDepth:100 }, { artistId:'bad' }]) assert.throws(() => filter([{...sample,...change}]));

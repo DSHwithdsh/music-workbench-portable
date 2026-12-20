@@ -396,7 +396,7 @@ export class Workspace {
 
   prepareDownload(refs: Reference[]): void {
     try {
-      this.downloads.prepare(refs);
+      this.downloads.prepare(refs, this.apple.rows);
       this.go(1);
     } catch (error) {
       this.notify((error as Error).message);

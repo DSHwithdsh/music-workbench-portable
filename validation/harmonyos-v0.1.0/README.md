@@ -12,6 +12,7 @@
 
 ## 分项记录
 
+- [整曲下载与播放 · 3 分 12 秒公网原件、断点续传和短片段识别](full-track.md) · [可直接粘贴的合成曲清单](https://raw.githubusercontent.com/DSHwithdsh/music-workbench-portable/3859ba67e141c691a24a939607727261cb4199fc/validation/harmonyos-v0.1.0/http-source/full.json)
 - [Navidrome 双系统装卸、在线故障和应用市场复测](extension-simulator.md) · [早期开发包与附件核对](extension-release.md) · [独立安装 Navidrome、停用与移除](extensions.md) · [双系统直连清单](direct.md)
 - [Navidrome · 分库查询、收藏、评分、歌单和本机保存](navidrome.md)
 - [当前主应用 · 引导、Apple 曲库、批量下载、续传、取消和本地处理](amdl.md) · [音频摘要](amdl-media.json)

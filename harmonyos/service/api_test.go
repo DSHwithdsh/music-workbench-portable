@@ -63,6 +63,74 @@ func fixture(t *testing.T) (*library, string, []byte) {
 	t.Cleanup(func() { lib.root.Close() })
 	return lib, filepath.Join(dir, name), src
 }
+func TestManifestDurationRoundTrip(t *testing.T) {
+	root := t.TempDir()
+	data := tone(44100)
+	save(t, filepath.Join(root, "song.wav"), data)
+	input := filepath.Join(root, "input.json")
+	record := fmt.Sprintf(`{"version":1,"items":[{"path":"song.wav","sha256":"%x","durationMs":192000,"allowExport":true}]}`, sha256.Sum256(data))
+	save(t, input, []byte(record))
+	lib, err := loadLibrary(config{folder: root, manifest: input})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer lib.root.Close()
+	// Byte integrity does not establish song length. Keep the expected
+	// duration so the client can detect the one-second file.
+	for _, remote := range []bool{false, true} {
+		out := filepath.Join(root, fmt.Sprintf("output-%t.json", remote))
+		if err := lib.writeCatalog(out, remote); err != nil {
+			t.Fatal(err)
+		}
+		content, err := os.ReadFile(out)
+		var result manifest
+		if err != nil || json.Unmarshal(content, &result) != nil || len(result.Items) != 1 ||
+			result.Items[0].DurationMS != 192000 || (result.Items[0].Object != "") != remote {
+			t.Fatalf("missing reference duration, remote=%t", remote)
+		}
+	}
+}
+
+func TestExpectedTrackDuration(t *testing.T) {
+	lib, song, _ := fixture(t)
+	root := filepath.Dir(song)
+	events := filepath.Join(root, "event-duration.jsonl")
+	// An old event has no independent reference length. Do not synthesize
+	// one from the file a client will be asked to verify.
+	before, err := json.Marshal(lib.search(requestFilter{}))
+	if err != nil || bytes.Contains(before, []byte("durationMs")) {
+		t.Fatal("duration should be optional")
+	}
+	for _, bad := range []string{"-1", "2.5", "9007199254740992"} {
+		if lib.importCollection(strings.NewReader(`{"albumData":{"id":"66","type":"albums"},"tracks":[{"id":"1234","attributes":{"durationInMillis":`+bad+`}}]}`)) == nil {
+			t.Fatal("invalid length accepted")
+		}
+	}
+	record := `AMDL_ARTIFACT::{"version":1,"path":"晚风 #1 & %.wav","track":{"id":"1234","attributes":{"durationInMillis":192000}}}`
+	save(t, events, []byte(record))
+	withLength, err := loadLibrary(config{folder: root, artifacts: events})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer withLength.root.Close()
+	for _, source := range []*library{lib, withLength} {
+		value := 30000
+		if source == lib {
+			value = 192000
+		} else if source.tracks[0].DurationMS != 192000 {
+			t.Fatal("event lost reference duration")
+		}
+		album := fmt.Sprintf(`{"albumData":{"id":"66","type":"albums"},"tracks":[{"trackData":{"id":"1234","attributes":{"durationInMillis":%d}}}]}`, value)
+		if err := source.importCollection(strings.NewReader(album)); err != nil {
+			t.Fatal(err)
+		}
+		after, err := json.Marshal(source.search(requestFilter{}))
+		if err != nil || !bytes.Contains(after, []byte(`"durationMs":192000`)) {
+			t.Fatal("missing or shortened reference duration")
+		}
+	}
+}
+
 func TestAMDLArtifactV1(t *testing.T) {
 	lib, _, _ := fixture(t)
 	if len(lib.tracks) != 1 {

@@ -184,6 +184,7 @@ export function catalogueURL(term: string, country: string, category: number, re
 
 export interface ServiceItem {
   albumArtist?: string;
+  durationMs?: number;
   asset_id: string;
   title: string;
   artist: string;
@@ -226,6 +227,10 @@ export function matchesReference(item: ServiceItem, link: Reference): boolean {
   return actual === link.id;
 }
 
+export function validExpectedDuration(value?: number): boolean {
+  return value === undefined || (Number.isSafeInteger(value) && value >= 0);
+}
+
 function validField(text: string, pattern: RegExp): boolean {
   return typeof text === 'string' && (!text || pattern.test(text));
 }
@@ -240,7 +245,7 @@ export function checkSong(a: ServiceItem, seen: Set<string>, refs: Reference[]):
     !validField(a.adamId, /^\d{1,20}$/) || !validField(a.collectionId, /^\d{1,20}$/) ||
     !validField(a.artistId, /^\d{1,20}$/) || !validField(a.playlistId, /^pl\.[a-zA-Z0-9-]{1,100}$/) ||
     !validField(a.country, /^[a-z]{2}$/) || !Number.isInteger(a.sampleRate) || a.sampleRate < 0 || a.sampleRate > 768000 ||
-    !Number.isInteger(a.bitDepth) || a.bitDepth < 0 || a.bitDepth > 64 ||
+    !Number.isInteger(a.bitDepth) || a.bitDepth < 0 || a.bitDepth > 64 || !validExpectedDuration(a.durationMs) ||
     (refs.length && !refs.some((ref: Reference) => matchesReference(a, ref)))) throw new Error('服务曲目与请求不符');
   a.title = label(a.title);
   a.artist = label(a.artist);

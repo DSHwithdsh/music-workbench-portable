@@ -1,6 +1,6 @@
 import { BusinessError } from '@kit.BasicServicesKit';
-import { appendDraft, canonical, Reference, references, ServiceItem } from '../core/Catalog';
-import { defaultChoice, plans, trackOrder } from '../core/DownloadPlan';
+import { appendDraft, canonical, RecordItem, Reference, references, ServiceItem } from '../core/Catalog';
+import { defaultChoice, expectedDuration, plans, trackOrder } from '../core/DownloadPlan';
 import { AMDLClient, DownloadSource } from './AMDLClient';
 import { ArchiveClient, readReport } from './ArchiveClient';
 import { HostedClient } from './HostedClient';
@@ -52,6 +52,7 @@ export class Downloads {
   @Trace actions: boolean = false;
   @Trace pendingSelection: number = 0;
   private targets: Reference[] = [];
+  private catalogue: RecordItem[] = [];
   private queryText: string = '';
   private querySource: string = '';
   private queryKind: string = '';
@@ -240,6 +241,7 @@ export class Downloads {
     this.busy = false;
     this.clearRows();
     this.targets = [];
+    this.catalogue = [];
     this.pendingSelection = 0;
     this.status('');
   }
@@ -251,13 +253,14 @@ export class Downloads {
 
   // Windows appends the selected links to the visible draft, but starts only the
   // current selection. An unrelated draft is never silently searched or run.
-  prepare(refs: Reference[]): void {
+  prepare(refs: Reference[], catalogue: RecordItem[]): void {
     if (!refs.length || refs.length > 50) throw new Error('一次请选择 1 到 50 项，整张专辑可以直接选专辑');
     this.draft = appendDraft(this.draft, refs);
     this.setLinks(true);
     this.showQueue = false;
     this.source = '';
     this.targets = refs.slice();
+    this.catalogue = catalogue.slice();
     this.pendingSelection = refs.length;
     if (this.connected) this.search(false, this.targets);
     else this.status('已保留所选链接，连接后只查询本次选择的内容');
@@ -382,7 +385,8 @@ export class Downloads {
       }
       try {
         plans(item, this.modes);
-        batch.push(new DownloadJob(client, item, this.modes, this.config, index));
+        batch.push(new DownloadJob(client, item, this.modes, this.config, index,
+          expectedDuration(item, this.targets, this.catalogue)));
       } catch (_) {
         unsupported++;
       }
@@ -470,6 +474,7 @@ export class Downloads {
     if (this.actions) return;
     this.actions = true;
     this.connected = false;
+    this.catalogue = [];
     this.sourceCleared?.();
     ++this.generation;
     this.busy = false;

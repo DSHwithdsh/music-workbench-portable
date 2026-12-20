@@ -18,6 +18,8 @@
 | `b760fcd` | 按当前鸿蒙标签查找 Navidrome 原生插件。独立测试程序核对公开附件与合成发布记录 |
 | `233a397` | 本地开发包工具，附源码和校验文件。干净构建实测通过。相同版本的不同构建可能使用不同的资源编号，系统分包要与主程序成套使用 |
 | `32e5912` | 开发包的分包装卸工具按清单核对 HSP 摘要，避免混用不同批次的同版本分包 |
+| `2e56e46` | Navidrome 在 API 20 / 26 上的市场安装复测。随后用此版本复现时长为 30 秒的片段被记为完整歌曲 |
+| `3859ba6` | 公开合成整曲《落日回旋》及中断测试源。可直接用固定版本的 HTTPS 清单验证 3 分 12 秒的下载 |
 
 [构建](README.md) · [开发包用法](docs/development-kit.md) · [双系统验收及包摘要](../validation/harmonyos-v0.1.0/amdl.md) · [AMDL 来源](docs/amdl-source-analysis.md) · [架构](docs/amdl-architecture.md) · [接口](docs/task-api.md) · [启动下载服务](service/README.md)
 
@@ -27,7 +29,9 @@
 
 ## 最近的实测与继续步骤
 
-优先看[Navidrome 模拟器复测](../validation/harmonyos-v0.1.0/extension-simulator.md)与[复现方法](tests/extension_probe/README.md)。开发分包可以装卸、重装，启用设置保留。两台隔离模拟器均已确认应用市场首次使用提示。API 20 市场实际读到 HSP，但未签名调试应用缺少应用标识。API 26 后台服务仍未响应。下一轮应准备同一调试证书和 Profile 签出的主包及市场分包，重新验证市场任务。鸿蒙 7 自分发插件仍需单独验证。
+先看[整曲验证、复现命令和包摘要](../validation/harmonyos-v0.1.0/full-track.md)。主程序会比较当前选中曲目的目录时长或来源声明的 `durationMs` 与实际音频。相差超过两秒且文件偏短时，不保存或复用该文件。未知时长仍无法区分完整短曲与片段。下一步优先在鸿蒙 PC 真机复测公开合成曲，再验证自有音源和实际同机服务。当前 Apple 检索能返回歌曲信息，直接取 Apple 整曲仍缺少可导出文件的来源。不要收集用户的账号密码或用试听片段代替整曲。
+
+可选扩展另见[Navidrome 模拟器复测](../validation/harmonyos-v0.1.0/extension-simulator.md)与[复现方法](tests/extension_probe/README.md)。开发分包可以装卸、重装，启用设置保留。两台隔离模拟器均已确认应用市场首次使用提示。API 20 市场实际读到 HSP，但未签名调试应用缺少应用标识。API 26 后台服务仍未响应。下一轮应准备同一调试证书和 Profile 签出的主包及市场分包，重新验证市场任务。鸿蒙 7 自分发插件仍需单独验证。
 
 1. 优先跑[公网直连样例](../validation/harmonyos-v0.1.0/direct.md)。现在可点「通过清单链接」，粘贴原始文件地址并点「读取并核对」。也支持选取文件后指定目录。样例令牌留空。验证期间关闭 HDC 端口转发。再试[旧版报告导入](../validation/harmonyos-v0.1.0/archive-local.md)和[配对服务中断重试](../validation/harmonyos-v0.1.0/https-downloads.md)。三条路径可分别使用。已复测单次选歌、多输出、小窗口及取消失败项。输入法断词时切英文输入或使用粘贴。
 2. [AAC 播放时间复测](../validation/harmonyos-v0.1.0/aac-playback.md)有独立验收脚本。新设备需确认实际编码延迟、首尾信号与扬声器播放。实际码率由系统决定。

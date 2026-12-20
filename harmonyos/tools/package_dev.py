@@ -93,12 +93,13 @@ def collect(temp, kit, args, commit):
     copy(ROOT / "docs/development-kit.md", kit / "使用说明.md")
     (kit / "COMMIT.txt").write_text(commit + "\n", encoding="ascii")
     sample = REPO / VALIDATION / "http-source"
-    copy(sample / "sample.json", kit / "sample/sample.json")
-    record = json.loads((kit / "sample/sample.json").read_text(encoding="utf-8"))["items"][0]
-    wav = "音阶 #1 & 100%.wav"
-    if record["object"] != wav or sha(sample / wav) != record["sha256"]:
-        raise ValueError("unexpected synthetic sample")
-    copy(sample / wav, kit / "sample" / wav)
+    for manifest, audio in (("sample.json", "音阶 #1 & 100%.wav"), ("full.json", "rondo.flac")):
+        copy(sample / manifest, kit / "sample" / manifest)
+        record, = json.loads((kit / "sample" / manifest).read_text(encoding="utf-8"))["items"]
+        if (record["object"] != audio or record["allowExport"] is not True or
+                (sample / audio).stat().st_size != record["bytes"] or sha(sample / audio) != record["sha256"]):
+            raise ValueError(f"unexpected synthetic sample in {manifest}")
+        copy(sample / audio, kit / "sample" / audio)
     for url, expected in ARCHIVES.values():
         name = url.rsplit("/", 1)[-1]
         dest = kit / "third-party" / name

@@ -1,10 +1,36 @@
-import { Reference, ServiceItem, canonical, matchesReference } from './Catalog';
-import { emptyEdits, transcodeStem } from './Library';
+import { RecordItem, Reference, ServiceItem, canonical, matchesReference } from './Catalog';
+import { duration, emptyEdits, transcodeStem } from './Library';
 import { preset } from './Profiles';
 
 // The Windows 0.4.1 launcher defaults to artist_album. Do not accept
 // path strings or legacy staging locations from a remote service.
 export const DOWNLOAD_LAYOUTS: string[] = ['artist_album', 'flat_album', 'flat'];
+
+// Keep catalogue durations local. A title, artist name or track number alone
+// must never associate an independent file with an Apple song.
+export function expectedDuration(item: ServiceItem, refs: Reference[], rows: RecordItem[]): number {
+  let ms = item.durationMs ?? 0;
+  if (!item.adamId || !refs.length) return ms;
+  for (const row of rows) {
+    if (row.ref.kind !== 'song' || !matchesReference(item, row.ref) || !row.durationMs) continue;
+    if (refs.some((ref: Reference) => ref.country === row.ref.country && matchesReference(item, ref) &&
+      (ref.kind === 'song' || (ref.kind === 'album' && ref.id === row.albumId) ||
+        (ref.kind === 'artist' && ref.id === row.artistId)))) {
+      ms = Math.max(ms, row.durationMs);
+    }
+  }
+  return ms;
+}
+
+// Allow up to two seconds for metadata rounding, padding and trim differences.
+// A genuine short work with its own matching duration remains valid.
+export function checkTrackLength(actual: number, expected: number): void {
+  if (!Number.isFinite(actual) || actual <= 0) throw new Error('无法核对音频时长');
+  if (actual + 2000 < expected) {
+    throw new Error('音频只有 ' + duration(actual) + '，曲目时长为 ' + duration(expected) +
+      '。可能是片段，请检查音源或版本');
+  }
+}
 
 export function storedLayout(raw: string, previous: boolean): string {
   return DOWNLOAD_LAYOUTS.includes(raw) ? raw : (previous ? 'flat' : 'artist_album');

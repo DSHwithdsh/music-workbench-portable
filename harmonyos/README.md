@@ -10,6 +10,8 @@
 
 ### 单机直连 HTTPS 文件服务
 
+**试一次整曲下载**。在「下载与任务 → 音乐下载 → 导入已有下载 → 通过清单链接」粘贴[《落日回旋》清单地址](https://raw.githubusercontent.com/DSHwithdsh/music-workbench-portable/3859ba67e141c691a24a939607727261cb4199fc/validation/harmonyos-v0.1.0/http-source/full.json)，令牌留空，点「读取并核对」。选歌后保存原文件，也可同时转为 ALAC 和 AAC。合成曲长 3 分 12 秒，无需登录或另装服务。已知曲目时长时，文件短了超过两秒会提示可能是片段。[整曲、短曲和中断恢复实测](../validation/harmonyos-v0.1.0/full-track.md)
+
 最短路径是「下载与任务 → 音乐下载 → 导入已有下载 → 通过清单链接」。粘贴 [sample.json](https://raw.githubusercontent.com/DSHwithdsh/music-workbench-portable/6a5fb383fb8cffa13e279bc4df0cdb1b8812196c/validation/harmonyos-v0.1.0/http-source/sample.json) 的 HTTPS 原始文件地址，令牌留空，点「读取并核对」。勾选《四个音符》，选择格式和输出位置后开始，完成时点「加入音乐库」。[图示和可复制的链接](../validation/harmonyos-v0.1.0/direct.md)
 
 已有本地清单时也能手动指定服务器。

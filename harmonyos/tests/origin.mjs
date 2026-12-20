@@ -52,6 +52,8 @@ for (const [type, encoding, bytes] of [['text/html', '', 30], ['text/plain', 'gz
   assert.throws(() => checkCatalogueReply(200, type, encoding, bytes));
 }
 assert.equal(hostedCatalogue(content(row)).hosted.length, 1);
+assert.equal(hostedCatalogue(content({...row, durationMs:192000})).hosted[0].song.durationMs, 192000);
+assert.throws(() => hostedCatalogue(content({...row, durationMs:'192000'})));
 assert.throws(() => hostedCatalogue(content({ ...row, object: '', path: 'a.wav' })));
 assert.throws(() => hostedCatalogue(content(row, { ...row, object: '../private' })));
 assert.throws(() => hostedCatalogue('{"version":1,"downloads":[]}'));

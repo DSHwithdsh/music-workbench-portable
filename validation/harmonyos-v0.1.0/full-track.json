@@ -1,0 +1,190 @@
+{
+  "date": "2026-12-20",
+  "device": "HarmonyOS PC official emulator, ARM64",
+  "synthetic_audio": true,
+  "apple_music_file_obtained": false,
+  "physical_device_tested": false,
+  "build_sha256": {
+    "baseline-2e56e46": {
+      "release/entry-default.hap": "cac2cda3ab6380c685fd7c1cb8113a822e530ddb6028c74a7869b1eb90a78afa",
+      "release/MusicWorkbench-default-unsigned.app": "d263e09c1701dd44d1060940b11fa934fa7c9b2445d588ef966daae2198fc23e",
+      "debug/entry-default.hap": "b2a8c073b2e03e3623084d900aee17f2b2fe7e24b1984c28af3cb5e0867a4c31",
+      "service/mwb-amdl-linux-arm64": "a4d51cdbaa2c6572cb47e8eb538053c03d0e30559f41a4dd7b1673ff4997f545"
+    },
+    "tested": {
+      "release/entry-default.hap": "a44e1e52c73bb86e5c7b6087a49e205f4b5ced789c374f3fe1360cdc80c53ee5",
+      "release/MusicWorkbench-default-unsigned.app": "9a23ceebcd2513eb34dc7a78e9f0f042abfb724e7edc4a6b86fdcd642576486b",
+      "debug/entry-default.hap": "0709c2c719eb9b5bb7709b3977f733ec379effaad473b36856bfb95ae857b9ee",
+      "service/mwb-amdl-linux-arm64": "a36481204165e660ea4f7e4d0c5cd26f0afae60377d0f02809a47d0932bb98ec"
+    }
+  },
+  "standalone_https_source_commit": "3859ba67e141c691a24a939607727261cb4199fc",
+  "tests": {
+    "api20": {
+      "system": "6.0.0.48",
+      "direct_https": {
+        "pcm_sha256": "5fe50f5f4f7af90610ddd2adf62cd0f3eb24a071743a6c2808f299c113ee34bc",
+        "products": {
+          "alac": {
+            "bytes": 3245815,
+            "sha256": "0a697b723878403ad83c34c93e868eac96166e02fbbf66624f4a0f7645940304",
+            "frames": 4233600
+          },
+          "flac": {
+            "bytes": 2193776,
+            "sha256": "8665d7bcf6ad86b27f540489ed001563c094094f809f8bf22e818ead0db597dc",
+            "frames": 4233600
+          },
+          "aac": {
+            "bytes": 2840427,
+            "sha256": "eea3cf6ba5bec0297f9b6220114c6fb01aa8addfd45ba500a0c325f6689c156e",
+            "frames": 8467200
+          }
+        },
+        "aac_timeline": {
+          "packets": 8270,
+          "delay_frames": 1024,
+          "decoded_frames": 8467456,
+          "padding_frames": 256
+        },
+        "flac_uninterrupted": {
+          "initial_ms": 0,
+          "final_ms": 192000,
+          "progress_samples": 32,
+          "last_sample_elapsed_seconds": 194.82
+        }
+      },
+      "openEuler_service": {
+        "pcm_sha256": "b08c7ec935c22b150063609b4157df2a169617b94b4e5fbea3217b60a20f5458",
+        "products": {
+          "aac": {
+            "bytes": 6281399,
+            "sha256": "af8e46381a58f40389903d81280cc74201dc9899dae2c3a788d9f6b9b45655b8",
+            "frames": 8467200
+          },
+          "flac": {
+            "bytes": 7874466,
+            "sha256": "82540fd5e981f8b56dc3c43b2f9c246dcf2cc047648d7640703c475c56071db7",
+            "frames": 8467200
+          },
+          "alac": {
+            "bytes": 9830442,
+            "sha256": "99409ad4d1564736b578b8ef944ca1e71ccedd391433748b974d8e8b1d704717",
+            "frames": 8467200
+          }
+        },
+        "aac_timeline": {
+          "packets": 8270,
+          "delay_frames": 1024,
+          "decoded_frames": 8467456,
+          "padding_frames": 256
+        },
+        "transfer": {
+          "starts": 1,
+          "successful_ranges": 38,
+          "first_byte": 0,
+          "http_503_at": 4194304,
+          "resumed_at": 4194304,
+          "last_byte": 9830441,
+          "pause_stopped_requests": true,
+          "duplicate_skipped": true
+        },
+        "seek_to_end_ms": {
+          "alac": 192000,
+          "flac": 192000,
+          "aac": 192000
+        }
+      },
+      "short_track_control": {
+        "actual_ms": 30000,
+        "rejected_expected_ms": 192000,
+        "accepted_expected_ms": 30000,
+        "products": 3,
+        "retry_did_not_change_outputs": true
+      }
+    },
+    "api26": {
+      "system": "7.0.0.107",
+      "direct_https": {
+        "pcm_sha256": "5fe50f5f4f7af90610ddd2adf62cd0f3eb24a071743a6c2808f299c113ee34bc",
+        "products": {
+          "alac": {
+            "bytes": 3245815,
+            "sha256": "0a697b723878403ad83c34c93e868eac96166e02fbbf66624f4a0f7645940304",
+            "frames": 4233600
+          },
+          "flac": {
+            "bytes": 2193776,
+            "sha256": "8665d7bcf6ad86b27f540489ed001563c094094f809f8bf22e818ead0db597dc",
+            "frames": 4233600
+          },
+          "aac": {
+            "bytes": 2840428,
+            "sha256": "2cfbd96e5fdd10651d0154a362d233d196445652b367490bd5e274cde2d79554",
+            "frames": 8467200
+          }
+        },
+        "aac_timeline": {
+          "packets": 8270,
+          "delay_frames": 1024,
+          "decoded_frames": 8467456,
+          "padding_frames": 256
+        },
+        "flac_uninterrupted": {
+          "initial_ms": 0,
+          "final_ms": 192000,
+          "progress_samples": 31,
+          "last_sample_elapsed_seconds": 193.83
+        }
+      },
+      "openEuler_service": {
+        "pcm_sha256": "b08c7ec935c22b150063609b4157df2a169617b94b4e5fbea3217b60a20f5458",
+        "products": {
+          "aac": {
+            "bytes": 6279603,
+            "sha256": "c7e4c253365acfb9ded77bbc11c28224261afaf29f5da03acf995d821d3a90f7",
+            "frames": 8467200
+          },
+          "flac": {
+            "bytes": 7874466,
+            "sha256": "82540fd5e981f8b56dc3c43b2f9c246dcf2cc047648d7640703c475c56071db7",
+            "frames": 8467200
+          },
+          "alac": {
+            "bytes": 9830442,
+            "sha256": "99409ad4d1564736b578b8ef944ca1e71ccedd391433748b974d8e8b1d704717",
+            "frames": 8467200
+          }
+        },
+        "aac_timeline": {
+          "packets": 8270,
+          "delay_frames": 1024,
+          "decoded_frames": 8467456,
+          "padding_frames": 256
+        },
+        "transfer": {
+          "starts": 1,
+          "successful_ranges": 38,
+          "first_byte": 0,
+          "http_503_at": 4194304,
+          "resumed_at": 4194304,
+          "last_byte": 9830441,
+          "pause_stopped_requests": true,
+          "duplicate_skipped": true
+        },
+        "seek_to_end_ms": {
+          "alac": 192000,
+          "flac": 192000,
+          "aac": 192000
+        }
+      },
+      "short_track_control": {
+        "actual_ms": 30000,
+        "rejected_expected_ms": 192000,
+        "accepted_expected_ms": 30000,
+        "products": 3,
+        "retry_did_not_change_outputs": true
+      }
+    }
+  }
+}

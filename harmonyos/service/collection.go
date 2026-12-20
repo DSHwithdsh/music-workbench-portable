@@ -92,7 +92,7 @@ func (lib *library) importCollection(in io.Reader) error {
 		if row.Nested != nil {
 			track = *row.Nested
 		}
-		if !decimal.MatchString(track.ID) {
+		if !decimal.MatchString(track.ID) || !validDuration(track.Attributes.DurationMS) {
 			return bad
 		}
 		if _, duplicate := positions[track.ID]; !duplicate {
@@ -118,6 +118,7 @@ func (lib *library) importCollection(in io.Reader) error {
 			}
 			textIfEmpty(&a.Artist, track.Attributes.Artist)
 			textIfEmpty(&a.Album, track.Attributes.Album)
+			a.DurationMS = max(a.DurationMS, track.Attributes.DurationMS)
 			if num := track.Attributes.Track; a.Track == 0 && num > 0 && num <= 99999 {
 				a.Track = num
 			}

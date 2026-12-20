@@ -48,6 +48,8 @@ chmod +x ./mwb-amdl-linux-arm64
 
 ## 已有 AMDL 资料
 
+若已知歌曲应有的时长，请保留成品事件、专辑或歌单中该歌曲的 `attributes.durationInMillis`。自定义清单可提供同义字段 `durationMs`，例如 3 分 12 秒填写 `192000`。服务会将这个值交给客户端。保存时若文件比歌曲应有的时长短了超过两秒，工作台会提示可能是片段。时长未知时可省略。详见[接口及限制](../docs/task-api.md#区分整曲和片段)。
+
 - 仅允许交付事件中出现的成品时，在上面命令中加 `--artifacts "/path/to/events.jsonl"`。对应 `AMDL_ARTIFACT::` 后的第 1 版记录。路径要能在当前服务的分享目录内解析。不要提供整个会话目录或调试日志。
 - 可追加 `--collection "/path/to/album.json"` 或多份专辑、歌单清单。兼容 `albumData.id`、`albumData.type` 和 `tracks[].trackData` 或直接的 `tracks[]`。它按歌曲 ID 补充关联和顺序。没有相应文件的条目不会变成下载任务。
 - 对于事件文件中的旧绝对路径，改用上面的任务报告迁移方式，或列出相对路径清单。

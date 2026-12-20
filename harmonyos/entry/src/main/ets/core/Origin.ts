@@ -54,6 +54,7 @@ export class HostedEntry {
       format: row.format, track: row.track ?? 0, disc: row.disc ?? 0, bytes: row.bytes,
       sampleRate: row.sampleRate ?? 0, bitDepth: row.bitDepth ?? 0
     };
+    if (row.durationMs !== undefined) this.song.durationMs = row.durationMs;
     checkSong(this.song, new Set<string>(), []);
   }
 }

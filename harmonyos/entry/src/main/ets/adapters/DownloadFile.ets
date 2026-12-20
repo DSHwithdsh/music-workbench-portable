@@ -3,7 +3,7 @@ import { BusinessError, deviceInfo } from '@kit.BasicServicesKit';
 import { fileIo as fs, fileUri, hash } from '@kit.CoreFileKit';
 import nativeAudio, { AudioInfo, JobOptions } from 'libworkbench.so';
 import { BLOCK_SIZE, ServiceItem } from '../core/Catalog';
-import { candidateRank, downloadFields, DownloadLayout, DownloadProof, ExportPlan } from '../core/DownloadPlan';
+import { candidateRank, checkTrackLength, downloadFields, DownloadLayout, DownloadProof, ExportPlan } from '../core/DownloadPlan';
 import { emptyEdits } from '../core/Library';
 import { preset } from '../core/Profiles';
 import { filePath, openFolder, openTrack, recheckOutput, releaseFile, walk } from './Files';
@@ -177,11 +177,13 @@ export class DownloadFile {
 
   private readonly layout: DownloadLayout;
   private readonly source: ServiceItem;
+  private readonly expectedMs: number;
   readonly index: OutputIndex;
 
-  constructor(cfg: Settings, source: ServiceItem, index: OutputIndex) {
+  constructor(cfg: Settings, source: ServiceItem, index: OutputIndex, expectedMs: number) {
     this.layout = new DownloadLayout(source, cfg.folderLayout);
     this.source = source;
+    this.expectedMs = expectedMs;
     this.index = index;
     this.fill = cfg.fillAfterDownload ? downloadFields(source) : emptyEdits();
     this.destination = cfg.output;
@@ -269,6 +271,7 @@ export class DownloadFile {
     if (stamp !== info.stamp || info.size !== file.bytes || info.format !== file.format ||
       (file.sampleRate && file.sampleRate !== info.sampleRate) || (file.bitDepth && file.bitDepth !== info.bits) ||
       info.durationMs <= 0 || !info.channels) throw new Error('下载的音频与曲目信息不符');
+    checkTrackLength(info.durationMs, this.expectedMs);
     this.info = info;
   }
 
@@ -285,7 +288,8 @@ export class DownloadFile {
     }
   }
 
-  private async product(plan: ExportPlan, name: string, check: () => void, expectedSize: number = 0): Promise<Product> {
+  private async product(plan: ExportPlan, name: string, check: () => void, expectedSize: number = 0,
+    existingSha: string = ''): Promise<Product> {
     if (!this.dir) throw new Error('请检查输出目录');
     const fd = nativeAudio.downloadChild(this.dir.fd, this.path, name);
     try {
@@ -294,6 +298,12 @@ export class DownloadFile {
       if (!st.isFile() || st.size < 44 || st.size > 16 * 1024 * 1024 * 1024 ||
         (expectedSize > 0 && expectedSize !== st.size)) throw new Error('无法确认成品文件');
       const sha = await checksum(fd, st.size, check);
+      // Older versions may have recorded a complete hash for a preview.
+      // Inspect only the actual match before treating it as an existing song.
+      if (this.expectedMs && existingSha === sha) {
+        const info = await nativeAudio.inspect(fd);
+        checkTrackLength(info.durationMs, this.expectedMs);
+      }
       if (nativeAudio.fileStamp(fd) !== stamp) throw new Error('成品文件已更改');
       return new Product(this.destination, this.identity, name, stamp, plan, sha, st.size);
     } catch (error) {
@@ -321,7 +331,7 @@ export class DownloadFile {
   private async compare(plan: ExportPlan, name: string, sha: string, size: number,
     check: () => void): Promise<Product | undefined> {
     try {
-      const product = await this.product(plan, name, check, size);
+      const product = await this.product(plan, name, check, size, sha);
       if (product.sha === sha && await product.unchanged()) return product;
     } catch (_) {
       check();

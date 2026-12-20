@@ -1,4 +1,4 @@
-import { label, matchesReference, Reference, references, ServiceItem, ServicePage } from './Catalog';
+import { label, matchesReference, Reference, references, ServiceItem, ServicePage, validExpectedDuration } from './Catalog';
 import { trackOrder } from './DownloadPlan';
 import { Track } from './Library';
 import { HostedEntry, OriginRecord } from './Origin';
@@ -17,6 +17,7 @@ export class ArchiveEntry {
   album: string = '';
   artist: string = '';
   playlist: string = '';
+  durationMs?: number;
 
   constructor(paths: string[], sha: string) {
     this.paths = paths;
@@ -82,7 +83,7 @@ function code(value?: string): boolean {
 
 function portableEntry(row: OriginRecord): ArchiveEntry | undefined {
   if (!row || row.allowExport !== true || (row.object !== undefined && row.object !== '') || !goodDigest(row.sha256) ||
-    !code(row.adamId) || !code(row.collectionId) || !code(row.artistId) ||
+    !code(row.adamId) || !code(row.collectionId) || !code(row.artistId) || !validExpectedDuration(row.durationMs) ||
     (row.playlistId !== undefined && (typeof row.playlistId !== 'string' ||
       (row.playlistId && !/^pl\.[a-zA-Z0-9-]{1,100}$/.test(row.playlistId)))) ||
     (row.country !== undefined && (typeof row.country !== 'string' || (row.country && !/^[a-z]{2}$/.test(row.country))))) {
@@ -96,6 +97,7 @@ function portableEntry(row: OriginRecord): ArchiveEntry | undefined {
   entry.album = row.collectionId ?? '';
   entry.artist = row.artistId ?? '';
   entry.playlist = row.playlistId ?? '';
+  entry.durationMs = row.durationMs;
   return entry;
 }
 
@@ -190,13 +192,15 @@ export function archiveSong(entry: ArchiveEntry, track: Track, id: string): Serv
   if (entry.song && track.info.adamId && entry.song !== track.info.adamId) {
     throw new Error('报告中的歌曲编号和文件标签不一致');
   }
-  return {
+  const item: ServiceItem = {
     asset_id: id, title: label(track.title), album: label(track.field(2)), artist: label(track.field(1)),
     albumArtist: label(track.field(3)), track: track.number(4), disc: track.number(5),
     adamId: entry.song || track.info.adamId || '', collectionId: entry.album, artistId: entry.artist,
     playlistId: entry.playlist, country: entry.country, format: track.info.format,
     sampleRate: track.info.sampleRate, bitDepth: track.info.bits, bytes: track.info.size
   };
+  if (entry.durationMs !== undefined) item.durationMs = entry.durationMs;
+  return item;
 }
 
 export function archiveCounts(songs: ServiceItem[], links: Reference[]): number[] {

@@ -231,8 +231,9 @@ func (lib *library) writeCatalog(name string, remote bool) error {
 			continue
 		}
 		out.Items = append(out.Items, manifestItem{
-			metadata: metadata{SongID: a.SongID, AlbumID: a.AlbumID, ArtistID: a.ArtistID, Playlist: a.Playlist, Country: a.Country},
-			Path:     a.relative, SHA256: a.digest, Export: true,
+			metadata: metadata{SongID: a.SongID, AlbumID: a.AlbumID, ArtistID: a.ArtistID,
+				Playlist: a.Playlist, Country: a.Country, DurationMS: a.DurationMS},
+			Path: a.relative, SHA256: a.digest, Export: true,
 		})
 	}
 	data, err := json.Marshal(out)

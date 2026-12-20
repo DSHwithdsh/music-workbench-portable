@@ -4,6 +4,8 @@
 
 ## 《落日回旋》 · 3 分 12 秒
 
+将[固定版本的清单地址](https://raw.githubusercontent.com/DSHwithdsh/music-workbench-portable/3859ba67e141c691a24a939607727261cb4199fc/validation/harmonyos-v0.1.0/http-source/full.json)粘贴到「下载与任务 → 音乐下载 → 导入已有下载 → 通过清单链接」，令牌留空。详见[完整操作和校验记录](../full-track.md)。
+
 [整曲清单](full.json)指向同目录下的 [rondo.flac](rondo.flac)。80 小节、每分钟 100 拍，最后一小节单独收尾。为减少公开样例体积，采用 22050 Hz、16 位、单声道，共 4233600 帧。直接下载需要 9 段。清单中的 `durationMs` 为 192000。
 
 在仓库根目录用 `python3 -B harmonyos/tests/full_track.py sample <新目录> <ffmpeg路径>` 可分别生成 FLAC 和清单。使用 FFmpeg 8.1.4。相同脚本的 `create` 命令用于生成本机测试的 44100 Hz 双声道 ALAC。

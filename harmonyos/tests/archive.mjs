@@ -54,6 +54,9 @@ const entry = archiveSelection(catalog({})).entries[0];
 const track = new Track('', '潮汐.flac', '隐藏的文件夹', { stamp:'test', fields:[[],['艺人'],[],['A'],['2/18'],['1'],[],[],[]],
   size:2000044, sampleRate:48000, bits:24, format:'FLAC', adamId:'902' });
 const song = archiveSong(entry, track, 'a'.repeat(32));
+assert.throws(() => archiveSelection(catalog({durationMs:-1})));
+const timed = archiveSelection(catalog({durationMs:192000})).entries[0];
+assert.equal(archiveSong(timed, track, 'a'.repeat(32)).durationMs, 192000);
 assert.equal(song.title,'潮汐');
 assert.equal(song.album,'');
 assert.equal(song.track,2);

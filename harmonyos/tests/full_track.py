@@ -116,13 +116,27 @@ def controls(directory, target, ffmpeg):
             log.write('AMDL_ARTIFACT::' + json.dumps(event, ensure_ascii=False) + '\n')
 
 
-def check(directory, output, ffmpeg, ffprobe):
-    original = directory / 'reference.wav'
-    source = directory / 'music' / OBJECT
-    with wave.open(str(original), 'rb') as ref:
-        assert ref.getparams()[:4] == (2, 2, RATE, FRAMES)
-        pcm = ref.readframes(FRAMES)
-    assert len(pcm) == FRAMES * 4
+def decode(ffmpeg, path):
+    return subprocess.check_output([ffmpeg, '-nostdin', '-v', 'error', '-xerror', '-i', path,
+                                    '-map', '0:a:0', '-f', 's16le', '-'])
+
+
+def check(directory, output, ffmpeg, ffprobe, direct=False):
+    if direct:
+        source = directory / 'rondo.flac'
+        record, = json.loads((directory / 'full.json').read_text(encoding='utf-8'))['items']
+        assert record['object'] == source.name and record['format'] == 'FLAC' and record['allowExport'] is True
+        assert record['bytes'] == source.stat().st_size and record['sha256'] == sha(source)
+        assert (record['durationMs'], record['sampleRate'], record['bitDepth']) == (192000, 22050, 16)
+        rate, channels, original_codec = 22050, 1, 'flac'
+        pcm = decode(ffmpeg, source)
+    else:
+        source = directory / 'music' / OBJECT
+        rate, channels, original_codec = RATE, 2, 'alac'
+        with wave.open(str(directory / 'reference.wav'), 'rb') as ref:
+            assert ref.getparams()[:4] == (2, 2, RATE, FRAMES)
+            pcm = ref.readframes(FRAMES)
+    assert len(pcm) == rate * 192 * channels * 2
     files = sorted(p for p in output.rglob('*') if p.is_file())
     parent = output / ARTIST / ALBUM
     assert len(files) == 3 and all(p.parent == parent for p in files), 'expected three products and no partials'
@@ -134,18 +148,26 @@ def check(directory, output, ffmpeg, ffprobe):
         codec = stream['codec_name']
         assert codec not in seen and codec in ('alac', 'flac', 'aac')
         assert path.suffix == ('.flac' if codec == 'flac' else '.m4a')
-        assert stream['sample_rate'] == str(RATE) and stream['channels'] == 2
-        assert stream['time_base'] == '1/44100' and stream['duration_ts'] == FRAMES
+        expected_rate = RATE if codec == 'aac' else rate
+        assert stream['sample_rate'] == str(expected_rate) and stream['channels'] == channels
+        assert stream['time_base'] == f'1/{expected_rate}' and stream['duration_ts'] == expected_rate * 192
         tags = {k.lower(): v for k, v in info['format']['tags'].items()}
         assert (tags['title'], tags['artist'], tags['album']) == (TITLE, ARTIST, ALBUM)
-        if codec == 'alac':
+        if codec == original_codec:
             assert path.read_bytes() == source.read_bytes()
         if codec == 'aac':
-            check_aac(ffmpeg, ffprobe, original, path, max_seconds=192)
+            if direct:
+                # The system encoder preset resamples the mono fixture to 44.1 kHz.
+                with tempfile.TemporaryDirectory() as work:
+                    ref = Path(work) / 'mono.wav'
+                    subprocess.run([ffmpeg, '-nostdin', '-v', 'error', '-xerror', '-n', '-i', source,
+                                    '-ar', str(RATE), '-c:a', 'pcm_s16le', ref], check=True)
+                    check_aac(ffmpeg, ffprobe, ref, path, max_seconds=192)
+            else:
+                check_aac(ffmpeg, ffprobe, directory / 'reference.wav', path, max_seconds=192)
         else:
             assert stream['bits_per_raw_sample'] == '16'
-            assert subprocess.check_output([ffmpeg, '-nostdin', '-v', 'error', '-xerror', '-i', path,
-                                            '-map', '0:a:0', '-f', 's16le', '-']) == pcm
+            assert decode(ffmpeg, path) == pcm
         seen[codec] = dict(bytes=path.stat().st_size, sha256=sha(path), frames=stream['duration_ts'])
     print(json.dumps(dict(pcm_sha256=hashlib.sha256(pcm).hexdigest(), products=seen), indent=2))
 
@@ -177,9 +199,9 @@ if __name__ == '__main__':
         controls(Path(sys.argv[2]), Path(sys.argv[3]), sys.argv[4])
     elif len(sys.argv) == 4 and sys.argv[1] == 'ranges':
         check_ranges(Path(sys.argv[2]), Path(sys.argv[3]))
-    elif len(sys.argv) == 6 and sys.argv[1] == 'check':
-        check(Path(sys.argv[2]), Path(sys.argv[3]), *sys.argv[4:])
+    elif len(sys.argv) == 6 and sys.argv[1] in ('check', 'check-sample'):
+        check(Path(sys.argv[2]), Path(sys.argv[3]), *sys.argv[4:], direct=sys.argv[1] == 'check-sample')
     else:
         sys.exit('full_track.py create NEW_SOURCE FFMPEG | sample NEW_SAMPLE FFMPEG | '
                  'controls SOURCE NEW_CONTROLS FFMPEG | ranges SOURCE FIXTURE_LOG | '
-                 'check SOURCE PULLED_DIRECTORY FFMPEG FFPROBE')
+                 'check SOURCE PULLED_DIRECTORY FFMPEG FFPROBE | check-sample SAMPLE PULLED_DIRECTORY FFMPEG FFPROBE')

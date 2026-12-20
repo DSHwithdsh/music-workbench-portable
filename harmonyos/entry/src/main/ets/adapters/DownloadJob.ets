@@ -44,10 +44,11 @@ export class DownloadJob {
   @Trace canRetry: boolean = false;
   @Trace clean: boolean = true;
 
-  constructor(client: DownloadSource, item: ServiceItem, modes: string[], config: Settings, index: OutputIndex) {
+  constructor(client: DownloadSource, item: ServiceItem, modes: string[], config: Settings, index: OutputIndex,
+    expectedMs: number) {
     this.file = item;
     this.client = client;
-    this.output = new DownloadFile(config, item, index);
+    this.output = new DownloadFile(config, item, index, expectedMs);
     this.outputs = plans(item, modes);
     this.config = config;
     this.skip = config.skipExisting;
