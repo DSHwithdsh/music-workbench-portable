@@ -18,7 +18,7 @@ const STEPS: Step[] = [
     note: '想听电脑里的歌？拖入音频文件，或按 Ctrl + O。', target: 0 },
   { topic: '选择来源', icon: $r('sys.symbol.arrow_down_circle'), title: '查找可下载的音频',
     first: '在「导入已有下载」选择任务报告和本地目录。也可点「通过清单链接」，粘贴 HTTPS 清单地址。',
-    second: '使用工作台下载服务时，选择连接文件，核对两边的指纹，再输入六位配对码。',
+    second: '想在这台电脑上运行下载服务？打开「本机服务设置」。已有服务可直接选择连接文件配对。',
     note: '「只看可下载」按当前来源筛选。本地成品可以离线使用。', target: 1 },
   { topic: '保存歌曲', icon: $r('sys.symbol.folder'), title: '选好格式和位置',
     first: '勾选可下载的歌曲，选「原文件」保留原音质，也可以选 FLAC、AAC 等输出格式。',

@@ -88,6 +88,10 @@ def collect(temp, kit, args, commit):
             if (item.is_absolute() or ".." in item.parts or item.suffix.lower() in forbidden or
                     any(p.startswith("._") or p in {".DS_Store", "local.properties"} for p in item.parts)):
                 raise ValueError("unexpected source snapshot member")
+    with zipfile.ZipFile(source) as archive:
+        launcher = kit / "service/start.sh"
+        launcher.parent.mkdir(exist_ok=True)
+        launcher.write_bytes(archive.read("harmonyos/service/start.sh"))
     for name in ("navidrome_module.py", "check_hap.py"):
         copy(ROOT / "tools" / name, kit / "tools" / name)
     copy(ROOT / "docs/development-kit.md", kit / "使用说明.md")

@@ -8,6 +8,31 @@ const require = createRequire(import.meta.url);
 const [dist, golden] = process.argv.slice(2);
 const catalog = require(resolve(dist, 'Catalog.js'));
 const plan = require(resolve(dist, 'DownloadPlan.js'));
+const { checkLocalEndpoint, serviceHealth, freeSpaceHint, publicLinkBody, LOCAL_SERVICE } =
+  require(resolve(dist, 'DesktopService.js'));
+const publicLine = Buffer.from('{"protocol":2,"host":"127.0.0.1","ca":"demo","pin":"demo"}\n').toString('base64');
+assert.equal(publicLinkBody(' MWB2.' + publicLine.slice(0, 60) + '\r\n' + publicLine.slice(60) + '\n'), publicLine);
+for (const line of ['000000', 'MWB2.' + publicLine + ' 指纹', 'MWB2.' + 'X'.repeat(8192),
+  'MWB2.' + publicLine.slice(0, -1), publicLine, 'https://example.invalid/a']) {
+  assert.throws(() => publicLinkBody(line));
+}
+const health = { service: 'musicworkbench-amdl', protocol: 2, block: catalog.BLOCK_SIZE };
+const managed = { ...health, desktop_session: true };
+const remote = '192.168.1.88:17890';
+checkLocalEndpoint(LOCAL_SERVICE);
+for (const endpoint of [remote, '127.0.0.1:17891', 'localhost:17890', '127.0.0.1:17890.example.org']) {
+  assert.throws(() => checkLocalEndpoint(endpoint));
+}
+assert.deepEqual(serviceHealth(JSON.stringify(health), remote, false), health);
+assert.deepEqual(serviceHealth(JSON.stringify(managed), LOCAL_SERVICE, true), managed);
+assert.throws(() => serviceHealth(JSON.stringify(managed), remote, false));
+assert.throws(() => serviceHealth(JSON.stringify(health), LOCAL_SERVICE, true));
+for (const bad of [null, { protocol: 3 }, { block: 1 }, { service: 'other' }, { desktop_session: 1 }]) {
+  assert.throws(() => serviceHealth(JSON.stringify(bad === null ? null : { ...managed, ...bad }), LOCAL_SERVICE, true));
+}
+assert.match(freeSpaceHint(-1), /无法/);
+assert.match(freeSpaceHint(1048575), /0 MiB/);
+assert.match(freeSpaceHint(1610612736), /1\.5 GiB/);
 const { appendDraft, references, shareURL, canonical, servicePage, privateHost, catalogueURL, storeRows,
   coverURL, albumSongs } = catalog;
 const url = 'https://music.apple.com/us/album/test/500?i=901&l=fr#details';
@@ -110,6 +135,8 @@ assert.equal(multi[2].name(2), '晨光 #1 & 100% (2).m4a');
 assert.equal(multi[2].bits, 16);
 assert.equal(multi[2].rate, 44100);
 assert.equal(plan.plans(alt,['original'])[0].name(1), '晨光 #1 & 100%.m4a');
+assert.deepEqual(plan.previewNames(alt, ['original', 'alac', 'flac', 'aac_256', 'aac_128']),
+  ['晨光 #1 & 100%.m4a', '晨光 #1 & 100%.flac', '晨光 #1 & 100% (2).m4a', '晨光 #1 & 100% (3).m4a']);
 assert.throws(() => plan.plans(sample, []));
 assert.throws(() => plan.plans({...sample,format:'AAC'}, ['flac']));
 assert.throws(() => plan.plans(sample, ['other']));

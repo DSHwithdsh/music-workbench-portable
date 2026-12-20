@@ -418,15 +418,16 @@ export class Workspace {
     }
   }
 
-  async chooseConnection(): Promise<void> {
+  async chooseConnection(desktop: boolean = false): Promise<void> {
     if (!this.context || this.picking || this.downloads.connected || this.downloads.pairing || this.downloads.reading) return;
     this.picking = true;
     try {
       const uris = await choose(this.context, false, 'amdl');
       if (!uris.length || this.disposed) return;
       const data = await connectionData(uris[0]);
-      if (!this.disposed) this.downloads.identify(data);
+      if (!this.disposed) this.downloads.identify(data, desktop);
     } catch (_) {
+      this.downloads.clearIdentity();
       this.downloads.reportMode = false;
       this.downloads.status('请重新选择下载服务生成的 JSON 连接文件', true);
     } finally {

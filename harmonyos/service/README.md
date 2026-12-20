@@ -2,6 +2,27 @@
 
 这是鸿蒙主应用的可选文件来源。可以直接使用一个只含自有音乐的目录、已经导出的 AMDL 文件，或一个允许下载的 HTTPS 文件源。用户不必给每首本地文件逐项填写许可。Apple 公开曲库只用于查找和查看信息。这里没有 Apple 账号登录，也不会把搜索结果中的试听片段当成整首歌。
 
+## 使用同机启动器
+
+先看[开发包说明](../docs/development-kit.md)。在开发包根目录运行以下命令，一次选择一条。源码目录没有随包程序和摘要。普通用户即可运行，切勿对来自其他人的脚本使用提权。
+
+```sh
+bash service/start.sh --check
+bash service/start.sh
+bash service/start.sh --text --share ./Music
+bash service/start.sh --share ./Music --artifacts ./events.jsonl
+bash service/start.sh --share ./Music --report ./report.json
+bash service/start.sh --share ./Music --catalog ./exports.json
+bash service/start.sh --online
+bash service/start.sh --catalog-url https://media.example.org/files/full.json --origin-token-file "$HOME/.mwb-access"
+```
+
+- `--check` 放在最前面，可组合来源参数。检查平台、个人目录、磁盘空间、启动程序摘要和实际来源。无其他参数时只使用随包测试曲，同时核对其摘要。校验可以发现不完整的开发包，仍需从可信位置取得软件及包外摘要。
+- `--online` 在终端读取直链，使用 `--catalog-url` 同一套规则。仅限不含账户、查询、片段的固定 HTTPS 链接。清单和每个对象共用一个目录前缀，远程条目使用 `object`。自动核对可读性。仅当指定服务确实要求文件访问令牌时，使用 Linux 私有目录下权限为 0600 的文件。不要把令牌放进共享目录、链接、终端历史或 HAP。
+- 启动器默认使用 `--desktop`，仅监听 127.0.0.1，最多一次配对。可写目录中生成新连接文件。只读目录自动改用 `--link-text`，可用 `--text` 主动选择。两种方式提供相同的公开信息。检查连接后仍需对照指纹，在终端上查看本次六位码。
+- 未配对 10 分钟、已连接 2 小时、收到本次断开请求或终端停止时退出。异常重启前核对本地源目录标识和可选清单或令牌文件的状态，重启最多两次。文件被移走、端口占用和输入有误时需手动处理。上次进程遭强制终止可能留下过期的公开文件，只选择当前终端指定的新文件。新的服务会话有新的证书和配对码。
+- 脚本不使用 systemctl，不修改登录环境，也不启动或关闭虚拟机。服务与引擎的生命周期分开。普通共享模式、多个旧版报告和重定位参数可直接调用下方程序。
+
 ## 先用一个目录试试
 
 开发包提供面向 openEuler ARM64 的命令行程序。先在自己的 Linux 环境准备一个仅包含可分享音频的新目录。文件夹扫描会包含子目录，使用前检查范围。请勿选择用户主目录或整块外置盘。

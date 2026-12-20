@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
@@ -91,12 +92,21 @@ func certificate(now time.Time, host string) (tls.Certificate, publicInfo, error
 	return tls.Certificate{Certificate: [][]byte{der}, PrivateKey: key, Leaf: leafCert}, info, nil
 }
 
-func publicFile(path string, info publicInfo) (string, error) {
+func publicBytes(info publicInfo) ([]byte, string, error) {
 	data, err := json.Marshal(info)
+	if err != nil {
+		return nil, "", err
+	}
+	data = append(data, '\n')
+	sum := sha256.Sum256(data)
+	return data, fmt.Sprintf("%x", sum[:10]), nil
+}
+
+func publicFile(path string, info publicInfo) (string, error) {
+	data, fingerprint, err := publicBytes(info)
 	if err != nil {
 		return "", err
 	}
-	data = append(data, '\n')
 	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0644)
 	if err != nil {
 		return "", fmt.Errorf("choose a new public file: %w", err)
@@ -109,8 +119,39 @@ func publicFile(path string, info publicInfo) (string, error) {
 	if closeErr != nil {
 		return "", closeErr
 	}
-	sum := sha256.Sum256(data)
-	return fmt.Sprintf("%x", sum[:10]), nil
+	return fingerprint, nil
+}
+
+// The text contains exactly the public file, including its final newline.
+func publicText(info publicInfo) (string, string, error) {
+	data, fingerprint, err := publicBytes(info)
+	if err != nil {
+		return "", "", err
+	}
+	return "MWB2." + base64.StdEncoding.EncodeToString(data), fingerprint, nil
+}
+
+// Only retire this invocation's generated public file. A changed or
+// replaced export is not ours to remove. Ordinary server files persist.
+func retireLink(path string, created os.FileInfo, info publicInfo) {
+	if created == nil || !created.Mode().IsRegular() {
+		return
+	}
+	current, err := os.Lstat(path)
+	expected, marshalErr := json.Marshal(info)
+	if err != nil || marshalErr != nil || !sameFile(created, current) || current.Size() != int64(len(expected)+1) {
+		return
+	}
+	file, err := os.Open(path)
+	if err != nil {
+		return
+	}
+	defer file.Close()
+	actual, err := io.ReadAll(io.LimitReader(file, current.Size()+1))
+	last, statErr := os.Lstat(path)
+	if err == nil && statErr == nil && sameFile(created, last) && bytes.Equal(actual, append(expected, '\n')) {
+		_ = os.Remove(path)
+	}
 }
 
 func serve(ctx context.Context, listener net.Listener, cert tls.Certificate, s *service) error {
@@ -121,15 +162,24 @@ func serve(ctx context.Context, listener net.Listener, cert tls.Certificate, s *
 			NextProtos: []string{"http/1.1"}},
 	}
 	done := make(chan struct{})
-	defer close(done)
+	stopped := make(chan struct{})
 	go func() {
+		defer close(stopped)
 		select {
 		case <-done:
 		case <-ctx.Done():
-			_ = srv.Close()
+			// A managed session may stop from its own disconnect handler.
+			// Let the client receive that final acknowledgement.
+			grace, cancel := context.WithTimeout(context.Background(), time.Second)
+			defer cancel()
+			if srv.Shutdown(grace) != nil {
+				_ = srv.Close()
+			}
 		}
 	}()
 	err := srv.Serve(tls.NewListener(listener, srv.TLSConfig))
+	close(done)
+	<-stopped
 	if err == http.ErrServerClosed {
 		return nil
 	}

@@ -1,0 +1,149 @@
+{
+  "duration_ms": 192000,
+  "synthetic": true,
+  "physical_device_tested": false,
+  "hdc_reverse_forward": true,
+  "api20": {
+    "openEuler_read_only_kit": {
+      "pcm_sha256": "5fe50f5f4f7af90610ddd2adf62cd0f3eb24a071743a6c2808f299c113ee34bc",
+      "products": {
+        "aac": {
+          "bytes": 2840427,
+          "sha256": "eea3cf6ba5bec0297f9b6220114c6fb01aa8addfd45ba500a0c325f6689c156e",
+          "frames": 8467200
+        },
+        "flac": {
+          "bytes": 2193776,
+          "sha256": "8665d7bcf6ad86b27f540489ed001563c094094f809f8bf22e818ead0db597dc",
+          "frames": 4233600
+        },
+        "alac": {
+          "bytes": 3245815,
+          "sha256": "0a697b723878403ad83c34c93e868eac96166e02fbbf66624f4a0f7645940304",
+          "frames": 4233600
+        }
+      }
+    },
+    "position_after_seek_ms": {
+      "flac": [
+        189075,
+        190080,
+        191082,
+        192000
+      ],
+      "alac": [
+        189110,
+        190100,
+        191115,
+        192000
+      ],
+      "aac": [
+        188972,
+        190009,
+        191015,
+        192000
+      ]
+    },
+    "openEuler_private_fixture": {
+      "pcm_sha256": "b08c7ec935c22b150063609b4157df2a169617b94b4e5fbea3217b60a20f5458",
+      "products": {
+        "aac": {
+          "bytes": 6281399,
+          "sha256": "af8e46381a58f40389903d81280cc74201dc9899dae2c3a788d9f6b9b45655b8",
+          "frames": 8467200
+        },
+        "flac": {
+          "bytes": 7874466,
+          "sha256": "82540fd5e981f8b56dc3c43b2f9c246dcf2cc047648d7640703c475c56071db7",
+          "frames": 8467200
+        },
+        "alac": {
+          "bytes": 9830442,
+          "sha256": "99409ad4d1564736b578b8ef944ca1e71ccedd391433748b974d8e8b1d704717",
+          "frames": 8467200
+        }
+      },
+      "success_ranges": 38,
+      "failure_http_status": 503,
+      "resumed_at": 4194304,
+      "last_byte": 9830441
+    }
+  },
+  "api26": {
+    "openEuler_read_only_kit": {
+      "pcm_sha256": "5fe50f5f4f7af90610ddd2adf62cd0f3eb24a071743a6c2808f299c113ee34bc",
+      "products": {
+        "aac": {
+          "bytes": 2840428,
+          "sha256": "2cfbd96e5fdd10651d0154a362d233d196445652b367490bd5e274cde2d79554",
+          "frames": 8467200
+        },
+        "flac": {
+          "bytes": 2193776,
+          "sha256": "8665d7bcf6ad86b27f540489ed001563c094094f809f8bf22e818ead0db597dc",
+          "frames": 4233600
+        },
+        "alac": {
+          "bytes": 3245815,
+          "sha256": "0a697b723878403ad83c34c93e868eac96166e02fbbf66624f4a0f7645940304",
+          "frames": 4233600
+        }
+      }
+    },
+    "position_after_seek_ms": {
+      "flac": [
+        189186,
+        190309,
+        191289,
+        192000
+      ],
+      "alac": [
+        189358,
+        190514,
+        191548,
+        192000
+      ],
+      "aac": [
+        189083,
+        190160,
+        191140,
+        192000
+      ]
+    },
+    "openEuler_private_fixture": {
+      "pcm_sha256": "b08c7ec935c22b150063609b4157df2a169617b94b4e5fbea3217b60a20f5458",
+      "products": {
+        "aac": {
+          "bytes": 6279603,
+          "sha256": "c7e4c253365acfb9ded77bbc11c28224261afaf29f5da03acf995d821d3a90f7",
+          "frames": 8467200
+        },
+        "flac": {
+          "bytes": 7874466,
+          "sha256": "82540fd5e981f8b56dc3c43b2f9c246dcf2cc047648d7640703c475c56071db7",
+          "frames": 8467200
+        },
+        "alac": {
+          "bytes": 9830442,
+          "sha256": "99409ad4d1564736b578b8ef944ca1e71ccedd391433748b974d8e8b1d704717",
+          "frames": 8467200
+        }
+      },
+      "success_ranges": 38,
+      "failure_http_status": 503,
+      "resumed_at": 4194304,
+      "last_byte": 9830441
+    }
+  },
+  "development_artifacts_sha256": {
+    "debug/entry-default.hap": "84c02b4fb0d314c751f3ddb6bedd4f5d65e43e1536918ed74431df7852d0b3ba",
+    "debug/mwbnavlocal.hsp": "a81293625dd6780d0cae432bb31fccc5e99ecb58c30c257d58acbe8ee09018c1",
+    "debug/navidrome-default.hsp": "6f6d585c4c77ac1c5c12298c404d9ffd8c16687c4829b4e7bf5a88f5b3a321b2",
+    "release/MusicWorkbench-default-unsigned.app": "b5ac3f5088a33072aac56115c09140c07b0a95dae021306e94cf014787e7f5e4",
+    "release/entry-default.hap": "bf54d7a8532e38a50b1f69416f24435b8d8b895d7fa6280671951d88d80e7e30",
+    "release/mwbnavlocal.hsp": "8cb9866a31ce18f0ce56d3823605de5015348468c4ba022a1e60f7cf2729c0ab",
+    "release/navidrome-default.hsp": "03047f9741dd2f15bb2aca358a683a0b05bac8a7264f4ce1ee2067a62c25ae9b",
+    "service/mwb-amdl-darwin-arm64": "fd5c4a749ba0d79381100306ec13bd9929527b09cc283b9bdd89bd0d437ea275",
+    "service/mwb-amdl-linux-arm64": "e67227017987c8db7de61ba54e429360de108e966dc91540e42d83dba8195034"
+  }
+}

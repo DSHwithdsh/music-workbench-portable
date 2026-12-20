@@ -76,13 +76,28 @@ func main() {
 	}
 	var interrupted atomic.Bool
 	var fullStarts atomic.Int32
+	var publicCatalog atomic.Pointer[[]byte]
 	handler := func(w http.ResponseWriter, r *http.Request) {
 		auth := r.Header.Get("Authorization")
 		if r.Method != "GET" || (!anonymous || auth != "") && auth != "Bearer "+secret || !strings.HasPrefix(r.URL.Path, prefix) {
+			if r.Method == "GET" && r.URL.Path == prefix+"catalog.json" && auth == "" && !anonymous {
+				fmt.Println("FIXTURE no delivery without file service access")
+			}
 			w.WriteHeader(401)
 			return
 		}
 		name := strings.TrimPrefix(r.URL.Path, prefix)
+		if name == "catalog.json" {
+			doc := publicCatalog.Load()
+			if doc == nil {
+				w.WriteHeader(503)
+				return
+			}
+			fmt.Println("FIXTURE served synthetic catalog")
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write(*doc)
+			return
+		}
 		if full && name != list[0] {
 			w.WriteHeader(404)
 			return
@@ -163,6 +178,7 @@ func main() {
 		panic(e)
 	}
 	save("catalog.json", manifest)
+	publicCatalog.Store(&manifest)
 	if full {
 		fmt.Printf("FIXTURE 192s %d bytes SHA256 %x\n", len(long), sha256.Sum256(long))
 	} else {

@@ -21,6 +21,8 @@ export class Downloads {
   @Trace fingerprint: string = '';
   @Trace endpoint: string = '';
   @Trace connected: boolean = false;
+  @Trace desktopSession: boolean = false;
+  @Trace desktopReady: boolean = false;
   @Trace count: number = 0;
   @Trace pairing: boolean = false;
   @Trace reading: boolean = false;
@@ -93,11 +95,8 @@ export class Downloads {
 
   beginReport(link: boolean): boolean {
     if (this.actions || this.pairing || this.connected || this.closed || this.reading) return false;
+    this.clearIdentity();
     this.reportMode = true;
-    this.pending?.close();
-    this.pending = undefined;
-    this.fingerprint = '';
-    this.endpoint = '';
     this.report = undefined;
     this.hosted = link;
     this.catalogueLink = link;
@@ -191,31 +190,61 @@ export class Downloads {
     }
   }
 
-  identify(data: ArrayBuffer): void {
-    if (this.connected || this.pairing || this.actions || this.reading) return;
+  clearIdentity(): void {
+    if (this.connected || this.pairing || this.actions || this.reading || this.closed) return;
+    this.pending?.close();
+    this.pending = undefined;
+    this.desktopReady = false;
+    this.fingerprint = '';
+    this.endpoint = '';
+    if (!this.reportMode) this.status('');
+  }
+
+  identify(data: ArrayBuffer, desktop: boolean = false): void {
+    if (this.connected || this.pairing || this.actions || this.reading || this.closed) return;
+    this.clearIdentity();
     const next = new AMDLClient(data);
     this.reportMode = false;
     this.hosted = false;
     this.catalogueLink = false;
     this.report = undefined;
     this.reportCount = 0;
-    this.pending?.close();
     this.pending = next;
     this.fingerprint = next.fingerprint;
     this.endpoint = next.endpoint;
-    this.status('请核对服务窗口显示的指纹，再输入配对码');
+    this.status(desktop ? '请先检查本机服务是否可用。检查时不会发送配对码。' : '请核对服务窗口显示的指纹，再输入配对码');
   }
 
-  async pair(pin: string): Promise<void> {
+  async checkDesktop(): Promise<void> {
     const client = this.pending;
-    if (!client || this.reading || this.pairing || this.connected || this.closed) return;
+    if (!client || this.reading || this.pairing || this.connected || this.actions || this.closed) return;
+    this.pairing = true;
+    this.desktopReady = false;
+    this.status('正在检查本机服务和连接文件…');
+    try {
+      await client.health(true);
+      if (this.closed || this.pending !== client) return;
+      this.desktopReady = true;
+      this.status('已连通本机服务。请核对终端里的指纹，再输入最新的六位配对码。');
+    } catch (error) {
+      if (!this.closed && this.pending === client) this.status(readable(error as Error), true);
+    } finally {
+      this.pairing = false;
+    }
+  }
+
+  async pair(pin: string, desktop: boolean = false): Promise<void> {
+    const client = this.pending;
+    if (!client || this.reading || this.pairing || this.connected || this.closed || (desktop && !this.desktopReady)) return;
     this.pairing = true;
     this.status('正在连接…');
     try {
-      const count = await client.pair(pin.trim());
+      const count = await client.pair(pin.trim(), desktop);
       if (this.closed || this.pending !== client) return;
       this.pending = undefined;
       this.client = client;
+      this.desktopReady = false;
+      this.desktopSession = client.desktopSession;
       this.connected = true;
       this.count = count;
       this.status('已连接 · ' + count.toString() + ' 首');
@@ -318,7 +347,7 @@ export class Downloads {
         const previous = new Set<string>(list.slice(0, start).map((i: ServiceItem) => i.asset_id));
         this.selected = this.selected.concat(defaultChoice(ordered).filter((id: string) => !previous.has(id)));
       }
-      this.status(!total ? '未找到可下载的歌曲' : (selection ? '仅查询了本次选择的 ' + refs.length.toString() + ' 项' :
+      this.status(!total ? '当前来源未找到可下载的歌曲' : (selection ? '仅查询了本次选择的 ' + refs.length.toString() + ' 项' :
         (omitted ? omitted.toString() + ' 条链接没有匹配的歌曲' : '')));
     } catch (error) {
       if (this.closed || request !== this.generation) return;
@@ -474,6 +503,8 @@ export class Downloads {
     if (this.actions) return;
     this.actions = true;
     this.connected = false;
+    this.desktopSession = false;
+    this.desktopReady = false;
     this.catalogue = [];
     this.sourceCleared?.();
     ++this.generation;
@@ -495,6 +526,10 @@ export class Downloads {
     try {
       await this.cancelAndWait();
       if (client) await client.disconnect();
+      if (!this.closed && client instanceof AMDLClient && client.desktopSession) {
+        this.status(client.disconnectConfirmed ? '本机服务已确认断开，正在退出。' :
+          '工作台已断开，未收到服务确认。如终端仍在运行，请按 Ctrl+C 停止。', !client.disconnectConfirmed);
+      }
     } finally {
       this.actions = false;
       this.config.log(local ? '已断开本地成品目录' : hosted ? '已断开 HTTPS 文件源' : '下载服务已断开');

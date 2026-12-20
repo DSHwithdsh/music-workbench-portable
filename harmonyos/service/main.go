@@ -25,11 +25,29 @@ type config struct {
 	collections, reports                                            []string
 	reportRoot, writeCatalog, writeOrigin                           string
 	check, probeOrigin                                              bool
+	desktop, linkText                                               bool
+	catalogURL                                                      string
 	host, link, folder, artifacts, manifest, httpsOrigin, tokenFile string
 }
 
 func loadLibrary(c config) (*library, error) {
 	var lib = library{index: make(map[string]*asset)}
+	if c.desktop && c.host != "127.0.0.1" {
+		return nil, errors.New("本机模式只能使用 127.0.0.1")
+	}
+	if c.linkText && !c.desktop {
+		return nil, errors.New("复制连接文本仅用于本机模式")
+	}
+	if c.catalogURL != "" {
+		if c.folder != "" || c.manifest != "" || c.artifacts != "" || len(c.reports) != 0 || c.httpsOrigin != "" {
+			return nil, errors.New("在线清单不能与本地目录、任务报告或另一个来源混用")
+		}
+		base, err := onlineBase(c.catalogURL)
+		if err != nil {
+			return nil, err
+		}
+		c.httpsOrigin = base
+	}
 	if c.artifacts != "" && c.manifest != "" || len(c.reports) > 0 && (c.artifacts != "" || c.manifest != "") {
 		return nil, errors.New("任务报告、事件文件和授权清单只能选一种")
 	}
@@ -45,7 +63,7 @@ func loadLibrary(c config) (*library, error) {
 	if (c.writeCatalog != "" || c.writeOrigin != "") && (len(c.collections) > 0 || c.check) {
 		return nil, errors.New("写入成品清单时请勿附加 --check 或 --collection")
 	}
-	if c.tokenFile != "" && c.httpsOrigin == "" || c.httpsOrigin != "" && c.manifest == "" {
+	if c.tokenFile != "" && c.httpsOrigin == "" || c.httpsOrigin != "" && c.manifest == "" && c.catalogURL == "" {
 		return nil, errors.New("远程授权源需要指定清单")
 	}
 	if c.httpsOrigin != "" {
@@ -88,7 +106,9 @@ func loadLibrary(c config) (*library, error) {
 		lib.root = root
 	}
 	var err error
-	if len(c.reports) > 0 {
+	if c.catalogURL != "" {
+		err = lib.online(c.catalogURL)
+	} else if len(c.reports) > 0 {
 		err = lib.readReports(c.reports, c.reportRoot)
 	} else if c.artifacts != "" || c.manifest != "" {
 		list := c.manifest
@@ -115,7 +135,7 @@ func loadLibrary(c config) (*library, error) {
 		}
 		err = lib.importFile(path)
 	}
-	if err == nil && c.probeOrigin {
+	if err == nil && (c.probeOrigin || c.catalogURL != "") {
 		err = lib.probeOrigin(context.Background())
 	}
 	if err == nil && len(lib.tracks) == 0 {
@@ -138,6 +158,9 @@ func validHost(host string) bool {
 	return ip != nil && ip.To4() != nil && ip.String() == host && (host == "127.0.0.1" || ip.IsPrivate())
 }
 func start(c config) error {
+	if c.catalogURL != "" {
+		c.probeOrigin = true
+	}
 	if !validHost(c.host) {
 		return errors.New("只允许回环 127.0.0.1 或明确指定的私有 IPv4 地址")
 	}
@@ -183,17 +206,41 @@ func start(c config) error {
 	if e != nil {
 		return e
 	}
-	fingerprint, e := publicFile(c.link, pub)
+	var fingerprint, linkText string
+	if c.linkText {
+		linkText, fingerprint, e = publicText(pub)
+	} else {
+		fingerprint, e = publicFile(c.link, pub)
+	}
 	if e != nil {
 		return e
+	}
+	if c.desktop && !c.linkText {
+		created, _ := os.Lstat(c.link)
+		defer retireLink(c.link, created, pub)
 	}
 	interrupt, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	ctx, cancel := context.WithTimeout(interrupt, lifetime)
 	defer cancel()
 	s := newService(ctx, addr, lib)
+	if c.desktop {
+		s.desktop = true
+		s.stop = cancel
+		s.waitUntil = s.now().Add(10 * time.Minute)
+	}
 	fmt.Printf("MusicWorkbench · AMDL 下载服务  |  https://%s  |  %d 份  |  跳过 %d 份\n", addr, len(lib.tracks), lib.ignored)
-	fmt.Printf("仅共享你选定的音频，最长 12 小时。按 Ctrl+C 停止。\n公开连接文件 %s\n公开文件指纹 %s\n", c.link, fingerprint)
+	if c.desktop {
+		fmt.Println("本机专用。请在 10 分钟内配对，断开连接或会话到期后自动停止。按 Ctrl+C 退出。")
+	} else {
+		fmt.Println("仅共享你选定的音频，最长 12 小时。按 Ctrl+C 停止。")
+	}
+	if c.linkText {
+		fmt.Printf("在「本机服务设置」选择「粘贴连接文本」，只复制下面以 MWB2. 开头的一整行。\n%s\n", linkText)
+	} else {
+		fmt.Printf("公开连接文件 %s\n", c.link)
+	}
+	fmt.Printf("公开文件指纹 %s\n", fingerprint)
 	refresh := func() {
 		if code := s.renew(); code != "" {
 			fmt.Printf("一次性配对码 (120 s) %s\n", code)
@@ -216,6 +263,9 @@ func start(c config) error {
 }
 func main() {
 	var c config
+	flag.BoolVar(&c.desktop, "desktop", false, "仅本机单次配对，断开或到期后自动结束")
+	flag.BoolVar(&c.linkText, "link-text", false, "本机模式在终端显示公开连接文本，不写连接文件")
+	flag.StringVar(&c.catalogURL, "catalog-url", "", "从固定 HTTPS 清单读取同目录的可导出音频，启动时核对可读性")
 	flag.StringVar(&c.host, "host", "127.0.0.1", "本机回环，或用户指定的本机私网 IPv4 地址")
 	flag.StringVar(&c.link, "public", "MWB-AMDL-"+randomHex(4)+".json", "新建公开连接文件的位置，不覆盖已有文件")
 	flag.StringVar(&c.folder, "share", "", "只含有权复制和导出的音频目录。无清单时共享其中的全部支持音频")
@@ -243,7 +293,7 @@ func main() {
 		return nil
 	})
 	flag.Parse()
-	if flag.NArg() != 0 || c.folder == "" && c.manifest == "" {
+	if flag.NArg() != 0 || c.folder == "" && c.manifest == "" && c.catalogURL == "" {
 		flag.Usage()
 		os.Exit(2)
 	}

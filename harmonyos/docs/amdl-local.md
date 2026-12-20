@@ -2,6 +2,8 @@
 
 2026-12-19 更新。原先的 0de06d4 仅包含独立传输实验。当前主应用已接入 Apple 公开目录、配对、下载检索、任务队列和音频成品交付。可查阅[服务启动说明](../service/README.md)、[源码核查](amdl-source-analysis.md)、[实际架构](amdl-architecture.md)、[接口约定](task-api.md)和[主应用测试](../../validation/harmonyos-v0.1.0/amdl.md)。未验证 Apple 直接音频来源及华为实机同机通信。
 
+2026-12-20 已加入三步「本机服务设置」、普通用户启动器和 HTTPS 清单取件。服务可用回环地址单次配对，断开后自行退出。配对可用文件或公开连接文本，启动器在进程崩溃时最多重试两次。见[独立 openEuler 和 PC 模拟器实测](../../validation/harmonyos-v0.1.0/desktop-service.md)。引擎本身仍由用户操作。
+
 ## 现有正式版到底提供了什么
 
 | 源码 | 可复用的部分 | 需要适配的部分 |

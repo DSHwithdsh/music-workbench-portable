@@ -54,7 +54,11 @@ func (s *service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if path == "health" && get {
-		reply(w, 200, map[string]any{"service": serviceName, "protocol": 2, "block": chunk})
+		body := map[string]any{"service": serviceName, "protocol": 2, "block": chunk}
+		if s.desktop {
+			body["desktop_session"] = true
+		}
+		reply(w, 200, body)
 		return
 	}
 	if path == "pair" && post {
@@ -92,6 +96,9 @@ func (s *service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.logout(owner)
 		s.Unlock()
 		reply(w, 200, map[string]bool{"closed": true})
+		if s.desktop {
+			s.stop()
+		}
 		return
 	}
 	if path == "availability" && post {

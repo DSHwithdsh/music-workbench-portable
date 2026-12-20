@@ -116,6 +116,17 @@ export function plans(file: ServiceItem, ids: string[]): ExportPlan[] {
   return result;
 }
 
+// Multiple codecs and bit rates may use the same extension. Existing files in the
+// chosen directory can still change the final suffix when the job runs.
+export function previewNames(file: ServiceItem, ids: string[]): string[] {
+  const seen: Map<string, number> = new Map<string, number>();
+  return plans(file, ids).map((choice: ExportPlan) => {
+    const number = (seen.get(choice.ext) ?? 0) + 1;
+    seen.set(choice.ext, number);
+    return choice.name(number);
+  });
+}
+
 // Preserve the user's link order. Inside an album, disc precedes track number.
 // The same song can appear in several links or in several source qualities.
 export function trackOrder(items: ServiceItem[], refs: Reference[]): ServiceItem[] {

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -12,6 +13,55 @@ import (
 	"time"
 	"unicode"
 )
+
+// Resolve the file root from an explicit owner-supplied URL only. The
+// document never controls the host, token, or a local directory.
+func onlineBase(raw string) (string, error) {
+	u, err := url.Parse(raw)
+	if err != nil || len(raw) > 2048 || u.Scheme != "https" || u.Hostname() == "" ||
+		u.User != nil || u.Opaque != "" || strings.ContainsAny(raw, "?#") ||
+		!strings.HasPrefix(u.Path, "/") || strings.Contains(strings.ToLower(u.EscapedPath()), "%2f") ||
+		!safeObject(u.Path[1:]) {
+		return "", errors.New("请使用固定的 HTTPS 清单链接，不含账号、查询参数或片段")
+	}
+	u.Path = u.Path[:strings.LastIndexByte(u.Path, '/')+1]
+	u.RawPath = ""
+	return u.String(), nil
+}
+
+func (lib *library) online(raw string) error {
+	base, err := onlineBase(raw)
+	o := lib.upstream
+	if err != nil || o == nil || lib.root != nil || base != o.base.String() {
+		return errors.New("在线清单与文件来源不一致")
+	}
+	req, err := http.NewRequest(http.MethodGet, raw, nil)
+	if err != nil {
+		return errors.New("请检查在线清单链接")
+	}
+	if o.token != "" {
+		req.Header.Set("Authorization", "Bearer "+o.token)
+	}
+	req.Header.Set("Accept-Encoding", "identity")
+	const limit = 2 << 20
+	res, err := o.client.Do(req)
+	if err != nil {
+		return errors.New("无法连接在线清单，请检查网络和服务器证书")
+	}
+	defer res.Body.Close()
+	if res.StatusCode == 401 || res.StatusCode == 403 {
+		return errors.New("当前来源不允许读取清单，请检查文件服务授权")
+	}
+	if res.StatusCode != 200 || res.ContentLength > limit ||
+		(res.Header.Get("Content-Encoding") != "" && !strings.EqualFold(res.Header.Get("Content-Encoding"), "identity")) {
+		return errors.New("在线清单需直接返回未压缩的文件，最大 2 MiB")
+	}
+	body, err := io.ReadAll(io.LimitReader(res.Body, limit+1))
+	if err != nil || len(body) > limit {
+		return errors.New("在线清单过大或读取失败")
+	}
+	return lib.load(bytes.NewReader(body))
+}
 
 // A source is a fixed, owner-configured HTTPS prefix, never a URL supplied
 // by the HAP. Access to a remote object is checked by its origin on every range.

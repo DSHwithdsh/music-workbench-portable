@@ -305,6 +305,11 @@ type endpoint struct {
 
 func startTest(t *testing.T, lib *library) endpoint {
 	t.Helper()
+	return testServer(t, lib, false)
+}
+
+func testServer(t *testing.T, lib *library, desktop bool) endpoint {
+	t.Helper()
 	cert, pub, e := certificate(time.Now(), "127.0.0.1")
 	if e != nil {
 		t.Fatal(e)
@@ -322,6 +327,9 @@ func startTest(t *testing.T, lib *library) endpoint {
 	}
 	ctx, stop := context.WithCancel(context.Background())
 	s := newService(ctx, ln.Addr().String(), lib)
+	if desktop {
+		s.desktop, s.stop, s.waitUntil = true, stop, s.now().Add(10*time.Minute)
+	}
 	pin := s.renew()
 	done := make(chan error, 1)
 	go func() { done <- serve(ctx, ln, cert, s) }()

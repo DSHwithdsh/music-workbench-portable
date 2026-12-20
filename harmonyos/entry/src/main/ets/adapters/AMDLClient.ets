@@ -2,12 +2,13 @@ import { util } from '@kit.ArkTS';
 import { hash } from '@kit.CoreFileKit';
 import { BusinessError } from '@kit.BasicServicesKit';
 import { Https, Reply } from 'mwbkit';
+import { checkLocalEndpoint, Health, serviceHealth } from '../core/DesktopService';
 import { availabilityCounts, BLOCK_SIZE, privateHost, Reference, ServiceItem, ServicePage, servicePage } from '../core/Catalog';
 
 interface PublicIdentity { protocol: number; host: string; ca: string; pin: string; }
-interface Health { service: string; protocol: number; block: number; }
 interface Capabilities extends Health { authorized_exports: boolean; assets: number; operations: string[]; }
 interface Pair { pairing_code: string; }
+interface Disconnected { closed: boolean; }
 interface Session { token: string; expires_in: number; }
 interface JobBody { asset_id: string; }
 interface Selection { links: Reference[]; }
@@ -59,6 +60,8 @@ export interface DownloadSource {
 export class AMDLClient implements DownloadSource {
   readonly endpoint: string;
   readonly fingerprint: string;
+  desktopSession: boolean = false;
+  disconnectConfirmed: boolean = false;
   private net: Https;
   private token: string = '';
   private expires: number = 0;
@@ -99,7 +102,10 @@ export class AMDLClient implements DownloadSource {
       // Bound the delay while closing a window on an unavailable network.
       const limit = setTimeout(() => this.close(), 1400);
       try {
-        await this.request('disconnect', true).catch(() => {});
+        const result = JSON.parse(stringOf(await this.request('disconnect', true))) as Disconnected;
+        this.disconnectConfirmed = result.closed === true;
+      } catch (_) {
+        this.disconnectConfirmed = false;
       } finally {
         clearTimeout(limit);
       }
@@ -157,12 +163,14 @@ export class AMDLClient implements DownloadSource {
     return result.body;
   }
 
-  async pair(value: string): Promise<number> {
+  async health(localOnly: boolean): Promise<Health> {
+    if (localOnly) checkLocalEndpoint(this.endpoint);
+    return serviceHealth(stringOf(await this.request('health', false)), this.endpoint, localOnly);
+  }
+
+  async pair(value: string, localOnly: boolean = false): Promise<number> {
     if (!/^\d{6}$/.test(value)) throw new Error('请输入六位配对码');
-    const info = JSON.parse(stringOf(await this.request('health', false))) as Health;
-    if (info.service !== 'musicworkbench-amdl' || info.protocol !== 2 || info.block !== BLOCK_SIZE) {
-      throw new Error('此服务与当前版本不兼容');
-    }
+    const info = await this.health(localOnly);
     const pair: Pair = { pairing_code: value };
     const auth = JSON.parse(stringOf(await this.request('pair', true, JSON.stringify(pair)))) as Session;
     if (typeof auth.token !== 'string' || !/^[a-f0-9]{64}$/.test(auth.token) ||
@@ -177,6 +185,7 @@ export class AMDLClient implements DownloadSource {
           'retry', 'artifacts', 'verify'].every((op: string) => caps.operations.includes(op))) {
         throw new Error('当前服务缺少下载功能');
       }
+      this.desktopSession = info.desktop_session === true;
       return caps.assets;
     } catch (e) {
       await this.request('disconnect', true).catch(() => {});

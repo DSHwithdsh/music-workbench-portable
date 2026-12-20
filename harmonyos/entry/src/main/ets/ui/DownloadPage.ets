@@ -4,7 +4,7 @@ import { Downloads } from '../adapters/Downloads';
 import { PRIVATE_BUFFER } from '../adapters/DownloadFile';
 import { folderName } from '../adapters/Files';
 import { CATEGORIES, EXPORT_TYPES, ServiceItem, serviceQuality } from '../core/Catalog';
-import { DownloadLayout, ExportPlan, plans } from '../core/DownloadPlan';
+import { DownloadLayout, previewNames } from '../core/DownloadPlan';
 import { fileSize, two } from '../core/Library';
 import { Preset } from '../core/Profiles';
 import { Action, Caption, Heading, InfoBadge } from './Controls';
@@ -74,10 +74,12 @@ export struct DownloadPage {
       this.sourcePicker()
       Blank()
       if (!this.model.compact) {
-        Caption({ value: (this.downloads.local ? '本机 · ' : this.downloads.hosted ? 'HTTPS · ' : '已连接 · ') + this.downloads.count.toString() + ' 首' +
+        Caption({ value: (this.downloads.local ? '本机 · ' : this.downloads.hosted ? 'HTTPS · ' :
+          this.downloads.desktopSession ? '本机服务 · ' : '已连接 · ') + this.downloads.count.toString() + ' 首' +
           (this.downloads.reportSkipped ? ' · 跳过 ' + this.downloads.reportSkipped.toString() + ' 项' : '') })
       }
-      Action({ label: '断开', available: !this.downloads.unfinished && !this.downloads.pairing && !this.downloads.busy && !this.downloads.reading,
+      Action({ label: this.downloads.desktopSession ? '断开并停止' : '断开',
+        available: !this.downloads.unfinished && !this.downloads.pairing && !this.downloads.busy && !this.downloads.reading,
         run: () => { this.downloads.disconnect(); } })
     }.width('100%')
     Row({ space: 8 }) {
@@ -172,7 +174,7 @@ export struct DownloadPage {
     if (!song || !this.downloads.modes.length) return '';
     try {
       const layout = new DownloadLayout(song, this.model.settings.folderLayout);
-      const names = plans(song, this.downloads.modes).map((p: ExportPlan) => p.name(1));
+      const names = previewNames(song, this.downloads.modes);
       return '首曲预览  ' + layout.prefix + names.join('、');
     } catch (_) {
       return '所选格式不适用于这首歌，请选择原文件';

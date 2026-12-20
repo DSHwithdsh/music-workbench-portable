@@ -172,14 +172,16 @@ def check(directory, output, ffmpeg, ffprobe, direct=False):
     print(json.dumps(dict(pcm_sha256=hashlib.sha256(pcm).hexdigest(), products=seen), indent=2))
 
 
-def check_ranges(directory, log):
+def check_ranges(directory, log, online=False):
     # Exclude the 0-0 probe. Check actual requests, not the progress percentage.
     size = (directory / 'music' / OBJECT).stat().st_size
     block = 262144
     observed = [line.strip() for line in log.read_text(encoding='utf-8').splitlines()
                 if line.startswith('FIXTURE ')]
-    expected = [f'FIXTURE 192s {size} bytes SHA256 {sha(directory / "music" / OBJECT)}',
-                'FIXTURE full starts 1']
+    expected = [f'FIXTURE 192s {size} bytes SHA256 {sha(directory / "music" / OBJECT)}']
+    if online:
+        expected.extend(['FIXTURE no delivery without file service access', 'FIXTURE served synthetic catalog'])
+    expected.append('FIXTURE full starts 1')
     for start in range(0, size, block):
         if start == 16 * block:
             expected.extend([f'FIXTURE one 503 at {start}', f'FIXTURE resumed at {start}'])
@@ -197,11 +199,11 @@ if __name__ == '__main__':
         sample(Path(sys.argv[2]), sys.argv[3])
     elif len(sys.argv) == 5 and sys.argv[1] == 'controls':
         controls(Path(sys.argv[2]), Path(sys.argv[3]), sys.argv[4])
-    elif len(sys.argv) == 4 and sys.argv[1] == 'ranges':
-        check_ranges(Path(sys.argv[2]), Path(sys.argv[3]))
+    elif len(sys.argv) == 4 and sys.argv[1] in ('ranges', 'online-ranges'):
+        check_ranges(Path(sys.argv[2]), Path(sys.argv[3]), online=sys.argv[1] == 'online-ranges')
     elif len(sys.argv) == 6 and sys.argv[1] in ('check', 'check-sample'):
         check(Path(sys.argv[2]), Path(sys.argv[3]), *sys.argv[4:], direct=sys.argv[1] == 'check-sample')
     else:
         sys.exit('full_track.py create NEW_SOURCE FFMPEG | sample NEW_SAMPLE FFMPEG | '
-                 'controls SOURCE NEW_CONTROLS FFMPEG | ranges SOURCE FIXTURE_LOG | '
+                 'controls SOURCE NEW_CONTROLS FFMPEG | ranges|online-ranges SOURCE FIXTURE_LOG | '
                  'check SOURCE PULLED_DIRECTORY FFMPEG FFPROBE | check-sample SAMPLE PULLED_DIRECTORY FFMPEG FFPROBE')

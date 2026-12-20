@@ -36,15 +36,19 @@ type account struct {
 }
 type service struct {
 	sync.Mutex
-	ctx      context.Context
-	host     string
-	lib      *library
-	now      func() time.Time
-	code     string
-	deadline time.Time
-	failed   int
-	sessions map[string]*account
-	jobs     map[string]*work
+	ctx       context.Context
+	host      string
+	lib       *library
+	now       func() time.Time
+	code      string
+	deadline  time.Time
+	failed    int
+	sessions  map[string]*account
+	jobs      map[string]*work
+	desktop   bool
+	paired    bool
+	waitUntil time.Time
+	stop      context.CancelFunc
 }
 
 func newService(ctx context.Context, host string, lib *library) *service {
@@ -66,6 +70,15 @@ func (s *service) renew() string {
 			s.logout(token)
 		}
 	}
+	if s.desktop {
+		if len(s.sessions) != 0 {
+			return ""
+		}
+		if s.paired || !s.now().Before(s.waitUntil) {
+			s.stop()
+			return ""
+		}
+	}
 	if s.now().Before(s.deadline) || len(s.sessions) >= 4 {
 		return ""
 	}
@@ -77,6 +90,9 @@ func (s *service) renew() string {
 func (s *service) pair(pin string) string {
 	s.Lock()
 	defer s.Unlock()
+	if s.desktop && (s.paired || !s.now().Before(s.waitUntil)) {
+		return ""
+	}
 	if s.code == "" || s.failed >= 5 || len(s.sessions) >= 4 || !s.now().Before(s.deadline) {
 		return ""
 	}
@@ -85,6 +101,7 @@ func (s *service) pair(pin string) string {
 		return ""
 	}
 	s.code = ""
+	s.paired = true
 	s.deadline = time.Time{}
 	token := randomHex(32)
 	s.sessions[token] = &account{expires: s.now().Add(2 * time.Hour), requests: make(map[string]string)}
