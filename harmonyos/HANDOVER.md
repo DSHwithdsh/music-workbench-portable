@@ -15,8 +15,9 @@
 | `a455254` | 修正 AAC 开头预留及末包时间。29 组宿主、两个系统各 4 段扫频。实际无缝播放待真机 |
 | `a8ec2ec` | Navidrome 首轮客户端、保险箱、歌单、收藏与评分双系统实测。后续使用单独的 HSP 取代选装构建 |
 | `7dd9cfd` | 双模拟器实测 HSP 独立装卸和直连 HTTPS 清单。主包单独安装即可下载和转码 |
+| `b760fcd` | 按当前鸿蒙标签查找 Navidrome 原生插件。独立测试程序核对公开附件与合成发布记录 |
 
-[构建](README.md) · [双系统验收及包摘要](../validation/harmonyos-v0.1.0/amdl.md) · [AMDL 来源](docs/amdl-source-analysis.md) · [架构](docs/amdl-architecture.md) · [接口](docs/task-api.md) · [启动下载服务](service/README.md)
+[构建](README.md) · [开发包用法](docs/development-kit.md) · [双系统验收及包摘要](../validation/harmonyos-v0.1.0/amdl.md) · [AMDL 来源](docs/amdl-source-analysis.md) · [架构](docs/amdl-architecture.md) · [接口](docs/task-api.md) · [启动下载服务](service/README.md)
 
 **目前可以检索 Apple 曲库、按来源筛选、收取完整音频、转码和入库。尚不能直接从 Apple 获取整首音乐。** 服务支持选定目录、AMDL 成品事件、专辑和歌单清单及指定 HTTPS 文件来源。没有运行 Wrapper 或接入 Apple 登录。合成音频测试不能说明真实 Apple 下载引擎已适配。
 

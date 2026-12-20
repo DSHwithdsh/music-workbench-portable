@@ -83,6 +83,22 @@ bash tools/build.sh
 
 使用 DevEco Studio 时，先在支持符号链接的源码目录执行一次上述完整构建，再打开相应工程目录同步项目（启用隔离构建时打开 `$MWB_BUILD_ROOT/project`）。设备管理器选择 HarmonyOS PC/2in1。调试包路径为 `entry/build/default/outputs/default/entry-default-unsigned.hap`。真机在本地为本应用配置签名，禁止提交证书、Profile、私钥、口令和带签名配置的 build-profile。没有项目所有者确认不打正式标签、不发行安装包。
 
+### 保存本地开发包
+
+`tools/package_dev.py` 在当前 Git 提交下创建开发目录、ZIP 和校验文件。分别把发布模式和调试模式构建保存到两个隔离的构建区。下面的 `RELEASE` 和 `DEBUG` 是各自的 `project` 目录。先核实构建与源码版本一致。还需 Git、Go、媒体原始源包和支持符号链接的临时目录，脚本不会联网发布。
+
+```sh
+python3 -B tools/package_dev.py \
+  --app "$RELEASE/build/outputs/default/project-default-unsigned.app" \
+  --release-plugin "$RELEASE/.deps/mwbnavlocal.hsp" \
+  --debug-hap "$DEBUG/entry/build/default/outputs/default/entry-default-unsigned.hap" \
+  --debug-hsp "$DEBUG/navidrome/build/default/outputs/default/navidrome-default-unsigned.hsp" \
+  --debug-plugin "$DEBUG/.deps/mwbnavlocal.hsp" \
+  --cache "$MWB_SOURCE_CACHE" --output "$OUTPUT"
+```
+
+本机打包时可将 `TMPDIR`、`GOCACHE`、`GOPATH` 和 `OUTPUT` 放在外置盘。保留每个插件旁的同名 `.sha256` 文件。工具从 APP 取出发布模式的两个组件，校对包内容和插件摘要，编译 ARM64 的 Linux 与 macOS 可选服务，附上对应源码、许可、验收记录和[快速使用说明](docs/development-kit.md)。既有输出不会被覆盖。
+
 ## 宿主回归
 
 建议在支持符号链接的专用源码副本运行。先设置上文的 `DEVECO_HOME` 和 `MWB_SOURCE_CACHE`，再设置构建输出位置。首次运行工具链可能单独准备包管理器。`--offline` 作用于已校验的三份媒体源包。
