@@ -36,7 +36,8 @@ export struct AMDLConnection {
 
   @Builder
   directInputs() {
-    TextInput({ text: this.address, placeholder: '文件服务目录，如 https://music.example.com/files/' })
+    TextInput({ text: this.address, placeholder: this.downloads.catalogueLink ?
+      'https://music.example.com/files/catalog.json' : '文件服务目录，如 https://music.example.com/files/' })
       .id('originAddress').fontSize(15).height(40).maxLength(1024).borderRadius(10)
       .backgroundColor($r('app.color.canvas')).fontColor($r('app.color.ink')).caretColor($r('app.color.accent'))
       .enableAutoFill(false).onChange((value: string) => {
@@ -49,10 +50,12 @@ export struct AMDLConnection {
         .showPasswordIcon(false).enableAutoFill(false).copyOption(CopyOptions.None)
         .backgroundColor($r('app.color.canvas')).fontColor($r('app.color.ink')).caretColor($r('app.color.accent'))
         .onChange((value: string) => { this.token = value; }).onSubmit(() => this.direct())
-      Action({ label: '核对可下载歌曲', primary: true, available: !!this.address.trim() && !this.model.picking,
+      Action({ label: this.downloads.catalogueLink ? '读取并核对' : '核对可下载歌曲', primary: true, available: !!this.address.trim() && !this.model.picking,
         run: () => this.direct() })
     }.width('100%')
-    Caption({ value: '确认地址属于自己的文件服务。这里无需 Apple 账号或密码。' })
+    Text(this.downloads.catalogueLink ? '仅读取该链接所在目录及其子目录的音乐。请使用可信的工作台清单直链。' :
+      '确认地址属于自己的文件服务。这里无需 Apple 账号或密码。')
+      .fontSize(14).lineHeight(21).fontColor($r('app.color.muted'))
   }
 
   build() {
@@ -73,14 +76,19 @@ export struct AMDLConnection {
             InfoBadge({ text: '无需配对' })
           }.width('100%')
           if (!this.downloads.hosted) {
-            Text('选择 Windows 或 Mac 版的任务报告，再选本地成品目录。已有 HTTPS 文件服务也可直接打开工作台的远程清单。')
+            Text('可以选择 Windows 或 Mac 版的任务报告和成品目录，也可以粘贴工作台的 HTTPS 清单链接。')
               .fontSize(15).lineHeight(23).fontColor($r('app.color.muted'))
           }
           Row({ space: 10 }) {
             Action({ label: this.downloads.reportCount ? '更换报告或清单' : '选择任务报告或清单',
-              primary: !this.downloads.reportCount && !this.downloads.fingerprint,
+              primary: !this.downloads.hosted && !this.downloads.reportCount && !this.downloads.fingerprint,
               available: !this.model.picking && !this.downloads.actions && !this.downloads.pairing && !this.downloads.reading,
               run: () => { this.reset(); this.model.chooseArchive(false); } })
+            if (!this.downloads.reading && !this.downloads.reportCount) {
+              Action({ label: this.downloads.catalogueLink ? '收起链接' : '通过清单链接',
+                available: !this.model.picking && !this.downloads.actions && !this.downloads.pairing,
+                run: () => { this.reset(); this.downloads.beginReport(!this.downloads.catalogueLink); } })
+            }
             if (this.downloads.reading) {
               Action({ label: '取消核对', run: () => this.downloads.cancelRead() })
             } else if (this.downloads.reportCount && !this.downloads.hosted) {

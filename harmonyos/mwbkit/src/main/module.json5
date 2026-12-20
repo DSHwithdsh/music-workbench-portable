@@ -1,0 +1,9 @@
+{
+  "module": {
+    "name": "mwbkit",
+    "type": "har",
+    "deviceTypes": [
+      "2in1"
+    ]
+  }
+}

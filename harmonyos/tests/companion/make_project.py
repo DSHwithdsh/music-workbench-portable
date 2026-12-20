@@ -21,7 +21,7 @@ def generate(dest):
 
     dark = "entry/src/main/resources/dark/element/color.json"
     (dest / dark).parent.mkdir(parents=True, exist_ok=True)
-    shutil.copyfile(ROOT.parents[1] / dark, dest / dark)
+    shutil.copyfile(ROOT.parents[1] / dark.replace("entry/", "mwbkit/", 1), dest / dark)
     profile = json.loads((dest / "build-profile.json5").read_text(encoding="utf-8"))
     profile["app"]["products"][0]["compatibleSdkVersion"] = "26.0.0"
     write("build-profile.json5", profile)

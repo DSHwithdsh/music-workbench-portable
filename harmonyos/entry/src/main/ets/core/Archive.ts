@@ -178,6 +178,14 @@ export function archiveSelection(raw: string, allowHosted: boolean = false): Arc
   return selection;
 }
 
+export function hostedCatalogue(text: string): ArchiveSelection {
+  const selection = archiveSelection(text, true);
+  if (!selection.hosted.length || selection.entries.length) {
+    throw new Error('该链接不含远程歌曲。请用「选择任务报告或清单」打开本地报告');
+  }
+  return selection;
+}
+
 export function archiveSong(entry: ArchiveEntry, track: Track, id: string): ServiceItem {
   if (entry.song && track.info.adamId && entry.song !== track.info.adamId) {
     throw new Error('报告中的歌曲编号和文件标签不一致');

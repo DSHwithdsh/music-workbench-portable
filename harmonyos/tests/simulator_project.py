@@ -14,7 +14,8 @@ def project(dest: Path, identifier: str, label: str, index: Path, *, network=Fal
                  "AppScope/resources/base/media/app_icon.svg", "entry/src/main/resources/base/element/string.json",
                  "entry/src/main/resources/base/element/color.json", "entry/src/main/resources/base/profile/main_pages.json"):
         (dest / path).parent.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(root / path, dest / path)
+        source = path.replace("entry/", "mwbkit/", 1) if path.endswith("element/color.json") else path
+        shutil.copyfile(root / source, dest / path)
     def write(path, data):
         file = dest / path
         file.parent.mkdir(parents=True, exist_ok=True)
@@ -28,6 +29,7 @@ def project(dest: Path, identifier: str, label: str, index: Path, *, network=Fal
     write("oh-package.json5", read("oh-package.json5"))
     write("entry/oh-package.json5", {"name": "entry", "version": "0.1.0", "dependencies": {}})
     profile = read("build-profile.json5")
+    profile["modules"] = [m for m in profile["modules"] if m["name"] == "entry"]
     profile["app"].pop("signingConfigs", None)
     for product in profile["app"]["products"]:
         product.pop("signingConfig", None)

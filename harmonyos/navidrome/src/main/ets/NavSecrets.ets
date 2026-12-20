@@ -1,7 +1,7 @@
 import { asset } from '@kit.AssetStoreKit';
 import { BusinessError } from '@kit.BasicServicesKit';
 import { util } from '@kit.ArkTS';
-import { httpsBase } from 'entry/ets/core/Origin';
+import { httpsBase } from 'mwbkit';
 import { validKey } from './NavProtocol';
 
 export interface Login {

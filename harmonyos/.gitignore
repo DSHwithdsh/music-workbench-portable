@@ -28,4 +28,5 @@ local.properties
 *.log
 signingConfigs/
 entry/src/main/resources/rawfile/licenses/
+entry/src/main/resources/rawfile/navidrome-package.json
 entry/libs/arm64-v8a/*_mwb.so

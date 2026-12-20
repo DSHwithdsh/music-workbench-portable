@@ -10,6 +10,10 @@
 
 ### 单机直连 HTTPS 文件服务
 
+最短路径是「下载与任务 → 音乐下载 → 导入已有下载 → 通过清单链接」。粘贴 [sample.json](https://raw.githubusercontent.com/DSHwithdsh/music-workbench-portable/6a5fb383fb8cffa13e279bc4df0cdb1b8812196c/validation/harmonyos-v0.1.0/http-source/sample.json) 的 HTTPS 原始文件地址，令牌留空，点「读取并核对」。勾选《四个音符》，选择格式和输出位置后开始，完成时点「加入音乐库」。[图示和可复制的链接](../validation/harmonyos-v0.1.0/direct.md)
+
+已有本地清单时也能手动指定服务器。
+
 1. 已有 HTTPS 文件目录和远程清单时，在「下载与任务 → 音乐下载 → 导入已有下载」点「选择任务报告或清单」。远程清单可以由[工作台服务离线生成](service/README.md)，也可以先使用[两秒合成样例](../validation/harmonyos-v0.1.0/direct.md)。
 2. 填入你核对过的 HTTPS 目录地址。私有文件服务如有要求，只输入该来源发放的访问令牌。点「核对可下载歌曲」，可中途取消。直连模式由原生应用完成检索和下载，不需要安装 Go 或运行 Linux。清单不会自行指定服务器。
 3. 选歌、选格式和保存位置。先核对开头和声明长度，传输结束后再校验文件、音频规格与摘要。连接中断时可在本次会话重试。点「断开」后重新连接需要再次指定来源。令牌、地址和原始清单不写入设置。
@@ -23,17 +27,27 @@
 
 [上游源码核查](docs/amdl-source-analysis.md) · [架构与限制](docs/amdl-architecture.md) · [接口约定](docs/task-api.md) · [本轮测试](../validation/harmonyos-v0.1.0/amdl.md)
 
-## 可选的 Navidrome
+## 独立安装 Navidrome
 
-默认安装包不含 Navidrome 客户端，下载和本地曲库统计可独立运行。需要连接自己的服务器时，使用同一应用的选装构建。在「扩展中心」开启 Navidrome，填写 HTTPS 主页地址和新建的 Navidrome API 密钥。连接后先以只读方式浏览。开启「允许修改」后可以更改收藏、评分或将一首歌加入现有歌单。离开该页断开连接，下次仍需手动连接。
+工作台只有一个主程序。只装 `entry-default.hap` 即可检索 Apple 目录、下载已有成品、转码和使用本地曲库。想连接自己的 Navidrome 服务器时再加装扩展，无需替换工作台。组件提供的是客户端，服务器由用户自行管理。
 
-如选择「保存连接」，工作台在本机系统保险箱内保存一组地址和密钥。要清除，请断开后点「移除连接」并确认。再关闭扩展开关即可停用。如需移除程序代码，换回默认构建。两个构建使用相同包名，不能并排安装，换包前请备份应用数据。参见[选装说明和验收](../validation/harmonyos-v0.1.0/navidrome.md)。
+| 场景 | 操作和验证进度 |
+| --- | --- |
+| 开发设备或模拟器 | 在主程序之外单独安装 `navidrome-default.hsp`。点「扩展中心 → 刷新扩展 → 打开扩展」。API 20 和 26 模拟器均实测了加装和移除。下方工具需要 SDK 的 HDC 和 Python 3 |
+| 鸿蒙 7 具备外部插件权限的 PC | 「从文件安装」选同一批的 `mwbnavlocal.hsp`，或「通过链接安装」输入指向它的 HTTPS 直链。系统接受后才能打开或单独卸载。当前 API 26 模拟器在系统安装时返回 `17700101`。真机和签名待验 |
+| 应用市场分发 | 已实现按需安装请求、进度和刷新。仅适用于经应用市场分发且具备相应能力的系统。项目尚未上架 |
 
 ```sh
-cd harmonyos
-MWB_PRODUCT=navidrome bash tools/build.sh
-MWB_PRODUCT=navidrome MWB_BUILD_MODE=app bash tools/build.sh
+# 进入 harmonyos 或开发包根目录，确保只连接一台目标设备。多台时在子命令前加 --device 设备号
+python3 -B tools/navidrome_module.py status
+python3 -B tools/navidrome_module.py install release/navidrome-default.hsp
+# 在应用内移除不再需要的保存连接，正常关闭窗口后再执行
+python3 -B tools/navidrome_module.py remove
 ```
+
+同一时间只选一种安装方式。`navidrome-default.hsp` 属于工作台系统分包，`mwbnavlocal.hsp` 属于外部插件，不能互换。扩展开关用于停用并断开会话。分包卸载工具只操作 `navidrome`，不卸载主程序。
+
+打开扩展后，开启 Navidrome，填写 HTTPS 主页和新建的 Navidrome API 密钥。默认只读。打开「允许修改」后可以收藏、评分和加入现有歌单。离开后断开，下次手动连接。如选择「保存连接」，工作台在本机系统保险箱保存一组地址和密钥。清除时请先断开再点「移除连接」并确认。卸载代码与删除已保存的连接是两个操作。[装卸实测和限制](../validation/harmonyos-v0.1.0/extensions.md) · [客户端验收](../validation/harmonyos-v0.1.0/navidrome.md)
 
 ## 当前可用
 
@@ -61,9 +75,11 @@ bash tools/build.sh
 
 若源码存放在 exFAT 卷，可将环境变量 `MWB_BUILD_ROOT` 设为同一外置盘上一个**专用空 APFS 目录**（可以是已挂载的 APFS 稀疏映像内目录），脚本将在那里隔离镜像源码、缓存、临时目录和构建输出。`project/` 是可重新生成的副本，每次构建同步源文件。不要指向用户原有项目。开发环境路径不写入版本库。
 
-在单独的 `MWB_BUILD_ROOT` 中执行 `MWB_BUILD_MODE=app bash tools/build.sh --offline` 可生成未签名的 release 模式 APP 及单独的 HAP。脚本核对包名、模块、版本、权限、动态库和 APP 内外 HAP 内容。Hvigor 会重新排版内嵌包的 pack.info，脚本比较其 JSON 内容，其余成员逐字节核对。切换模式会替换该构建区的输出。APP 用于后续本地签名和分发流程验证，不能直接视为已签名用户安装包。
+在单独的 `MWB_BUILD_ROOT` 中执行 `MWB_BUILD_MODE=app bash tools/build.sh --offline` 可生成未签名的 release 模式 APP、HAP、按需 HSP 和独立插件。脚本核对包名、模块、版本、权限、动态库及内置插件校验值。APP 内的 HAP 和 HSP 使用全量 `pack.info`，独立产物可只记录自身。脚本核对分发配置与其余成员字节。切换模式会替换该构建区的输出。APP 用于后续本地签名和分发流程验证，不能直接视为已签名用户安装包。
 
-使用 DevEco Studio 时依次运行 `python3 tools/prepare.py`、`python3 tools/build_media.py`，再打开 `harmonyos/` 文件夹同步项目。设备管理器选择 HarmonyOS PC/2in1。调试包路径为 `entry/build/default/outputs/default/entry-default-unsigned.hap`。真机在本地为本应用配置签名，禁止提交证书、Profile、私钥、口令和带签名配置的 build-profile。没有项目所有者确认不打正式标签、不发行安装包。
+在专用副本执行完整的 `bash tools/build.sh`。它从 `navidrome/` 的同一份源码生成 `.deps/mwbnavlocal.har`、`.deps/mwbnavlocal.hsp` 与主程序校验记录，再构建主程序和同包名的 `navidrome/build/default/outputs/default/navidrome-default-unsigned.hsp`。切勿混用调试包与 release 组件。后续若准备在真机测试已签名的外部插件，可在构建主程序时通过 `MWB_PLUGIN_PACKAGE` 提供该次插件的签名副本绝对路径。脚本先校对归档成员，再记录实际安装文件的摘要。签名材料始终留在本地。
+
+使用 DevEco Studio 时，先在支持符号链接的源码目录执行一次上述完整构建，再打开相应工程目录同步项目（启用隔离构建时打开 `$MWB_BUILD_ROOT/project`）。设备管理器选择 HarmonyOS PC/2in1。调试包路径为 `entry/build/default/outputs/default/entry-default-unsigned.hap`。真机在本地为本应用配置签名，禁止提交证书、Profile、私钥、口令和带签名配置的 build-profile。没有项目所有者确认不打正式标签、不发行安装包。
 
 ## 宿主回归
 
@@ -86,4 +102,5 @@ MWB_LONG_TEST=1 bash tools/test.sh --offline
 | `entry/src/main/ets/adapters` | 文件授权、播放、分享、窗口、偏好设置、任务队列和日志 |
 | `entry/src/main/ets/pages` 与 `ui` | 桌面导航与 ArkUI 交互 |
 | `entry/src/main/cpp` | C++17 媒体处理、平台编码器与 Node-API 边界 |
+| `mwbkit` 与 `navidrome` | 公共控件、主题与 HTTPS 客户端，以及按需加载的 Navidrome 组件 |
 | `tools` 与 `tests` | 构建、包检查、宿主回归以及独立的模拟器验证程序 |

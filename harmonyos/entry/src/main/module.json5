@@ -8,7 +8,8 @@
     "requestPermissions": [
       { "name": "ohos.permission.INTERNET" },
       { "name": "ohos.permission.FILE_ACCESS_PERSIST" },
-      { "name": "ohos.permission.PREPARE_APP_TERMINATE" }
+      { "name": "ohos.permission.PREPARE_APP_TERMINATE" },
+      { "name": "ohos.permission.kernel.SUPPORT_LOCAL_PLUGIN" }
     ],
     "deliveryWithInstall": true,
     "installationFree": false,

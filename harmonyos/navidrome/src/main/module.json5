@@ -1,0 +1,11 @@
+{
+  "module": {
+    "name": "navidrome",
+    "type": "shared",
+    "deviceTypes": [
+      "2in1"
+    ],
+    "deliveryWithInstall": false,
+    "installationFree": false
+  }
+}

@@ -1,7 +1,7 @@
 import { util } from '@kit.ArkTS';
 import { hash } from '@kit.CoreFileKit';
 import { BusinessError } from '@kit.BasicServicesKit';
-import { Https, Reply } from './Https';
+import { Https, Reply } from 'mwbkit';
 import { availabilityCounts, BLOCK_SIZE, privateHost, Reference, ServiceItem, ServicePage, servicePage } from '../core/Catalog';
 
 interface PublicIdentity { protocol: number; host: string; ca: string; pin: string; }

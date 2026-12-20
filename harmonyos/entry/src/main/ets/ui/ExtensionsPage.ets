@@ -1,4 +1,4 @@
-import { HAS_NAVIDROME, NavidromePanel } from 'entry/ets/optional/Navidrome';
+import { OptionalPanel } from '../optional/Navidrome';
 import { Workspace } from '../core/Workspace';
 import { duration, fileSize } from '../core/Library';
 import { FormatCount, Statistics } from '../core/Statistics';
@@ -79,14 +79,8 @@ export struct ExtensionsPage {
   build() {
     Scroll() {
       Column({ space: 14 }) {
-        if (HAS_NAVIDROME) {
-          NavidromePanel()
-        }
+        OptionalPanel()
         this.localStatistics()
-        if (!HAS_NAVIDROME) {
-          NavidromePanel()
-        }
-        Caption({ value: '仅启用随应用安装的内置模块。Windows 和 macOS 扩展包无法直接装入。' })
       }.width('100%').alignItems(HorizontalAlign.Start)
     }.width('100%').layoutWeight(1).align(Alignment.TopStart)
   }

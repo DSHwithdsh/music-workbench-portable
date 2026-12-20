@@ -17,7 +17,7 @@
 | [AppleDirectory.ets](../entry/src/main/ets/adapters/AppleDirectory.ets) 与 [Catalog.ts](../entry/src/main/ets/core/Catalog.ts) | 明确触发的 Apple 公开目录查询、地区、类别、专辑、艺人、选择和返回、离线拆分链接 | HAP 可单独使用，公开检索需要网络 |
 | [Downloads.ets](../entry/src/main/ets/adapters/Downloads.ets) 和 [DownloadPlan.ts](../entry/src/main/ets/core/DownloadPlan.ts) | 当前草稿、查询、分页、筛选、查重、输出计划、队列、失败项 | ArkTS。配对后才能查询工作台服务，文件源直连在用户点击核对时才发请求 |
 | [ArchiveClient.ets](../entry/src/main/ets/adapters/ArchiveClient.ets) | 读取报告或便携清单，核对文件，提供本地检索、分段读取和校验。与 HTTPS 来源共用下载队列、转码及入库。 | 只认本次选择的成品目录。未用目录扫描代替报告。 |
-| [HostedClient.ets](../entry/src/main/ets/adapters/HostedClient.ets) 和 [Origin.ts](../entry/src/main/ets/core/Origin.ts) | 在原生应用内核对 HTTPS 清单、选歌并分段读取，与本地成品共享索引和队列 | 用户输入固定目录，可选本次连接的访问令牌，要求系统信任证书 |
+| [HostedClient.ets](../entry/src/main/ets/adapters/HostedClient.ets) 和 [Origin.ts](../entry/src/main/ets/core/Origin.ts) | 在原生应用内核对 HTTPS 清单、选歌并分段读取，与本地成品共享索引和队列 | 用户输入清单直链或为选中的本地清单指定固定目录。可选本次连接的访问令牌，要求系统信任证书 |
 | [AMDLClient.ets](../entry/src/main/ets/adapters/AMDLClient.ets) | 连接文件、证书和公钥校验、会话和分段协议。API 23 以上使用 Network Kit，较早的系统走可禁用重定向的 RCP 分支 | 必须有实际可用的系统能力。未验证的系统不能仅看编译结果下结论 |
 | [DownloadJob.ets](../entry/src/main/ets/adapters/DownloadJob.ets) 和 [DownloadFile.ets](../entry/src/main/ets/adapters/DownloadFile.ets) | 一次只收取一首，检查输出授权、空间、字节数和 SHA-256。支持同一会话内的分段续传，成品回执和副本重试 | 由 HAP 保管文件描述符。服务不知道鸿蒙的输出路径 |
 | [core.cpp](../entry/src/main/cpp/core.cpp) 和 [metadata.cpp](../entry/src/main/cpp/metadata.cpp) | 独占创建暂存文件，检查卷和文件身份，读回校验，原样发布或转码。多值字段、封面、已有标签受保护 | C++ 与 Node-API。转码需要可用的私有临时空间，AAC / MP3 按系统编码器能力展示 |

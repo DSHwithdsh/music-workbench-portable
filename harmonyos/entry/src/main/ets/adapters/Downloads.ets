@@ -27,6 +27,7 @@ export class Downloads {
   @Trace reportCount: number = 0;
   @Trace reportMode: boolean = false;
   @Trace hosted: boolean = false;
+  @Trace catalogueLink: boolean = false;
   private loading?: HostedClient;
   @Trace reportSkipped: number = 0;
   @Trace local: boolean = false;
@@ -89,17 +90,23 @@ export class Downloads {
     this.failure = failure;
   }
 
-  async selectReport(uri: string): Promise<void> {
-    if (this.actions || this.pairing || this.connected || this.closed || this.reading) return;
+  beginReport(link: boolean): boolean {
+    if (this.actions || this.pairing || this.connected || this.closed || this.reading) return false;
     this.reportMode = true;
     this.pending?.close();
     this.pending = undefined;
     this.fingerprint = '';
     this.endpoint = '';
     this.report = undefined;
-    this.hosted = false;
+    this.hosted = link;
+    this.catalogueLink = link;
     this.reportCount = 0;
     this.status('');
+    return true;
+  }
+
+  async selectReport(uri: string): Promise<void> {
+    if (!this.beginReport(false)) return;
     try {
       const report = await readReport(uri);
       if (this.closed) return;
@@ -127,14 +134,15 @@ export class Downloads {
   }
 
   private async readSource(uri: string, token: string): Promise<void> {
-    if (!this.report || this.actions || this.pairing || this.connected || this.closed || this.reading) return;
+    if ((!this.report && !this.catalogueLink) || this.actions || this.pairing || this.connected ||
+      this.closed || this.reading) return;
     this.reading = true;
     this.stopReading = false;
-    const selection = this.report;
+    let selection = this.report;
     const check = (): void => {
       if (this.closed || this.stopReading) throw new Error('核对已取消');
     };
-    const total = this.reportCount;
+    let total = this.reportCount;
     const progress = (n: number): void => {
       this.status((this.hosted ? '核对可下载歌曲 · ' : '核对文件内容 · ') + (n + 1).toString() + ' / ' + total.toString());
     };
@@ -142,11 +150,19 @@ export class Downloads {
     try {
       let count = 0;
       if (this.hosted) {
-        const remote = new HostedClient(uri, token);
+        const remote = new HostedClient(uri, token, this.catalogueLink);
         this.loading = remote;
         archive = remote;
+        if (this.catalogueLink) {
+          this.status('正在读取在线清单…');
+          selection = await remote.catalogue();
+          check();
+          total = selection.hosted.length;
+        }
+        if (!selection) throw new Error('请选择远程清单');
         count = await remote.load(selection.hosted, check, progress);
       } else {
+        if (!selection) throw new Error('请选择任务报告');
         const local = new ArchiveClient(uri);
         archive = local;
         count = await local.load(selection, check, progress);
@@ -167,7 +183,7 @@ export class Downloads {
     } catch (error) {
       archive?.close();
       if (!this.closed) this.status(this.stopReading ? '核对已取消，未写入文件' :
-        readable(error as Error, '无法核对文件，请检查成品目录'), !this.stopReading);
+        readable(error as Error, this.hosted ? '无法核对文件，请检查 HTTPS 来源' : '无法核对文件，请检查成品目录'), !this.stopReading);
     } finally {
       this.loading = undefined;
       this.reading = false;
@@ -179,6 +195,7 @@ export class Downloads {
     const next = new AMDLClient(data);
     this.reportMode = false;
     this.hosted = false;
+    this.catalogueLink = false;
     this.report = undefined;
     this.reportCount = 0;
     this.pending?.close();
@@ -464,6 +481,7 @@ export class Downloads {
     this.local = false;
     this.reportMode = false;
     this.hosted = false;
+    this.catalogueLink = false;
     this.reportSkipped = 0;
     this.count = 0;
     this.fingerprint = '';

@@ -1,0 +1,8 @@
+{
+  "name": "navidrome",
+  "version": "0.1.0",
+  "main": "Index.ets",
+  "dependencies": {
+    "mwbkit": "file:../mwbkit"
+  }
+}

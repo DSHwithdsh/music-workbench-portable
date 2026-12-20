@@ -2,7 +2,19 @@
 
 2026-12-19 UTC。用相同的未签名 release HAP 在两台官方 PC 模拟器上从项目公开仓库实测。此路径**不启动工作台服务、Linux 或 Wrapper**。仅访问自制的两秒合成音阶。Apple 的公开目录查询和从 Apple 服务器取得完整曲目是另两项能力。
 
-## 可以照做的样例
+## 直接粘贴一条链接
+
+2026-12-20 UTC，使用[分包版主程序](extensions.md)从普通系统网络重测。先单装主程序，在「下载与任务 → 音乐下载 → 导入已有下载」点「通过清单链接」。粘贴[清单链接](screenshots/link26-address.png)，令牌留空，点「读取并核对」。
+
+```text
+https://raw.githubusercontent.com/DSHwithdsh/music-workbench-portable/6a5fb383fb8cffa13e279bc4df0cdb1b8812196c/validation/harmonyos-v0.1.0/http-source/sample.json
+```
+
+两台模拟器在无 HDC 端口转发、使用系统信任时均收到「HTTPS · 1 首」。全选后选择原文件、FLAC 和 AAC-LC，打开补空，指定新的输出目录。先确认[完成 1 / 1](screenshots/link26-finish.png)，再确认[三份成品入库](screenshots/link20-play.png)。按下方同一脚本取回核验。
+
+两边的原件、FLAC 和解码 PCM 摘要均与下方首轮记录相同。新版的 AAC-LC 时间线为 88200 帧，2 秒。直接解码为 89088 帧，尾部仍有 888 帧填充，见[AAC 时间线](aac-playback.md)。两台回读的 AAC 均为 21716 字节，标题、艺人、专辑正确。API 20 文件 SHA-256 为 `732409b40ec64323cfe6693aacd4010c9f97dc107ce6626b5145ea7a0baa6f9a`，API 26 为 `1dc95b24c104d0d74504326c57f299c512e5f059faed995850c0a5537a15aed6`。
+
+## 已有清单文件时手动指定目录
 
 1. 把[远程清单 sample.json](https://raw.githubusercontent.com/DSHwithdsh/music-workbench-portable/6a5fb383fb8cffa13e279bc4df0cdb1b8812196c/validation/harmonyos-v0.1.0/http-source/sample.json)保存到电脑。在「下载与任务 → 音乐下载 → 导入已有下载」点「选择任务报告或清单」打开它。[目录里的 WAV](http-source/)无需提前下载。
 2. 在出现的输入框粘贴下面的目录地址。样例公开可读，令牌留空。点「核对可下载歌曲」。
@@ -12,9 +24,9 @@
 https://raw.githubusercontent.com/DSHwithdsh/music-workbench-portable/6a5fb383fb8cffa13e279bc4df0cdb1b8812196c/validation/harmonyos-v0.1.0/http-source/
 ```
 
-服务器须提供系统信任的 HTTPS 证书、单段 GET 和正确的文件长度。目录由用户手动指定，清单文件不能启动网络请求。正式使用时请换成自己的文件源和匹配的清单。[接口与限制](../../harmonyos/docs/task-api.md)包含对象名、状态码和重试规则。若当前网络无法连接 GitHub 原始文件服务器，可将同一测试文件放到自己能访问的 HTTPS 目录中再测。
+服务器须提供系统信任的 HTTPS 证书、单段 GET 和正确的文件长度。使用本机清单时目录由用户手动指定，使用链接时固定在同一 HTTPS 目录下。清单内容不能指定服务器。正式使用时请换成自己的文件源和匹配的清单。[接口与限制](../../harmonyos/docs/task-api.md)包含对象名、状态码和重试规则。若当前网络无法连接 GitHub 原始文件服务器，可将同一测试文件放到自己能访问的 HTTPS 目录中再测。
 
-## 公网对照
+## 首轮公网对照（本机清单加目录）
 
 - DevEco Studio 26.0.0.865，SDK 26.0.0.105，目标 26、兼容 20、arm64-v8a。APP SHA-256 `866bb949f28d57678dbe7462ca23048250958ba1d85f59becf100c24bad04aaf`，从 APP 取出的 HAP `94365fcc22f43be630902d5f175684d1f97c3e53a23ace66b8b6291fb8ba2e9f`。API 20 用 RCP，API 26 用 Network Kit。安装、操作和取证使用 HDC。两次公网下载前均检查无端口转发，使用系统信任，测试根证书未写入这些包。
 - 以独立 HTTPS 请求核对 `0-0`、`0-262143`、`262144-352843`，均为 HTTP 206。两个正文片段拼接后与原始 WAV 逐字节一致。对象名含中文、空格、井号、与号和百分号。

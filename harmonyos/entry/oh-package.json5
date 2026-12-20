@@ -2,6 +2,11 @@
   "name": "entry",
   "version": "0.1.0",
   "dependencies": {
-    "libworkbench.so": "file:./src/main/cpp/types/libworkbench"
+    "libworkbench.so": "file:./src/main/cpp/types/libworkbench",
+    "mwbkit": "file:../mwbkit"
+  },
+  "dynamicDependencies": {
+    "navidrome": "file:../navidrome",
+    "mwbnavlocal": "file:../.deps/mwbnavlocal.har"
   }
 }

@@ -1,6 +1,6 @@
 # Music 工作台 · HarmonyOS PC 0.1.0 开发验收
 
-2026-12-19 UTC，开发分支 `dev/harmonyos-0.1.0`，起点 `origin/main@0f78ed2`。当前主应用的[Apple 检索和 AMDL 下载验收](amdl.md)包含双系统测试、音频校验和已知限制。[早期本地功能候选包](candidate.md)使用另一份离线 HAP。可从[七页双主题实拍](screenshots.md)开始，或查阅[技术评估](../../harmonyos/docs/feasibility.md)、[三端对照](../../harmonyos/docs/parity.md)与[构建说明](../../harmonyos/README.md)。
+2026-12-20 UTC，开发分支 `dev/harmonyos-0.1.0`，起点 `origin/main@0f78ed2`。当前主应用的[Apple 检索和 AMDL 下载验收](amdl.md)包含双系统测试、音频校验和已知限制。[早期本地功能候选包](candidate.md)使用另一份离线 HAP。可从[七页双主题实拍](screenshots.md)开始，或查阅[技术评估](../../harmonyos/docs/feasibility.md)、[三端对照](../../harmonyos/docs/parity.md)与[构建说明](../../harmonyos/README.md)。
 
 | 证据层级 | 已执行 | 边界 |
 | --- | --- | --- |
@@ -12,8 +12,8 @@
 
 ## 分项记录
 
+- [独立安装 Navidrome、停用与移除](extensions.md) · [双系统直连清单](direct.md)
 - [Navidrome · 分库查询、收藏、评分、歌单和本机保存](navidrome.md)
-
 - [当前主应用 · 引导、Apple 曲库、批量下载、续传、取消和本地处理](amdl.md) · [音频摘要](amdl-media.json)
 - [原生 HAP 公网直连和两秒样例](direct.md) · [导入旧下载](archive-local.md) · [两端任务报告](amdl-reports.md) · [HTTPS 断点续传和文件核验](https-downloads.md) · [独立更新提醒](updates.md)
 - [早期独立 openEuler 服务与 API 26 模拟器联合验证](companion.md) · [真机复测步骤](../../harmonyos/tests/companion/README.md)

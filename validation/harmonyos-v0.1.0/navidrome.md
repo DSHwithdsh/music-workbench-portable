@@ -1,5 +1,7 @@
 # Navidrome 客户端与本机凭据
 
+这里记录 `a8ec2ec` 的首轮验证。现已改为[一个主程序和独立扩展](extensions.md)，无需替换主程序。
+
 测试从 2026-12-19 UTC 开始。开发电脑使用 RC20，未访问个人服务器。运行 [Navidrome v0.65.0](https://github.com/navidrome/navidrome/releases/tag/v0.65.0) 的 macOS ARM64 发行文件，核对下载归档 SHA-256 为 `f3a4adaa00c983876dff05eca9565a2cf603d067a80d8d5f01fe96af269c8243`。仅绑定宿主回环地址，用临时目录、合成 FLAC、专用临时用户和 API 密钥。关闭第三方服务、分享和统计。所有回读均限测试曲库。
 
 ## 操作与边界

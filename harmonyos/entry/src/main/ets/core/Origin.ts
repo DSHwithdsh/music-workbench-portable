@@ -1,40 +1,24 @@
 import { checkSong, ServiceItem } from './Catalog';
 
-// The destination comes from the user. A catalogue cannot set a server,
-// credentials, query parameters or trust settings.
-export function httpsBase(text: string): string {
-  const wrong = '请输入完整的 HTTPS 目录地址，去掉账号、参数和片段';
-  const raw = text.trim();
-  const match = /^https:\/\/([a-z0-9.-]+)(?::([1-9][0-9]{0,4}))?(\/[^?#]*)?$/i.exec(raw);
-  if (raw.length > 1024 || !match || (match[2] && Number(match[2]) > 65535)) throw new Error(wrong);
-  const host = match[1].toLowerCase();
-  const labels = host.split('.');
-  if (host.length > 253 || labels.length < 2 || labels.some((s: string) =>
-    !/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(s))) throw new Error(wrong);
-  if (!/^[a-z]/.test(labels[labels.length - 1]) && (labels.length !== 4 ||
-    labels.some((s: string) => !/^(0|[1-9]\d{0,2})$/.test(s) || Number(s) > 255))) throw new Error(wrong);
-  const path = (match[3] ?? '/').slice(1);
-  const components = path.split('/');
-  if (!components[components.length - 1]) components.pop();
-  const base = 'https://' + host + (match[2] ? ':' + match[2] : '') + '/';
-  try {
-    return base + components.map((s: string) => {
-      const segment = decodeURIComponent(s);
-      if (!segment || segment === '.' || segment === '..' || /[\u0000-\u001f\u007f-\u009f/\\%?#]/.test(segment)) {
-        throw new Error(wrong);
-      }
-      return encodeURIComponent(segment) + '/';
-    }).join('');
-  } catch (_) {
-    throw new Error(wrong);
-  }
-}
-
 export function bearer(text: string): string {
   if (text.length > 4096 || (text && !/^[A-Za-z0-9._~+\/-]+=*$/.test(text))) {
     throw new Error('请只输入文件服务提供的访问令牌');
   }
   return text;
+}
+
+export const MAX_CATALOGUE_BYTES: number = 2 * 1024 * 1024;
+
+export function checkCatalogueReply(status: number, mediaType: string, encoding: string, bytes: number): void {
+  if (status === 401 || status === 403) throw new Error('无法访问这份清单，请核对访问令牌和权限');
+  if (status === 404 || status === 410) throw new Error('没有找到这份清单，请核对链接');
+  if (status === 429) throw new Error('文件服务访问频繁，请稍后再试');
+  if (status >= 300 && status < 400) throw new Error('清单地址发生跳转，请直接粘贴最终的 HTTPS 文件链接');
+  const type = mediaType.split(';')[0].trim().toLowerCase();
+  if (status !== 200 || !['application/json', 'text/plain', 'application/octet-stream'].includes(type) ||
+    (encoding && encoding.toLowerCase() !== 'identity') || bytes < 2 || bytes > MAX_CATALOGUE_BYTES) {
+    throw new Error('请使用不超过 2 MiB 的 JSON 清单直链');
+  }
 }
 
 export interface OriginRecord extends ServiceItem {

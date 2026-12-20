@@ -1,13 +1,15 @@
 import { common } from '@kit.AbilityKit';
-import { Action, Caption, Heading, InfoBadge } from 'entry/ets/ui/Controls';
-import { duration } from 'entry/ets/core/Library';
+import { Action, Caption, Heading, InfoBadge } from 'mwbkit';
 import { Folder, Playlist, Song, validKey } from './NavProtocol';
 import { NavSession } from './NavSession';
 
-export const HAS_NAVIDROME: boolean = true;
+export interface PanelHost {
+  duration: (ms: number) => string;
+}
 
 @ComponentV2
 export struct NavidromePanel {
+  @Require @Param host: PanelHost;
   @Local view: NavSession = new NavSession();
   @Local address: string = '';
   @Local secret: string = '';
@@ -168,7 +170,7 @@ export struct NavidromePanel {
         Column({ space: 6 }) {
           Text(row.title).fontSize(16).fontWeight(FontWeight.Medium).fontColor($r('app.color.ink'))
             .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
-          Caption({ value: [row.artist, row.album, row.format, row.seconds ? duration(row.seconds * 1000) : '']
+          Caption({ value: [row.artist, row.album, row.format, row.seconds ? this.host.duration(row.seconds * 1000) : '']
             .filter((v: string) => !!v).join(' · ') })
         }.layoutWeight(1).alignItems(HorizontalAlign.Start)
         if (this.view.mutable && this.panelWidth >= 645) {

@@ -5,8 +5,9 @@ import { resolve } from 'node:path';
 
 const [dist, sample, generated] = process.argv.slice(2);
 const require = createRequire(import.meta.url);
-const { availableRange, httpsBase, bearer } = require(resolve(dist, 'Origin.js'));
-const { archiveSelection, archiveQuery, archiveCounts } = require(resolve(dist, 'Archive.js'));
+const { httpsBase, httpsFile } = require(resolve(dist, 'BaseUrl.js'));
+const { availableRange, bearer, checkCatalogueReply, MAX_CATALOGUE_BYTES } = require(resolve(dist, 'Origin.js'));
+const { archiveSelection, archiveQuery, archiveCounts, hostedCatalogue } = require(resolve(dist, 'Archive.js'));
 const { references } = require(resolve(dist, 'Catalog.js'));
 
 assert.equal(httpsBase(' https://MEDIA.example.com:9443/曲库 1/ '), 'https://media.example.com:9443/%E6%9B%B2%E5%BA%93%201/');
@@ -20,6 +21,17 @@ for (const bad of ['http://music.example.com/', 'https://a@media.example.com/', 
   'https://media.example.com/%5C', 'https://media.example.com/a\\hi', 'https://media.example.com/a\nhi']) {
   assert.throws(() => httpsBase(bad), bad);
 }
+for (const ext of ['.json', '.hsp']) {
+  assert.equal(httpsFile('https://files.example.org/文 件/Music' + ext, ext),
+    'https://files.example.org/%E6%96%87%20%E4%BB%B6/Music' + ext);
+  for (const path of ['.hidden', 'a/../b', '%2E%2e/a', '/audio', 'a%2Fb', 'a#b', 'a?b', '%252f', 'x\\\\y']) {
+    assert.throws(() => httpsFile('https://files.example.org/' + path + ext, ext));
+  }
+  for (const url of ['http://files.example.org/a' + ext, 'https://u:p@files.example.org/a' + ext,
+    'https://files.example.org', 'https://files.example.org/file.zip', 'https://files.example.org/a' + ext + '/']) {
+    assert.throws(() => httpsFile(url, ext));
+  }
+}
 assert.equal(bearer(''), '');
 assert.equal(bearer('a+_-./Z~0='), 'a+_-./Z~0=');
 for (const bad of ['a b', 'a\nb', 'Bearer abc', 'x'.repeat(4097), 'a\r\nAuthorization: other']) {
@@ -29,6 +41,22 @@ const row = { object: '曲库/01 #1 & 100%.wav', allowExport: true, sha256: '3a'
   title: '四个音符', artist:'合成', format: 'WAV', bytes: 352844, country: 'cn', adamId:'901', collectionId: '420' };
 const content = (...items) => JSON.stringify({ version: 1, items });
 const select = (...items) => archiveSelection(content(...items), true);
+for (const media of ['text/plain; charset=utf-8','APPLICATION/JSON', 'application/octet-stream']) {
+  checkCatalogueReply(200, media, '', MAX_CATALOGUE_BYTES);
+}
+for (const status of [204, 206, 301, 302, 307, 308, 400, 401, 403, 404, 410, 429, 500, 503]) {
+  assert.throws(() => checkCatalogueReply(status, 'application/json', '', 512));
+}
+for (const [type, encoding, bytes] of [['text/html', '', 30], ['text/plain', 'gzip', 82],
+  ['application/json', '', 1], ['text/plain', 'identity', MAX_CATALOGUE_BYTES + 1]]) {
+  assert.throws(() => checkCatalogueReply(200, type, encoding, bytes));
+}
+assert.equal(hostedCatalogue(content(row)).hosted.length, 1);
+assert.throws(() => hostedCatalogue(content({ ...row, object: '', path: 'a.wav' })));
+assert.throws(() => hostedCatalogue(content(row, { ...row, object: '../private' })));
+assert.throws(() => hostedCatalogue('{"version":1,"downloads":[]}'));
+assert.throws(() => hostedCatalogue('{'));
+
 const chosen = select({ ...row, token:'must be ignored', url:'https://ignore.example.invalid/' }, {allowExport:false});
 assert.equal(chosen.entries.length,0);
 assert.equal(chosen.hosted.length,1);

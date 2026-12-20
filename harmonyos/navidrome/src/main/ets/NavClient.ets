@@ -1,6 +1,5 @@
 import { util } from '@kit.ArkTS';
-import { Https, Reply } from 'entry/ets/adapters/Https';
-import { httpsBase } from 'entry/ets/core/Origin';
+import { Https, Reply, httpsBase } from 'mwbkit';
 import { checkServer, endpoint, Folder, folders, PAGE_LENGTH, parseReply, Playlist, playlists, postData,
   Result, Song, song, songs, validKey } from './NavProtocol';
 import { Login, saveLogin } from './NavSecrets';

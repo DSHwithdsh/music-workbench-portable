@@ -20,7 +20,7 @@ Windows 端源码路径以下相对 `src/`，Mac 端相对 `macos-v0.3/src/`。�
 | 音乐库 | music_library 扫描、专辑分组和多词检索。试听经 FFmpeg 解码后调用 MCI | 相同分组规则，native_library 及独立播放进程 | 系统文件与目录授权、异步扫描、专辑过滤、AVPlayer、按 SHA-256 查重、保留原件的归档副本。外置盘撤权和断开仍需真机验收 |
 | 归档与冲突 | music_organizer 模板、侧车文件、独占创建 | 增加 UTF-8 字节上限及跨卷保护 | 复用安全曲名、冲突不覆盖。已按字节摘要检查重复。原库迁移和附属文件联动另验 |
 | 扩展与账号 | extension_host 固定 ZIP 摘要、凭据存储、Windows 子进程 | mac_vault、钥匙串、原生授权提示 | 内置可停用模块，当前不加载插件或读取账号，凭据计划接 ASSET |
-| Navidrome 连接 | nd_api、nd_engine、nd_manage，OpenSubsonic，FLAC 自动入库、歌单、收藏、评分和统计 | 目标和接口接近，管理模块完全一致 | [选装构建](../../validation/harmonyos-v0.1.0/navidrome.md)按需连接，已实现分库检索、收藏、评分、加入已有歌单和本机安全保存。FLAC 自动入库及远端统计待做 |
+| Navidrome 连接 | nd_api、nd_engine、nd_manage，OpenSubsonic，FLAC 自动入库、歌单、收藏、评分和统计 | 目标和接口接近，管理模块完全一致 | [独立 HSP](../../validation/harmonyos-v0.1.0/extensions.md)已验证分开安装、停用与移除，应用内安装待真机。按需连接，已实现分库检索、收藏、评分、加入已有歌单和本机安全保存。FLAC 自动入库及远端统计待做 |
 | 部署与同步 | nd_service 的 MSI / UAC 服务管理，nd_sync 的文件夹、SMB、SFTP | 用户 LaunchAgent、挂载共享与 SFTP | 暂不接管系统服务。优先已授权目录或已有服务器。同步先预览，默认不删除 |
 | 独立助手 1.0.0 | nd_remote 配对、容量、脱敏日志、上传、备份和重启 | 独立助手另发，修复 exFAT 同名保护及特定系统启动 | 后续按用户授予的单项能力调用，主程序不捆绑服务器、助手或脚本 |
 | PC 交互与分享 | Tk 界面和系统文件交互 | AppKit 桌面布局、拖放和多选 | 红白 / 红黑 / 跟随系统。跨应用拖放、目录多选与候选确认。[系统分享、碰一碰收发注册和沉浸光感](../../validation/harmonyos-v0.1.0/harmonyos-7.md)按能力启用，实际碰传待真机 |

@@ -26,9 +26,11 @@ fi
 python3 tests/theme.py
 python3 tests/test_staging.py
 node "$tsc" --strict --skipLibCheck --target ES2020 --module commonjs --outDir "$out/rules" entry/src/main/ets/core/*.ts
-node "$tsc" --strict --skipLibCheck --target ES2020 --module commonjs --outDir "$out/navidrome" entry/src/navidrome/ets/optional/NavProtocol.ts
+node "$tsc" --strict --skipLibCheck --target ES2020 --module commonjs --outDir "$out/navidrome" navidrome/src/main/ets/NavProtocol.ts
 node tests/navidrome.mjs "$out/navidrome"
+node tests/extensions.mjs "$out/rules"
 node tests/releases.mjs "$out/rules"
+node "$tsc" --strict --skipLibCheck --target ES2020 --module commonjs --outDir "$out/rules" mwbkit/src/main/ets/BaseUrl.ts
 node tests/origin.mjs "$out/rules"
 if [[ -n "${MWB_REFERENCE_ROOT:-}" ]]; then
   python3 "$MWB_REFERENCE_ROOT/harmonyos/tests/reference_rules.py" > "$out/reference.json"
