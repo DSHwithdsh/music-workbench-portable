@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "items": [
+    {
+      "title": "落日回旋",
+      "artist": "合成音源",
+      "album": "整曲测试",
+      "format": "FLAC",
+      "bytes": 2193776,
+      "durationMs": 192000,
+      "sampleRate": 22050,
+      "bitDepth": 16,
+      "object": "rondo.flac",
+      "allowExport": true,
+      "sha256": "8665d7bcf6ad86b27f540489ed001563c094094f809f8bf22e818ead0db597dc"
+    }
+  ]
+}

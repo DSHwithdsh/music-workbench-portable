@@ -10,7 +10,7 @@ def run(*args):
     return subprocess.check_output([str(v) for v in args])
 
 
-def check(ffmpeg, ffprobe, reference, output):
+def check(ffmpeg, ffprobe, reference, output, *, max_seconds=60):
     def decoded(path, *args):
         pcm = array('h', run(ffmpeg, '-nostdin', '-v', 'error', '-xerror', *args, '-i', path,
                              '-map', '0:a:0', '-acodec', 'pcm_s16le', '-f', 's16le', '-'))
@@ -25,7 +25,7 @@ def check(ffmpeg, ffprobe, reference, output):
     rate, channels = int(stream['sample_rate']), stream['channels']
     assert stream['codec_name'] == 'aac' and stream['profile'] == 'LC'
     frames = len(source) // channels
-    assert rate // 2 <= frames <= 60 * rate and frames * channels == len(source)
+    assert rate // 2 <= frames <= max_seconds * rate and frames * channels == len(source)
     packages = info['packets']
     assert stream['time_base'] == f'1/{rate}' and stream['duration_ts'] == frames and stream['start_pts'] == 0
     assert len(packages) == (frames + 1023) // 1024 + 1

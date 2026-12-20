@@ -1,6 +1,7 @@
 // Usage: go run tests/https_origin.go NEW_TEMP_DIRECTORY
+// With --full-track, pipe in the synthetic ALAC from full_track.py.
 // Loopback-only HTTPS source for the AMDL companion integration test.
-// All music is generated in memory. Never reads user files or sends requests.
+// No file browsing or outgoing requests.
 package main
 
 import (
@@ -12,6 +13,7 @@ import (
 	"encoding/json"
 	"encoding/pem"
 	"fmt"
+	"io"
 	"math"
 	"net/http"
 	"net/http/httptest"
@@ -47,7 +49,8 @@ func tone(seconds int) []byte {
 
 func main() {
 	anonymous := len(os.Args) == 3 && os.Args[2] == "--anonymous-loopback"
-	if (!anonymous && len(os.Args) != 2) || os.Mkdir(os.Args[1], 0700) != nil {
+	full := len(os.Args) == 3 && os.Args[2] == "--full-track"
+	if (!full && !anonymous && len(os.Args) != 2) || os.Mkdir(os.Args[1], 0700) != nil {
 		panic("choose a new temporary folder")
 	}
 	save := func(name string, b []byte) {
@@ -59,7 +62,18 @@ func main() {
 	save("access", []byte(secret))
 	const prefix = "/music/"
 	list := []string{"跨段续传 #1 & 100%.wav", "内容不符.wav", "已移走.wav", "不可用.wav", "完整音频.wav"}
-	long, short := tone(40), tone(4)
+	var long, short []byte
+	offset := 524288
+	if full {
+		data, err := io.ReadAll(io.LimitReader(os.Stdin, 16<<20))
+		if err != nil || len(data) < 9<<20 || len(data) == 16<<20 || string(data[4:8]) != "ftyp" ||
+			!bytes.Contains(data, []byte("落日回旋")) || !bytes.Contains(data, []byte("合成音源")) {
+			panic("pipe the 192-second synthetic ALAC from full_track.py")
+		}
+		long, list[0], offset = data, "落日回旋 #1 & 100%.m4a", 16*262144
+	} else {
+		long, short = tone(40), tone(4)
+	}
 	var interrupted atomic.Bool
 	var fullStarts atomic.Int32
 	handler := func(w http.ResponseWriter, r *http.Request) {
@@ -69,6 +83,10 @@ func main() {
 			return
 		}
 		name := strings.TrimPrefix(r.URL.Path, prefix)
+		if full && name != list[0] {
+			w.WriteHeader(404)
+			return
+		}
 		block := r.Header.Get("Range")
 		if !strings.HasPrefix(block, "bytes=") {
 			w.WriteHeader(400)
@@ -82,13 +100,16 @@ func main() {
 				if strings.HasPrefix(block, "bytes=0-") {
 					fmt.Printf("FIXTURE full starts %d\n", fullStarts.Add(1))
 				}
-				if strings.HasPrefix(block, "bytes=524288-") {
+				if strings.HasPrefix(block, fmt.Sprintf("bytes=%d-", offset)) {
 					if !interrupted.Swap(true) {
-						fmt.Println("FIXTURE one 503 at 524288")
+						fmt.Printf("FIXTURE one 503 at %d\n", offset)
 						w.WriteHeader(503)
 						return
 					}
-					fmt.Println("FIXTURE resumed at 524288")
+					fmt.Printf("FIXTURE resumed at %d\n", offset)
+				}
+				if full {
+					fmt.Printf("FIXTURE range %s\n", block)
 				}
 				time.Sleep(160 * time.Millisecond)
 			}
@@ -113,6 +134,15 @@ func main() {
 	save("address", []byte(server.URL+prefix))
 	var items []map[string]any
 	for i, name := range list {
+		if full {
+			items = append(items, map[string]any{
+				"object": name, "format": "ALAC", "title": "落日回旋", "artist": "合成音源", "album": "整曲测试",
+				"track": 1, "disc": 1, "country": "cn", "adamId": "9000000000000000312", "collectionId": "9200000000000000312",
+				"allowExport": true, "bytes": len(long), "sha256": fmt.Sprintf("%x", sha256.Sum256(long)),
+				"sampleRate": 44100, "bitDepth": 16, "durationMs": 192000,
+			})
+			break
+		}
 		data := short
 		if i == 0 {
 			data = long
@@ -133,8 +163,12 @@ func main() {
 		panic(e)
 	}
 	save("catalog.json", manifest)
-	fmt.Printf("FIXTURE 40s %d bytes SHA256 %x\n", len(long), sha256.Sum256(long))
-	fmt.Printf("FIXTURE 4s %d bytes SHA256 %x\n", len(short), sha256.Sum256(short))
+	if full {
+		fmt.Printf("FIXTURE 192s %d bytes SHA256 %x\n", len(long), sha256.Sum256(long))
+	} else {
+		fmt.Printf("FIXTURE 40s %d bytes SHA256 %x\n", len(long), sha256.Sum256(long))
+		fmt.Printf("FIXTURE 4s %d bytes SHA256 %x\n", len(short), sha256.Sum256(short))
+	}
 	save("ready", []byte("ready"))
 	// Suitable for a disposable guest. No certificates are installed in the OS.
 	time.Sleep(2 * time.Hour)
