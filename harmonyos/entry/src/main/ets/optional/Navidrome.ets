@@ -1,5 +1,6 @@
 import { bundleManager, common } from '@kit.AbilityKit';
 import { BusinessError } from '@kit.BasicServicesKit';
+import { LengthMetrics } from '@kit.ArkUI';
 import { Action, Heading, InfoBadge } from 'mwbkit';
 import { installError, MODULE_NAME, PLUGIN_NAME } from '../core/Extension';
 import { duration } from '../core/Library';
@@ -112,11 +113,11 @@ export struct OptionalPanel {
     }
   }
 
-  private async change(remove: boolean, address: string = ''): Promise<void> {
+  private async change(remove: boolean, address: string = '', official: boolean = false): Promise<void> {
     if (this.closed || this.working || !this.plugin || (remove && !this.confirm)) return;
     this.confirm = false;
     this.notice = '';
-    this.working = remove ? '正在卸载' : address ? '正在下载并核对插件' : '正在核对插件';
+    this.working = remove ? '正在卸载' : official ? '正在查找配套的鸿蒙插件' : address ? '正在下载并核对插件' : '正在核对插件';
     this.downloading = false;
     const plugin = this.plugin;
     try {
@@ -129,8 +130,10 @@ export struct OptionalPanel {
         this.notice = this.local === 'absent' ? '独立插件已卸载' : '请刷新确认卸载结果';
       } else {
         if (this.ordinary || this.local !== 'absent') return;
-        this.downloading = !!address;
-        const installed = await plugin.install(address, () => {
+        this.downloading = official || !!address;
+        const installed = await plugin.install(address, official, (status: string) => {
+          if (!this.closed) this.working = status;
+        }, () => {
           this.downloading = false;
           this.working = '核对通过，正在请求系统安装';
         });
@@ -141,7 +144,7 @@ export struct OptionalPanel {
     } catch (error) {
       const code = (error as BusinessError).code;
       const text = (error as Error).message ?? '';
-      this.notice = !code && /^[\u3400-\u9fff]/.test(text) ? text : installError(code);
+      this.notice = !code && (/^[\u3400-\u9fff]/.test(text) || text.startsWith('GitHub ')) ? text : installError(code);
     } finally {
       this.working = '';
       this.downloading = false;
@@ -202,12 +205,13 @@ export struct OptionalPanel {
         Text('连接自己的音乐服务器，浏览曲库、收藏、评分或将歌曲加入歌单。')
           .fontSize(14).lineHeight(21).fontColor($r('app.color.muted'))
         if (this.local === 'absent' || (this.gallery && this.local === 'unsupported')) {
-          Row({ space: 10 }) {
+          Flex({ wrap: FlexWrap.Wrap, space: { main: LengthMetrics.vp(8), cross: LengthMetrics.vp(8) } }) {
             if (this.gallery) {
               Action({ label: '从应用市场安装', primary: true, run: () => { this.installFromMarket(); } })
             }
             if (this.local === 'absent') {
-              Action({ label: '从文件安装', primary: !this.gallery, run: () => { this.change(false); } })
+              Action({ label: '在线安装', primary: !this.gallery, run: () => { this.change(false, '', true); } })
+              Action({ label: '从文件安装', run: () => { this.change(false); } })
               Action({ label: this.linking ? '收起链接' : '通过链接安装', run: () => {
                 this.linking = !this.linking;
                 this.url = '';
@@ -226,7 +230,7 @@ export struct OptionalPanel {
                   run: () => { this.change(false, this.url.trim()); } })
               }.width('100%')
             }
-            Text('仅接受与当前工作台配套的 mwbnavlocal.hsp，校验通过后交给系统安装。')
+            Text('在线安装只查询本项目的鸿蒙发行版。文件或直链请使用配套的 mwbnavlocal.hsp。')
               .fontSize(14).lineHeight(21).fontColor($r('app.color.muted'))
           }
         } else if (this.local === 'unsupported') {

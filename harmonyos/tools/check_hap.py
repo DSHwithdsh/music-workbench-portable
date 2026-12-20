@@ -65,6 +65,8 @@ def check_module(path, name, release):
         assert not module.get("dependencies"), "entry must install without the optional module"
         code = archive.read("ets/modules.abc")
         assert len(code) > 1024
+        assert b"releases/assets/898022139" not in code and b"mw-ext-navidrome-1.1.0-windows" not in code, \
+            "public transport experiment in product code"
         for marker in CLIENT:
             assert (marker in code) == client, ("wrong extension payload", marker)
         for entry in names:
@@ -144,6 +146,7 @@ if __name__ == "__main__":
     parser.add_argument("--app", type=Path, help="Check the unsigned release APP and its components")
     parser.add_argument("--hsp", type=Path, required=True)
     parser.add_argument("--plugin", type=Path, required=True)
+    parser.add_argument("--checksum", type=Path, help="Validate the companion mwbnavlocal.hsp.sha256")
     args = parser.parse_args()
     for item, name in [(args.hap, "entry"), (args.hsp, "navidrome"), (args.plugin, "mwbnavlocal")]:
         check_module(item, name, args.app is not None)
@@ -151,5 +154,8 @@ if __name__ == "__main__":
         expected = json.loads(root.read("resources/rawfile/navidrome-package.json"))
         assert expected == {"versionName": "0.1.0", "versionCode": 10000, "bytes": args.plugin.stat().st_size,
                             "sha256": hashlib.sha256(args.plugin.read_bytes()).hexdigest()}, "wrong appPlugin"
+    if args.checksum:
+        assert args.checksum.read_bytes() == (expected["sha256"] + "  mwbnavlocal.hsp\n").encode("ascii"), \
+            "wrong appPlugin checksum file"
     if args.app:
         check_app(args.app, args.hap, args.hsp)

@@ -1,6 +1,6 @@
 import { harmonyVersion } from './Library';
 
-const PROJECT: string = 'DSHwithdsh/music-workbench-portable';
+export const PROJECT: string = 'DSHwithdsh/music-workbench-portable';
 export const RELEASE_PAGE_SIZE: number = 50;
 
 interface Entry {

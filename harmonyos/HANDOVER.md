@@ -1,6 +1,6 @@
-# 鸿蒙 PC 开发交接 · 2026-12-19 UTC
+# 鸿蒙 PC 开发交接 · 2026-12-20 UTC
 
-分支 `dev/harmonyos-0.1.0`，当前版本 0.1.0。代码、测试和资料仅在 `harmonyos/` 及 `validation/harmonyos-v0.1.0/`。以 Windows 0.4.1 的用法、设置和业务顺序为准，参考 macOS 0.4.1 实现。下载是主功能，Navidrome 保持独立、可移除的方向。
+分支 `dev/harmonyos-0.1.0`，当前版本 0.1.0。代码、测试和资料仅在 `harmonyos/` 及 `validation/harmonyos-v0.1.0/`。以 Windows 0.4.1 的用法、设置和业务顺序为准，参考 macOS 0.4.1 实现。下载是主功能。Navidrome 可独立装卸，应用内安装仍待真机确认。
 
 ## 从这里接手
 
@@ -9,11 +9,12 @@
 | `e3a6f98` | 把 Apple 目录检索、连接下载服务、下载队列、暂停续传、批量转码和可跳过指南接入主应用。独立 openEuler 测试通过 |
 | `9dc5c28` | 增加 release 模式 APP 构建与检查。前一提交生成的 APP 内 HAP 在 API 26 模拟器实测 |
 | `bbb72d3` | 按 Windows 默认目录保存，可选补空标签。识别已有音频编号、MP3 文本和专辑艺人。子目录查重，保护已有歌词和手动改动。完成宿主回归和未签名 APP 编译 |
-
 | `3f03616`、`fa220ef` | 独立服务和 HAP 均能使用 Windows / macOS 0.4.1 的 verified 成品报告。原生离线导入无需运行 Linux，增加批量入库 |
 | `52b31ac`、`aaf640e` | 服务支持远程清单、检查来源及断点重试。设置中有独立鸿蒙更新提醒，启动自动检查默认关闭 |
 | `6a5fb38`、`c82b244` | 两秒公开合成音阶及原生 HTTPS 直连。系统证书、禁跳转、逐段核对，普通 release HAP 在 API 20 / 26 完成公网下载、三种输出和入库 |
 | `a455254` | 修正 AAC 开头预留及末包时间。29 组宿主、两个系统各 4 段扫频。实际无缝播放待真机 |
+| `a8ec2ec` | Navidrome 首轮客户端、保险箱、歌单、收藏与评分双系统实测。后续使用单独的 HSP 取代选装构建 |
+| `7dd9cfd` | 双模拟器实测 HSP 独立装卸和直连 HTTPS 清单。主包单独安装即可下载和转码 |
 
 [构建](README.md) · [双系统验收及包摘要](../validation/harmonyos-v0.1.0/amdl.md) · [AMDL 来源](docs/amdl-source-analysis.md) · [架构](docs/amdl-architecture.md) · [接口](docs/task-api.md) · [启动下载服务](service/README.md)
 
@@ -23,10 +24,12 @@
 
 ## 最近的实测与继续步骤
 
-1. 优先跑[公网直连样例](../validation/harmonyos-v0.1.0/direct.md)。清单从项目公开下载，手动填写该文中的 HTTPS 目录，令牌留空。验证期间关闭 HDC 端口转发。再试[旧版报告导入](../validation/harmonyos-v0.1.0/archive-local.md)和[配对服务中断重试](../validation/harmonyos-v0.1.0/https-downloads.md)。三条路径可分别使用。已复测单次选歌、多输出、小窗口及取消失败项。输入法断词时切英文输入或使用粘贴。
+1. 优先跑[公网直连样例](../validation/harmonyos-v0.1.0/direct.md)。现在可点「通过清单链接」，粘贴原始文件地址并点「读取并核对」。也支持选取文件后指定目录。样例令牌留空。验证期间关闭 HDC 端口转发。再试[旧版报告导入](../validation/harmonyos-v0.1.0/archive-local.md)和[配对服务中断重试](../validation/harmonyos-v0.1.0/https-downloads.md)。三条路径可分别使用。已复测单次选歌、多输出、小窗口及取消失败项。输入法断词时切英文输入或使用粘贴。
 2. [AAC 播放时间复测](../validation/harmonyos-v0.1.0/aac-playback.md)有独立验收脚本。新设备需确认实际编码延迟、首尾信号与扬声器播放。实际码率由系统决定。
 3. 在目标华为 PC 上分别记录应用安装、目录重新授权、热拔插、休眠和退出。需要独立服务时再验证融合引擎 openEuler ARM64、共享文件与无开发转发的 localhost。普通 HTTPS 直连不需要该环境。配对信息、临时授权、目录和会话均应独立验证。
 4. 保留 Windows 的链接草稿、任务顺序、已有文件保护与多值补空规则。目录检索和音频来源分开。只连接用户有权导出的文件，不能根据 Apple 目录结果推断可取得整曲。不迁移其他平台账号会话。
-5. [更新提醒](../validation/harmonyos-v0.1.0/updates.md)只读公开 GitHub 发行记录，只匹配 `+harmonyos`，没有自动安装。切勿修改其他平台、全局 Latest 或自行发正式版。首发需项目所有者确认。
+5. [扩展装卸](../validation/harmonyos-v0.1.0/extensions.md)使用一份主程序。开发时使用同批 `navidrome-default.hsp`，不要用 `bm uninstall` 卸载整个工作台。API 26 的 `mwbnavlocal.hsp` 属于另一条自分发通路，模拟器安装时返回 17700101。两类 HSP 不通用。
+6. [在线安装](../validation/harmonyos-v0.1.0/extension-release.md)只查询同版本 `+harmonyos`，不读取 Latest。公开目录尚无鸿蒙正式附件。打包时确保 `mwbnavlocal.hsp`、`mwbnavlocal.hsp.sha256` 和 HAP 中固化的摘要来自同一批构建。
+7. [更新提醒](../validation/harmonyos-v0.1.0/updates.md)只读公开 GitHub 发行记录，只匹配 `+harmonyos`，没有自动安装。切勿修改其他平台、全局 Latest 或自行发正式版。首发需项目所有者确认。
 
 测试只用合成数据。不要提交账号、配对信息、私有音乐、证书、签名配置、原始日志或虚拟机磁盘。

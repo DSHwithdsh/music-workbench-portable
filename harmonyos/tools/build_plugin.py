@@ -73,6 +73,10 @@ def build(work, release):
         raise ValueError("Plugin size is outside the supported range")
     pin = {"bytes": len(content), "sha256": hashlib.sha256(content).hexdigest(),
            "versionCode": identity["app"]["versionCode"], "versionName": identity["app"]["versionName"]}
+    checksum = f"{NAME}.hsp.sha256"
+    temporary = work / checksum
+    temporary.write_bytes((pin["sha256"] + "  " + NAME + ".hsp\n").encode("ascii"))
+    os.replace(temporary, DEST / checksum)
     temporary = work / "navidrome-package.json"
     write(temporary, pin)
     os.replace(temporary, ROOT / "entry/src/main/resources/rawfile/navidrome-package.json")

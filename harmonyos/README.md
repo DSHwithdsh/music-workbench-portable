@@ -34,16 +34,18 @@
 | 场景 | 操作和验证进度 |
 | --- | --- |
 | 开发设备或模拟器 | 在主程序之外单独安装 `navidrome-default.hsp`。点「扩展中心 → 刷新扩展 → 打开扩展」。API 20 和 26 模拟器均实测了加装和移除。下方工具需要 SDK 的 HDC 和 Python 3 |
-| 鸿蒙 7 具备外部插件权限的 PC | 「从文件安装」选同一批的 `mwbnavlocal.hsp`，或「通过链接安装」输入指向它的 HTTPS 直链。系统接受后才能打开或单独卸载。当前 API 26 模拟器在系统安装时返回 `17700101`。真机和签名待验 |
+| 鸿蒙 7 具备外部插件权限的 PC | 在「扩展中心」点「在线安装」查找本版本的官方插件。也可用「从文件安装」选同一批的 `mwbnavlocal.hsp`，或「通过链接安装」输入对应的 HTTPS 直链。系统接受后才能打开或单独卸载。当前 API 26 模拟器在系统安装时返回 `17700101`。真机和签名待验 |
 | 应用市场分发 | 已实现按需安装请求、进度和刷新。仅适用于经应用市场分发且具备相应能力的系统。项目尚未上架 |
 
 ```sh
-# 进入 harmonyos 或开发包根目录，确保只连接一台目标设备。多台时在子命令前加 --device 设备号
+# 从开发包根目录执行，先安装主程序。多台开发设备时在子命令前加 --device 设备号
 python3 -B tools/navidrome_module.py status
 python3 -B tools/navidrome_module.py install release/navidrome-default.hsp
 # 在应用内移除不再需要的保存连接，正常关闭窗口后再执行
 python3 -B tools/navidrome_module.py remove
 ```
+
+「在线安装」只会在点击时查找当前 `v版本号+harmonyos` 正式版，校验插件与对应的 `.sha256`。当前尚无公开的鸿蒙正式版，[扩展中心会说明原因](../validation/harmonyos-v0.1.0/extension-release.md)。不要把主程序、系统分包或 Windows 扩展 ZIP 当成独立插件。
 
 同一时间只选一种安装方式。`navidrome-default.hsp` 属于工作台系统分包，`mwbnavlocal.hsp` 属于外部插件，不能互换。扩展开关用于停用并断开会话。分包卸载工具只操作 `navidrome`，不卸载主程序。
 
@@ -77,7 +79,7 @@ bash tools/build.sh
 
 在单独的 `MWB_BUILD_ROOT` 中执行 `MWB_BUILD_MODE=app bash tools/build.sh --offline` 可生成未签名的 release 模式 APP、HAP、按需 HSP 和独立插件。脚本核对包名、模块、版本、权限、动态库及内置插件校验值。APP 内的 HAP 和 HSP 使用全量 `pack.info`，独立产物可只记录自身。脚本核对分发配置与其余成员字节。切换模式会替换该构建区的输出。APP 用于后续本地签名和分发流程验证，不能直接视为已签名用户安装包。
 
-在专用副本执行完整的 `bash tools/build.sh`。它从 `navidrome/` 的同一份源码生成 `.deps/mwbnavlocal.har`、`.deps/mwbnavlocal.hsp` 与主程序校验记录，再构建主程序和同包名的 `navidrome/build/default/outputs/default/navidrome-default-unsigned.hsp`。切勿混用调试包与 release 组件。后续若准备在真机测试已签名的外部插件，可在构建主程序时通过 `MWB_PLUGIN_PACKAGE` 提供该次插件的签名副本绝对路径。脚本先校对归档成员，再记录实际安装文件的摘要。签名材料始终留在本地。
+在专用副本执行完整的 `bash tools/build.sh`。它从 `navidrome/` 的同一份源码生成 `.deps/mwbnavlocal.har`、`.deps/mwbnavlocal.hsp`、`.deps/mwbnavlocal.hsp.sha256` 与主程序校验记录，再构建主程序和同包名的 `navidrome/build/default/outputs/default/navidrome-default-unsigned.hsp`。切勿混用调试包与 release 组件。后续若准备在真机测试已签名的外部插件，可在构建主程序时通过 `MWB_PLUGIN_PACKAGE` 提供该次插件的签名副本绝对路径。脚本先校对归档成员，再记录实际安装文件的摘要。签名材料始终留在本地。
 
 使用 DevEco Studio 时，先在支持符号链接的源码目录执行一次上述完整构建，再打开相应工程目录同步项目（启用隔离构建时打开 `$MWB_BUILD_ROOT/project`）。设备管理器选择 HarmonyOS PC/2in1。调试包路径为 `entry/build/default/outputs/default/entry-default-unsigned.hap`。真机在本地为本应用配置签名，禁止提交证书、Profile、私钥、口令和带签名配置的 build-profile。没有项目所有者确认不打正式标签、不发行安装包。
 

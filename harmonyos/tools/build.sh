@@ -66,13 +66,13 @@ case "$mode" in
   debug)
     hvigorw --mode module -p module=entry@default -p product=default -p buildMode=debug assembleHap --no-daemon
     hvigorw --mode module -p module=navidrome@default -p product=default -p buildMode=debug assembleHsp --no-daemon
-    python3 -B tools/check_hap.py "$hap" --hsp "$hsp" --plugin "$plugin"
+    python3 -B tools/check_hap.py "$hap" --hsp "$hsp" --plugin "$plugin" --checksum "$plugin.sha256"
     ;;
   app)
     hvigorw --mode project -p product=default -p buildMode=release assembleApp --no-daemon
     app="build/outputs/default/${root##*/}-default-unsigned.app"
-    python3 -B tools/check_hap.py "$hap" --hsp "$hsp" --plugin "$plugin" --app "$app"
+    python3 -B tools/check_hap.py "$hap" --hsp "$hsp" --plugin "$plugin" --checksum "$plugin.sha256" --app "$app"
     printf '%s\n' "$root/$app"
     ;;
 esac
-printf '%s\n' "$root/$hap" "$root/$hsp" "$root/$plugin"
+printf '%s\n' "$root/$hap" "$root/$hsp" "$root/$plugin" "$root/$plugin.sha256"

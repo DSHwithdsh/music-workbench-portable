@@ -14,6 +14,8 @@ https://raw.githubusercontent.com/DSHwithdsh/music-workbench-portable/6a5fb383fb
 
 两边的原件、FLAC 和解码 PCM 摘要均与下方首轮记录相同。新版的 AAC-LC 时间线为 88200 帧，2 秒。直接解码为 89088 帧，尾部仍有 888 帧填充，见[AAC 时间线](aac-playback.md)。两台回读的 AAC 均为 21716 字节，标题、艺人、专辑正确。API 20 文件 SHA-256 为 `732409b40ec64323cfe6693aacd4010c9f97dc107ce6626b5145ea7a0baa6f9a`，API 26 为 `1dc95b24c104d0d74504326c57f299c512e5f059faed995850c0a5537a15aed6`。
 
+API 20 另行重装同一主程序，走下方「本机清单加目录」流程，三种成品均再次入库，文件摘要与同日链接测试一致。
+
 ## 已有清单文件时手动指定目录
 
 1. 把[远程清单 sample.json](https://raw.githubusercontent.com/DSHwithdsh/music-workbench-portable/6a5fb383fb8cffa13e279bc4df0cdb1b8812196c/validation/harmonyos-v0.1.0/http-source/sample.json)保存到电脑。在「下载与任务 → 音乐下载 → 导入已有下载」点「选择任务报告或清单」打开它。[目录里的 WAV](http-source/)无需提前下载。

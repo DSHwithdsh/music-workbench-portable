@@ -109,6 +109,9 @@ struct Index {
   private async run(): Promise<void> {
     const context = this.getUIContext().getHostContext() as common.UIAbilityContext;
     await this.model.start(context);
+    // The desktop opens on search. The receive action belongs to the library.
+    this.model.endGuide(4);
+    ensure(this.model.page === 4 && this.model.guide < 0, 'open library');
     const inbox = this.model.inbox;
     const share = this.model.sharing;
     // Give the simulator a chance to present its first-install desktop prompt.

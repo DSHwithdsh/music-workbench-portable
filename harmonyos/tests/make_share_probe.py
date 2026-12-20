@@ -12,10 +12,10 @@ def make(dest: Path):
     if source in dest.parents or dest == source:
         raise ValueError("use an unused directory outside the source project")
     dest.mkdir(exist_ok=False, parents=True)
-    skip = shutil.ignore_patterns("._*", ".DS_Store", ".cxx", "oh_modules", ".deps", ".hvigor",
+    skip = shutil.ignore_patterns("navidrome-package.json", "._*", ".DS_Store", ".cxx", "oh_modules", ".deps", ".hvigor",
                                   "build", ".idea", "local.properties", "*.p7b", "*.p12", "*.pem", "*.cer",
                                   "*.keystore", "*.jks", "__pycache__")
-    for folder in ("AppScope", "entry/src/main", "tools", "hvigor"):
+    for folder in ("AppScope", "entry/src/main", "tools", "hvigor", "mwbkit"):
         shutil.copytree(source / folder, dest / folder, ignore=skip)
     for path in ("hvigorfile.ts", "oh-package.json5", "entry/hvigorfile.ts", "entry/build-profile.json5",
                  "entry/oh-package.json5"):
@@ -28,6 +28,16 @@ def make(dest: Path):
         return json.loads((source / path).read_text(encoding="utf-8"))
 
     profile = read("build-profile.json5")
+    profile["modules"] = [m for m in profile["modules"] if m["name"] in ("entry", "mwbkit")]
+    # The probe exercises the actual workspace, without the optional plugin loader.
+    entry = read("entry/oh-package.json5")
+    entry.pop("dynamicDependencies", None)
+    write("entry/oh-package.json5", entry)
+    options = read("entry/build-profile.json5")
+    options["buildOption"].pop("arkOptions", None)
+    write("entry/build-profile.json5", options)
+    for folder in ("ui", "optional"):
+        shutil.rmtree(dest / "entry/src/main/ets" / folder)
     profile["app"].pop("signingConfigs", None)
     for product in profile["app"]["products"]:
         product.pop("signingConfig", None)

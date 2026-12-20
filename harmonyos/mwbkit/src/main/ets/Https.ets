@@ -9,13 +9,15 @@ export class Reply {
   tag: string;
   type: string;
   encoding: string;
-  constructor(status: number, body: ArrayBuffer, range: string, tag: string, type: string, encoding: string) {
+  location: string;
+  constructor(status: number, body: ArrayBuffer, range: string, tag: string, type: string, encoding: string, location: string = '') {
     this.status = status;
     this.body = body;
     this.range = range;
     this.tag = tag;
     this.type = type;
     this.encoding = encoding;
+    this.location = location;
   }
 }
 
@@ -54,7 +56,7 @@ export class Https {
 
   // maxRedirects first appeared in net.http at API 23. On older PCs RCP
   // explicitly disables redirects instead of silently dropping that option.
-  private async earlier(url: string, post: boolean, headers: Record<string, string>, body: string, limit: number): Promise<Reply> {
+  private async viaRcp(url: string, post: boolean, headers: Record<string, string>, body: string, limit: number): Promise<Reply> {
     if (!canIUse('SystemCapability.Collaboration.RemoteCommunication')) {
       throw new Error('当前系统缺少安全连接组件，请升级系统');
     }
@@ -90,18 +92,22 @@ export class Https {
       const reply = await this.legacy.fetch(req);
       if (overflow) throw new Error('响应过大');
       return new Reply(reply.statusCode, data.buffer.slice(0, used) as ArrayBuffer, single(reply.headers['content-range']),
-        single(reply.headers['etag']), single(reply.headers['content-type']), single(reply.headers['content-encoding']));
+        single(reply.headers['etag']), single(reply.headers['content-type']), single(reply.headers['content-encoding']),
+        single(reply.headers['location']));
     } catch (error) {
       if (this.closed) throw new Error('连接已结束');
       throw error as Error;
     }
   }
 
-  async send(url: string, post: boolean, headers: Record<string, string>, body: string, limit: number): Promise<Reply> {
+  async send(url: string, post: boolean, headers: Record<string, string>, body: string, limit: number,
+    inspectLocation: boolean = false): Promise<Reply> {
     if (this.closed || !url.startsWith('https://') || limit < 1 || limit > 2 * 1024 * 1024) {
       throw new Error('连接参数无效');
     }
-    if (deviceInfo.sdkApiVersion < 23) return this.earlier(url, post, headers, body, limit);
+    // On API 26 net.http with maxRedirects=0 throws 2300047 for a 302.
+    // RCP with autoRedirect=false returns the unfollowed response to inspect.
+    if (deviceInfo.sdkApiVersion < 23 || inspectLocation) return this.viaRcp(url, post, headers, body, limit);
     const options: http.HttpRequestOptions = {
       method: post ? http.RequestMethod.POST : http.RequestMethod.GET, header: headers,
       usingCache: false, usingProxy: false, usingProtocol: http.HttpProtocol.HTTP1_1,
