@@ -67,6 +67,9 @@ def check_module(path, name, release):
         assert len(code) > 1024
         assert b"releases/assets/898022139" not in code and b"mw-ext-navidrome-1.1.0-windows" not in code, \
             "public transport experiment in product code"
+        assert not any(marker in code for marker in (b"MWBMarketCache", b"mwbextensionlab", b"127.0.0.1:45442")), \
+            "extension lab in product code"
+        assert not any(n.endswith("/market-test.bin") for n in names), "debug HSP fixture in product"
         for marker in CLIENT:
             assert (marker in code) == client, ("wrong extension payload", marker)
         for entry in names:

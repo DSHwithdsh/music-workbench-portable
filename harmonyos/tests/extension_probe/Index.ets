@@ -36,7 +36,7 @@ class Fixture extends Https {
     const order = [this.expected, asset + '1', cdn, asset + '2'];
     const files = ['release.json', '', 'checksum.txt', 'payload.bin'];
     const i = this.requestsSent++;
-    if (url !== order[i] || post || body || headers['Authorization'] || inspectLocation !== (i === 1 || i === 3) ||
+    if (url !== order[i] || post || body || headers['Authorization'] || !inspectLocation ||
       (i === 2 && Object.keys(headers).length !== 1)) throw new Error('请求顺序或请求头错误');
     if (i === 1) return new Reply(302, new ArrayBuffer(0), '', '', '', '', cdn);
     const result = read(this.resources, files[i]);

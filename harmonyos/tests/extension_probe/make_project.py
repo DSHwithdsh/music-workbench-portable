@@ -14,7 +14,7 @@ sys.path.insert(0, str(HERE.parent))
 from simulator_project import project  # noqa: E402
 
 
-def generate(dest: Path, hap: Path, plugin: Path, checksum: Path):
+def release_files(hap: Path, plugin: Path, checksum: Path):
     with zipfile.ZipFile(hap) as z:
         pin = z.read("resources/rawfile/navidrome-package.json")
     expected = json.loads(pin)
@@ -25,13 +25,6 @@ def generate(dest: Path, hap: Path, plugin: Path, checksum: Path):
     if (len(data) > 2**21 or expected["bytes"] != len(data) or expected["sha256"] != digest or
             text != (digest + "  " + item + "\n").encode("ascii")):
         raise ValueError("use one matching group of HAP, HSP and checksum")
-    project(dest, "io.github.dshwithdsh.mwbextensionprobe", "组件传输验证", HERE / "Index.ets", network=True)
-    base = dest / "entry/src/main"
-    raw = base / "resources/rawfile"
-    raw.mkdir()
-    (raw / "manifest.json").write_bytes(pin)
-    (raw / "payload.bin").write_bytes(data)
-    (raw / "checksum.txt").write_bytes(text)
     repo = "DSHwithdsh/music-workbench-portable"
     url = "https://github.com/" + repo + "/releases/"
     api = "https://api.github.com/repos/" + repo + "/releases/"
@@ -43,6 +36,18 @@ def generate(dest: Path, hap: Path, plugin: Path, checksum: Path):
                            url=api + "assets/" + str(i), browser_download_url=url + "download/" + escaped + "/" + name))
     release = dict(tag_name=tag, html_url=url + "tag/" + escaped, draft=False, prerelease=False,
                    published_at="2026-01-01T00:00:00Z", assets=assets)
+    return pin, data, text, release
+
+
+def generate(dest: Path, hap: Path, plugin: Path, checksum: Path):
+    pin, data, text, release = release_files(hap, plugin, checksum)
+    project(dest, "io.github.dshwithdsh.mwbextensionprobe", "组件传输验证", HERE / "Index.ets", network=True)
+    base = dest / "entry/src/main"
+    raw = base / "resources/rawfile"
+    raw.mkdir()
+    (raw / "manifest.json").write_bytes(pin)
+    (raw / "payload.bin").write_bytes(data)
+    (raw / "checksum.txt").write_bytes(text)
     (raw / "release.json").write_text(json.dumps(release), encoding="utf-8")
     ets = base / "ets"
     (ets / "core").mkdir()

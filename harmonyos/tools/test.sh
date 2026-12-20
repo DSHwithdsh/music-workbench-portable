@@ -31,6 +31,7 @@ node "$tsc" --strict --skipLibCheck --target ES2020 --module commonjs --outDir "
 node tests/navidrome.mjs "$out/navidrome"
 node tests/extensions.mjs "$out/rules"
 node tests/extension_release.mjs "$out/rules"
+node tests/extension_probe/market.mjs "$tsc"
 node tests/releases.mjs "$out/rules"
 node "$tsc" --strict --skipLibCheck --target ES2020 --module commonjs --outDir "$out/rules" mwbkit/src/main/ets/BaseUrl.ts
 node tests/origin.mjs "$out/rules"

@@ -12,7 +12,7 @@
 
 ## 分项记录
 
-- [当前开发包、在线扩展和附件核对](extension-release.md) · [独立安装 Navidrome、停用与移除](extensions.md) · [双系统直连清单](direct.md)
+- [Navidrome 双系统装卸、在线故障和应用市场复测](extension-simulator.md) · [早期开发包与附件核对](extension-release.md) · [独立安装 Navidrome、停用与移除](extensions.md) · [双系统直连清单](direct.md)
 - [Navidrome · 分库查询、收藏、评分、歌单和本机保存](navidrome.md)
 - [当前主应用 · 引导、Apple 曲库、批量下载、续传、取消和本地处理](amdl.md) · [音频摘要](amdl-media.json)
 - [原生 HAP 公网直连和两秒样例](direct.md) · [导入旧下载](archive-local.md) · [两端任务报告](amdl-reports.md) · [HTTPS 断点续传和文件核验](https-downloads.md) · [独立更新提醒](updates.md)

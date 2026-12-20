@@ -1,5 +1,7 @@
 # 0.1.0 开发包与在线扩展
 
+后续的[双系统模拟器复测](extension-simulator.md)记录了当前构建摘要、应用市场调试、在线安装失败与取消后的恢复。以下保留此前构建的结果。
+
 2026-12-20 UTC。主程序只有一份，Navidrome 可独立加装，下载和本地音频处理可单独使用。下列文件为本地未签名开发产物，供 PC 模拟器验证。没有上传应用或发布鸿蒙正式版。
 
 [扩展中心的在线入口](screenshots/final26-online.png) · [分包安装后](screenshots/final26-ready.png) · [安装服务返回的错误](screenshots/final26-plugin-failure.png) · [两种 HSP 的区别和分包验收](extensions.md)

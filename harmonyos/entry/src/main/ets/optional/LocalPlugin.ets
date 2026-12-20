@@ -102,7 +102,8 @@ export class LocalPlugin {
     this.net = net;
     try {
       if (official) return await officialPlugin(net, this.expected, progress);
-      const reply = await net.send(url, false, { 'Accept-Encoding': 'identity' }, '', this.expected.bytes);
+      const reply = await net.send(url, false, { 'Accept-Encoding': 'identity' }, '', this.expected.bytes,
+        canIUse('SystemCapability.Collaboration.RemoteCommunication'));
       if (reply.status !== 200 || (reply.encoding && reply.encoding.toLowerCase() !== 'identity')) throw new Error();
       return reply.body;
     } catch (error) {
