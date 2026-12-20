@@ -16,6 +16,7 @@
 | `a8ec2ec` | Navidrome 首轮客户端、保险箱、歌单、收藏与评分双系统实测。后续使用单独的 HSP 取代选装构建 |
 | `7dd9cfd` | 双模拟器实测 HSP 独立装卸和直连 HTTPS 清单。主包单独安装即可下载和转码 |
 | `b760fcd` | 按当前鸿蒙标签查找 Navidrome 原生插件。独立测试程序核对公开附件与合成发布记录 |
+| `233a397` | 本地开发包工具，附源码和校验文件。干净构建实测通过。相同版本的不同构建可能使用不同的资源编号，系统分包要与主程序成套使用 |
 
 [构建](README.md) · [开发包用法](docs/development-kit.md) · [双系统验收及包摘要](../validation/harmonyos-v0.1.0/amdl.md) · [AMDL 来源](docs/amdl-source-analysis.md) · [架构](docs/amdl-architecture.md) · [接口](docs/task-api.md) · [启动下载服务](service/README.md)
 

@@ -55,6 +55,14 @@ ohpm install --all
 hvigorw --mode module -p module=entry@default -p product=default -p buildMode=debug assembleHap --no-daemon
 ```
 
+## 解压后重新编译
+
+从 `233a397` 的开发包取出源码、三份媒体源包和配套的未签名 `mwbnavlocal.hsp`。在新的隔离构建区设置 `MWB_SOURCE_CACHE` 指向包内的 `third-party`，`MWB_PLUGIN_PACKAGE` 指向已核验的插件，执行 `MWB_BUILD_MODE=app bash tools/build.sh --offline`。SDK 完整执行 90 个任务。未测试真实签名文件。
+
+新 APP SHA-256 为 `f3133909ce20f17c51149ebb8eab27e6e1a9c12bb045deb8767d4d1d2888a8cd`，其 HAP 为 `43d607d54124d46904efca79d1f3fc7d278bff76132d5c63abd77b1239026378`，同包 HSP 为 `9325156c3234de97ccd3fa9825484377075702419ffb8a9f30c1f39524d51b7c`。独立插件与原生媒体库逐字节一致。两次生成的 `module.json` 资源编号、`resources.index` 和 `ets/modules.abc` 有差异。因此这次验证证明可以从源码构建，未达到整个 APP 逐字节可复现。
+
+在 API 26 模拟器上使用重新编译的 HAP 和同批 HSP，成功[载入并启用](screenshots/clean-build-installed.png)、停用、返回下载页、正常关闭、单模块移除和重启。两个分包同为 0.1.0 发布模式。开发包工具在存在 `SHA256SUMS` 时额外核对所选分包的摘要。用同一套开发包的清单和原主程序测试，选到另一批 HSP 时工具拒绝安装，状态仍为未安装。再选回包内 HSP 后通过。此检查避免拿错同版本组件，不能代替系统验证或确认设备上主程序的来源。
+
 ## 其他回归
 
 - 从 `b760fcd` 提交导出独立源码副本，在全新的测试目录执行 `MWB_LONG_TEST=1 MWB_TEST_SERVICE=1 bash tools/test.sh --offline`，同时指定 SDK、固定参考仓库、合成数据、FFmpeg 和依赖缓存。通过 207 项原有规则、66 个链接和任务样例、两端各 18 种下载路径与 6 个查重候选，以及主题、存储、标签、预设、更新、扩展、离线报告和直连回归。

@@ -37,7 +37,7 @@ python3 -B tools/navidrome_module.py status
 python3 -B tools/navidrome_module.py install release/navidrome-default.hsp
 ```
 
-临时停用直接关闭扩展开关。如果要删除已保存的地址和密钥，先断开并点「移除连接」。如要卸载分包，正常退出工作台后执行下方命令。多台设备时在操作名之前加 `--device 设备号`。
+保留开发包根目录的 `SHA256SUMS`。工具会据此核对所选分包，避免混入相同版本号的其他构建。临时停用直接关闭扩展开关。如果要删除已保存的地址和密钥，先断开并点「移除连接」。如要卸载分包，正常退出工作台后执行下方命令。多台设备时在操作名之前加 `--device 设备号`。
 
 ```sh
 python3 -B tools/navidrome_module.py remove

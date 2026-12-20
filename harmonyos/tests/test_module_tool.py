@@ -3,6 +3,8 @@ from pathlib import Path
 from unittest.mock import patch
 from contextlib import redirect_stdout
 import io
+import hashlib
+import tempfile
 import json
 import subprocess
 import sys
@@ -57,6 +59,29 @@ def check(action, *, present=True, pid="", support=True, changes=True, devices="
     if len(devices.splitlines()) > 1 and not selected:
         assert not commands
 
+
+with tempfile.TemporaryDirectory() as work:
+    files = Path(work)
+    release, debug = files / "test-a.hsp", files / "test-b.hsp"
+    release.write_bytes(b"A" * 80000)
+    debug.write_bytes(b"B" * 80000)
+    sums = files / "SHA256SUMS"
+    tool.check_kit_file(release, False, sums)  # fresh source build, no kit inventory
+    inventory = "".join(f"{hashlib.sha256(path.read_bytes()).hexdigest()}  {mode}/navidrome-default.hsp\n"
+                        for path, mode in [(release, "release"), (debug, "debug")])
+    sums.write_text(inventory)
+    tool.check_kit_file(release, False, sums)
+    tool.check_kit_file(debug, True, sums)
+    changed = files / "test-c.hsp"
+    changed.write_bytes(b"A" * 79999 + b"B")
+    for file, contents in [(changed, inventory), (debug, inventory), (release, inventory * 2), (release, "")]:
+        sums.write_text(contents)
+        try:
+            tool.check_kit_file(file, False, sums)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("unexpected input accepted by kit tool")
 
 check("status", result="已安装")
 check("remove", devices="[Empty]\n", accepted=False)

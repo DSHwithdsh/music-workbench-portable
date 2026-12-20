@@ -1,5 +1,6 @@
 """Operate only on the optional, same-bundle Navidrome HSP of a development PC."""
 import argparse
+import hashlib
 import json
 from pathlib import Path
 import shutil
@@ -7,6 +8,25 @@ import subprocess
 import zipfile
 
 from check_hap import BUNDLE, check_module
+
+
+def check_kit_file(hsp, debug, sums):
+    # Same version and mode do not imply identical resource IDs. In an
+    # extracted kit use its own inventory, even if the file was renamed.
+    # A source checkout can still operate on a freshly built module.
+    if not sums.is_file():
+        return
+    entry = ("debug" if debug else "release") + "/navidrome-default.hsp"
+    expected = [line[:64] for line in sums.read_text(encoding="utf-8").splitlines()
+                if line[64:] == "  " + entry]
+    if len(expected) != 1 or not hsp.is_file():
+        raise ValueError("missing kit inventory entry")
+    digest = hashlib.sha256()
+    with hsp.open("rb") as stream:
+        for block in iter(lambda: stream.read(65536), b""):
+            digest.update(block)
+    if digest.hexdigest() != expected[0]:
+        raise ValueError("unexpected kit module")
 
 
 def main():
@@ -50,6 +70,7 @@ def main():
     installed, debug = inspect()
     if args.action == "install" and not installed:
         try:
+            check_kit_file(args.hsp, debug, Path(__file__).resolve().parents[1] / "SHA256SUMS")
             check_module(args.hsp, "navidrome", not debug)
         except (AssertionError, OSError, ValueError, KeyError, zipfile.BadZipFile):
             raise SystemExit("分包不匹配，请选择与主程序同一构建的 navidrome-default.hsp") from None
