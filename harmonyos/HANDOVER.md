@@ -20,6 +20,8 @@
 | `32e5912` | 开发包的分包装卸工具按清单核对 HSP 摘要，避免混用不同批次的同版本分包 |
 | `2e56e46` | Navidrome 在 API 20 / 26 上的市场安装复测。随后用此版本复现时长为 30 秒的片段被记为完整歌曲 |
 | `3859ba6` | 公开合成整曲《落日回旋》及中断测试源。可直接用固定版本的 HTTPS 清单验证 3 分 12 秒的下载 |
+| `7454476` | 下载与复用前对照预期时长，验证短片段不会以整曲归档 |
+| `5b98c49` | 可选 openEuler 单次下载服务、三步向导、普通用户启动器、文本与文件配对、在线清单、重启与退出测试。使用[本次开发包校验值](../validation/harmonyos-v0.1.0/desktop-service.md) |
 
 [构建](README.md) · [开发包用法](docs/development-kit.md) · [双系统验收及包摘要](../validation/harmonyos-v0.1.0/amdl.md) · [AMDL 来源](docs/amdl-source-analysis.md) · [架构](docs/amdl-architecture.md) · [接口](docs/task-api.md) · [启动下载服务](service/README.md)
 

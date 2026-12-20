@@ -7,6 +7,18 @@
 - [开发包操作](../../harmonyos/docs/development-kit.md) · [下载服务](../../harmonyos/service/README.md) · [任务接口](../../harmonyos/docs/task-api.md)
 - [历史整曲测试及片段反例](full-track.md) · [上游 Go 源码核查](../../harmonyos/docs/amdl-source-analysis.md) · [原有平台报告](amdl-reports.md)
 
+## 本次开发包
+
+源码提交 [5b98c49](https://github.com/DSHwithdsh/music-workbench-portable/commit/5b98c4971e789560240ccf3d81e0b1c56ded9b0f)。RC20 上的本地开发包名为 `MusicWorkbench-HarmonyOS-PC-AMDL-Dev-5b98c49.zip`，78,710,374 字节，SHA-256 为 `7a19eb175e524e5bcd04033d79426ada6611022bf6ce531468a4241985d90bdf`。未上传安装文件或发布正式版。
+
+包内 `SHA256SUMS` 的 26 个文件全部通过。嵌套源码快照的 414 个文件逐个比对引用提交。开发阶段模块构建目录中的 HAP 和 HSP 各自只记录一个模块。打包时从 APP 提取的文件各自记录两个模块。对两批文件解包比对，仅 `pack.info` 不同，ArkTS 产物、动态库、资源等逐字节相同。以 [JSON 记录](desktop-service.json) 的 `kit_artifacts_sha256` 为交付文件摘要，`development_artifacts_sha256` 为编译目录文件摘要。主包和 Navidrome 分包请使用同一套。
+
+解压 ZIP 后只使用包内程序再测。重新安装 `release/entry-default.hap`，在两台模拟器运行向导测试。以包内启动器、Go 服务和源码中的 HTTPS 测试程序在独立 Linux 重现整曲测试。两个系统各自的 38 个请求区间、原始 ALAC、转码副本和音频校验记录与相应的打包前测试一致。解压出的脚本和 Linux 程序还通过了脚本级的只读启动、显式文本模式、异常重启、私有清单、断开与停止测试。
+
+**公开 Apple 曲库核对**。在 API 20 用本次 ZIP 的主包解析美国区公开链接，查询到《Nocturne》（歌曲编号 `531446365`，显示 3:39）。只连接含《落日回旋》的测试服务时，点击「下载」后出现「当前来源未找到可下载的歌曲」，队列保持 0。重新从模拟器取回原输出目录，三份成品与查询前逐字节一致，测试文件源也没有新增请求。未取试听片段或该曲音频。
+
+**独立分包**。API 20 和 26 的开发包复验开始时只有主程序。完成整曲测试并退出后，用包内 `tools/navidrome_module.py` 装入同套 `release/navidrome-default.hsp`。重开扩展中心可见「已安装 · 系统分包」。正常关窗后仅移除 Navidrome，再次启动主程序，仍可进入「本机服务设置」。这一步使用开发连接，应用市场按需安装和本地自分发插件的状态仍见[独立复测记录](extension-simulator.md)。
+
 ## 在哪里运行
 
 | 层级 | 环境 | 本次实际验证 |

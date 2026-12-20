@@ -145,5 +145,21 @@
     "release/navidrome-default.hsp": "03047f9741dd2f15bb2aca358a683a0b05bac8a7264f4ce1ee2067a62c25ae9b",
     "service/mwb-amdl-darwin-arm64": "fd5c4a749ba0d79381100306ec13bd9929527b09cc283b9bdd89bd0d437ea275",
     "service/mwb-amdl-linux-arm64": "e67227017987c8db7de61ba54e429360de108e966dc91540e42d83dba8195034"
+  },
+  "kit_commit": "5b98c4971e789560240ccf3d81e0b1c56ded9b0f",
+  "kit_name": "MusicWorkbench-HarmonyOS-PC-AMDL-Dev-5b98c49.zip",
+  "kit_bytes": 78710374,
+  "kit_sha256": "7a19eb175e524e5bcd04033d79426ada6611022bf6ce531468a4241985d90bdf",
+  "kit_artifacts_sha256": {
+    "debug/entry-default.hap": "84c02b4fb0d314c751f3ddb6bedd4f5d65e43e1536918ed74431df7852d0b3ba",
+    "debug/mwbnavlocal.hsp": "a81293625dd6780d0cae432bb31fccc5e99ecb58c30c257d58acbe8ee09018c1",
+    "debug/navidrome-default.hsp": "6f6d585c4c77ac1c5c12298c404d9ffd8c16687c4829b4e7bf5a88f5b3a321b2",
+    "release/MusicWorkbench-default-unsigned.app": "b5ac3f5088a33072aac56115c09140c07b0a95dae021306e94cf014787e7f5e4",
+    "release/entry-default.hap": "7cdd84ebfeeee40547f88a74183824893e5b45a7e0e99c29498a743427410c69",
+    "release/mwbnavlocal.hsp": "8cb9866a31ce18f0ce56d3823605de5015348468c4ba022a1e60f7cf2729c0ab",
+    "release/navidrome-default.hsp": "3e2f3eeaaba244278a016401ec384f9453e27814d4c516d94bc386e8fe1c1782",
+    "service/mwb-amdl-darwin-arm64": "fd5c4a749ba0d79381100306ec13bd9929527b09cc283b9bdd89bd0d437ea275",
+    "service/mwb-amdl-linux-arm64": "e67227017987c8db7de61ba54e429360de108e966dc91540e42d83dba8195034",
+    "service/start.sh": "aaeba5e81db73cc276cc7d74b301306acbb85e1a4ffeaa3c64ac20e4b408aca7"
   }
 }
