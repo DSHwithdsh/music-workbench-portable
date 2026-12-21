@@ -19,7 +19,7 @@ def main():
     if not __debug__ or not all(os.environ.get(k)==v for k,v in {
         "RUNNER_ENVIRONMENT":"github-hosted","RUNNER_OS":"Windows",
         "GITHUB_EVENT_NAME":"workflow_dispatch","GITHUB_REPOSITORY":"DSHwithdsh/music-workbench-portable",
-        "GITHUB_REF":"refs/heads/dev/windows-0.4.1","GITHUB_ACTIONS":"true","MW_DISPOSABLE_SERVICE":"yes"
+        "GITHUB_REF":"refs/heads/dev/windows-0.4.2","GITHUB_ACTIONS":"true","MW_DISPOSABLE_SERVICE":"yes"
     }.items()):
         raise SystemExit("Only authorized on the hosted Windows QA VM")
     from extension_host import Store

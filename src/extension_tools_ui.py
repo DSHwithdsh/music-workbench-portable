@@ -1,12 +1,44 @@
 """Explicit user actions for the optional Windows Navidrome component."""
 
+from ipaddress import IPv4Address
+import os
 from pathlib import Path
+import queue
+import subprocess
+import threading
 import tkinter as tk
 from tkinter import ttk, messagebox, simpledialog, filedialog
 from urllib.parse import urlsplit
 import webbrowser
 
 from extension_ui import button, table, GOOD, ALERT, MUTED
+
+
+def lan_addresses(port):
+    """Match the managed firewall rule. Never contact a remote host to guess a route."""
+    shell = Path(os.environ["SystemRoot"]) / "System32/WindowsPowerShell/v1.0/powershell.exe"
+    script = """
+    $ErrorActionPreference = 'Stop'
+    $profiles = Get-NetConnectionProfile | Where-Object NetworkCategory -eq 'Private'
+    Get-NetIPAddress -AddressFamily IPv4 |
+        Where-Object { $_.InterfaceIndex -in $profiles.InterfaceIndex -and
+                       $_.AddressState -eq 'Preferred' -and -not $_.SkipAsSource } |
+        Select-Object -ExpandProperty IPAddress
+    """
+    result = subprocess.run(
+        [str(shell), "-NoProfile", "-NonInteractive", "-Command", script],
+        capture_output=True, timeout=10, check=True, creationflags=subprocess.CREATE_NO_WINDOW,
+    )
+    urls = []
+    for line in result.stdout.decode("ascii", errors="ignore").splitlines():
+        try:
+            ip = IPv4Address(line.strip())
+        except ValueError:
+            continue
+        if ip.is_loopback or ip.is_link_local or ip.is_unspecified or ip.is_multicast or ip.is_reserved:
+            continue
+        urls.append(f"http://{ip}:{port}")
+    return list(dict.fromkeys(urls))
 
 
 class Tools:
@@ -163,6 +195,11 @@ class Tools:
             self.fields,
             "选择本机固定盘上已存在的独立音乐目录。全新安装默认下载 Navidrome 官方稳定版（已验证版本），首次仅本机可访问。",
         )
+        self.address_row = ttk.Frame(page)
+        ttk.Label(self.address_row, text="局域网地址").pack(side="left")
+        self.address = ttk.Combobox(self.address_row, state="disabled")
+        self.address.pack(side="left", expand=True, fill="x", padx=self.px(10))
+        self.copy_address = button(self.address_row, "复制地址", self.copy_lan)
         self.detail = ttk.Label(page, style="Muted.TLabel", justify="left", wraplength=self.px(800))
         self.detail.pack(anchor="w", pady=self.px(6, 10))
         self.meter = ttk.Progressbar(page, maximum=100)
@@ -210,8 +247,60 @@ class Tools:
         self.meter["value"] = 0
         self.request("deploy", self.show_server, can_cancel=False, **args)
 
+    def copy_lan(self):
+        try:
+            self.top.clipboard_clear()
+            self.top.clipboard_append(self.address.get())
+        except tk.TclError:
+            self.status("无法访问剪贴板，请重试。", True)
+        else:
+            self.status("已复制局域网地址，可在同一子网的设备上打开。")
+
+    def show_addresses(self, data):
+        self.address_row.pack_forget()
+        self.address.configure(values=(), state="disabled")
+        self.copy_address.configure(state="disabled")
+        if not data["owned"]:
+            return
+        self.address_row.pack(fill="x", before=self.detail, pady=self.px(4))
+        if not data["lan"]:
+            self.address.set("仅本机访问。创建管理员后可点击「允许局域网」。")
+            return
+        if not data.get("running"):
+            self.address.set("服务已停止，请先启动。")
+            return
+        self.address.set("正在读取专用网络地址…")
+        results = queue.SimpleQueue()
+
+        def read():
+            try:
+                results.put(lan_addresses(data["port"]))
+            except (OSError, subprocess.SubprocessError, KeyError):
+                results.put(None)
+
+        def display():
+            if self.closed or self.server is not data:
+                return
+            try:
+                urls = results.get_nowait()
+            except queue.Empty:
+                self.top.after(100, display)
+                return
+            if urls is None:
+                self.address.set("读取失败，请点击「刷新状态」重试。")
+            elif not urls:
+                self.address.set("未找到专用网络 IPv4 地址，请检查网络后刷新状态。")
+            else:
+                self.address.configure(values=urls, state="readonly")
+                self.address.current(0)
+                self.copy_address.configure(state="normal")
+
+        threading.Thread(target=read, daemon=True).start()
+        self.top.after(100, display)
+
     def show_server(self, data):
         self.server = data
+        self.show_addresses(data)
         for box in (self.primary, self.secondary):
             for w in box.winfo_children():
                 w.destroy()
@@ -219,7 +308,7 @@ class Tools:
         if owned:
             self.fields.pack_forget()
             self.subtitle.configure(
-                text=f"本机部署   ·   v{data['version']}   ·   {data['url']}   ·   "
+                text=f"本机部署   ·   v{data['version']}   ·   本机地址 {data['url']}   ·   "
                 + ("允许局域网" if data["lan"] else "仅本机")
                 + ("   ·   运行中" if data.get("running") else "   ·   已停止"),
                 foreground=GOOD if data.get("running") else MUTED,
