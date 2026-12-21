@@ -1,6 +1,8 @@
 """Offline tests. No Windows service, network, credential changes or private media."""
 
+from contextlib import nullcontext
 import hashlib
+import sqlite3
 import io
 import json
 import os
@@ -9,7 +11,8 @@ import sys
 import tempfile
 import threading
 import unittest
-from unittest.mock import patch
+from types import SimpleNamespace
+from unittest.mock import Mock, patch
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path[:0] = [str(ROOT / p) for p in ("src", "extensions/navidrome")]
@@ -17,6 +20,8 @@ import extension_host as host
 import nd_deploy
 import nd_engine
 import nd_release as rel
+import nd_remote
+from music_core import TaskCanceled
 import nd_service as svc
 import nd_sync
 import nd_trees
@@ -206,6 +211,102 @@ class Operations(unittest.TestCase):
             msi.assert_called_once_with("verified-package", "0.66.0")
             elevate.assert_called_once_with("upgrade", 4533, "", "verified-package", "0.66.0")
             self.assertIsNone(self.worker.offer)
+
+
+class TransferSafety(unittest.TestCase):
+    def setUp(self):
+        self.engine = SimpleNamespace(stop=threading.Event(), cancel=threading.Event(), progress=Mock())
+        self.db = sqlite3.connect(":memory:")
+        self.addCleanup(self.db.close)
+        self.device = SimpleNamespace(db=self.db, key="qa", api=Mock(), profile={}, ffmpeg="unused")
+        nd_sync.initialize(self.device)
+
+    def test_upload_uses_cancellable_hash_and_checks_receipt(self):
+        with tempfile.TemporaryDirectory() as temp, patch.object(nd_sync, "get_setting", return_value={"id": "qa"}), \
+                patch.object(nd_remote, "verify_audio") as verify, patch.object(nd_remote, "request") as send:
+            source = Path(temp).resolve() / "合成.flac"
+            source.write_bytes(b"synthetic bytes")
+            sha = hashlib.sha256(source.read_bytes()).hexdigest()
+            send.return_value = {"sha256": sha, "bytes": source.stat().st_size}
+            remote = nd_remote.Assistant(self.engine)
+            def upload():
+                return remote.handle(self.device, "upload", file=str(source), relative="曲库/" + source.name)
+            self.assertEqual(upload()["sha256"], sha)
+            self.assertEqual(send.call_args.kwargs["upload"], (source, "曲库/" + source.name, sha))
+            self.assertIs(verify.call_args.args[-1], send.call_args.kwargs["stop"])
+            self.device.api.scan.assert_called_once()
+            send.return_value = {"sha256": "0" * 64, "bytes": source.stat().st_size}
+            with self.assertRaisesRegex(Access, "摘要"):
+                upload()
+            self.device.api.scan.assert_called_once()
+            send.reset_mock()
+            verify.side_effect = lambda *_: self.engine.cancel.set()
+            with self.assertRaises((TaskCanceled, InterruptedError)):
+                upload()
+            send.assert_not_called()
+
+    def prepare(self, size, missing, side=0, recognized=0):
+        sync = nd_sync.Synchronizer(self.engine)
+        base = {f"t{i}.flac": f"sha{i}" for i in range(size)}
+        self.db.execute("DELETE FROM mw_baseline")
+        sync.save(self.device, [(p, sha, 1, 2, 3, 4) for p, sha in base.items()])
+        names = [set(base), set(base)]
+        names[side].difference_update(f"t{i}.flac" for i in range(missing))
+        rows = [dict(kind="new_local", path="incoming.flac")]
+        for i in range(recognized):
+            names[side].add(f"r{i}.flac")
+            rows.append(dict(kind="rename_server" if side else "rename_local", path=f"t{i}.flac",
+                             renamed=f"r{i}.flac", base=f"sha{i}"))
+        pair = (Mock(), Mock())
+        for tree, files in zip(pair, names):
+            tree.files.return_value = [(name, 1, 2) for name in files]
+        sync.validated = Mock(return_value=dict(blocked=False, rows=rows,
+                              equal=[("fresh.flac", "sha", 1, 2, 3, 4)], absent=["t0.flac"]))
+        sync.trees = Mock(return_value=nullcontext(pair))
+        sync.publish, sync.scan, sync.recycle, sync.check_markers = Mock(), Mock(), Mock(), Mock()
+        return sync, pair
+
+    def blocked(self, sync, action, error=Access):
+        before = self.db.total_changes
+        with self.assertRaises(error):
+            sync.commit(self.device, {}, "qa", action, [0])
+        self.assertEqual(before, self.db.total_changes)
+        for mock in (sync.publish, sync.scan, sync.recycle):
+            mock.assert_not_called()
+
+    def test_all_actions_check_both_trees_before_baseline_or_publish(self):
+        for side in (0, 1):
+            for action in ("safe", "push", "pull", "fill_local", "fill_server", "trash", "rename"):
+                for size, missing in ((500, 21), (100, 11)):
+                    with self.subTest(side=side, action=action, size=size):
+                        sync, _ = self.prepare(size, missing, side)
+                        self.blocked(sync, action)
+        for size, missing in ((200, 20), (100, 10)):
+            sync, _ = self.prepare(size, missing)
+            sync.commit(self.device, {}, "qa", "safe", [])
+            sync.publish.assert_called_once()
+
+    def test_only_previously_recognized_unchanged_renames_are_exempt(self):
+        for side in (0, 1):
+            sync, pair = self.prepare(200, 21, side, 21)
+            sync.commit(self.device, {}, "qa", "safe", [])
+            self.assertEqual(pair[side].expect.call_count, 21)
+            sync.publish.assert_called_once()
+            sync, pair = self.prepare(200, 21, side, 21)
+            pair[side].expect.side_effect = nd_sync.Conflict("changed")
+            self.blocked(sync, "safe", nd_sync.Conflict)
+            sync, pair = self.prepare(200, 21, side)
+            pair[side].files.return_value.extend((f"r{i}.flac", 1, 2) for i in range(21))
+            self.blocked(sync, "safe")
+
+    def test_lost_marker_and_cancellation_do_not_advance_baseline(self):
+        for size in (0, 200):
+            sync, _ = self.prepare(size, 0)
+            sync.check_markers.side_effect = Access("marker")
+            self.blocked(sync, "safe")
+        sync, _ = self.prepare(200, 0)
+        self.engine.cancel.set()
+        self.blocked(sync, "safe", InterruptedError)
 
 
 class FileSafety(unittest.TestCase):

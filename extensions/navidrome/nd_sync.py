@@ -28,6 +28,10 @@ def uid():
     return uuid.uuid4().hex
 
 
+def too_many_missing(count, total):
+    return count > 20 or count * 10 > total
+
+
 def initialize(d):
     d.db.executescript("""
     CREATE TABLE IF NOT EXISTS mw_settings(name TEXT PRIMARY KEY, envelope TEXT NOT NULL);
@@ -438,7 +442,7 @@ class Synchronizer:
                         counts[int(side == "server")] -= 1
             diffs = [x for x in diffs if not x.get("handled")]
             disappeared = max(counts)
-            breaker = disappeared > 20 or disappeared * 10 > len(base)
+            breaker = too_many_missing(disappeared, len(base))
             self.check_markers(d, cfg, pair)
             self.preview = dict(
                 token=uid(),
@@ -620,6 +624,30 @@ class Synchronizer:
         with d.db:
             d.db.executemany("INSERT OR REPLACE INTO mw_baseline VALUES(?,?,?,?,?,?)", items)
 
+    def _check_before_commit(self, d, cfg, pair, rows):
+        # Either mount can change after preview, even for a one-way addition.
+        # Only exempt a rename already paired during preview with unchanged bytes.
+        base = {r[0] for r in d.db.execute("SELECT path FROM mw_baseline")}
+        if base:
+            for side, tree in enumerate(pair):
+                check_stop(self.stop)
+                live = index(tree, tokens=(self.marker(d, side),))
+                missing = base.difference(live)
+                if not too_many_missing(len(missing), len(base)):
+                    continue
+                kind = "rename_server" if side else "rename_local"
+                for row in rows:
+                    if row["kind"] != kind or key(row["path"]) not in missing:
+                        continue
+                    if key(row["renamed"]) in live:
+                        check_stop(self.stop)
+                        tree.expect(row["renamed"], row["base"])
+                        missing.remove(key(row["path"]))
+                if too_many_missing(len(missing), len(base)):
+                    raise Access("预览后大量文件消失。请检查挂载状态，已暂停写入")
+        self.check_markers(d, cfg, pair)
+        check_stop(self.stop)
+
     def commit(self, d, cfg, token, action, indices):
         p = self.validated(d, cfg, token)
         if p["blocked"]:
@@ -639,16 +667,9 @@ class Synchronizer:
         self.preview = None
         changed = set()
         with self.trees(d, cfg) as pair:
-            # Recheck the entire directory shape before acting on deletions.
-            if action == "trash":
-                base = [r[0] for r in d.db.execute("SELECT path FROM mw_baseline")]
-                for i, tree in enumerate(pair):
-                    live = index(tree, tokens=(self.marker(d, i),))
-                    missing = sum(k not in live for k in base)
-                    if missing > 20 or missing * 10 > len(base):
-                        raise Access("预览后大量文件消失，回收操作已暂停")
-            self.save(d, p["equal"])
+            self._check_before_commit(d, cfg, pair, p["rows"])
             with d.db:
+                d.db.executemany("INSERT OR REPLACE INTO mw_baseline VALUES(?,?,?,?,?,?)", p["equal"])
                 d.db.executemany("DELETE FROM mw_baseline WHERE path=?", [(k,) for k in p["absent"]])
             try:
                 for i, row in enumerate(selected, 1):

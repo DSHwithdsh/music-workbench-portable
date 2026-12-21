@@ -165,10 +165,25 @@ def check_sync(e, key, tmp, server, song, ffmpeg, remote=None):
     assert (dest.parent / renamed.name).read_bytes() == old_bytes
     renamed.write_bytes(old_bytes)
     print("PASS stale-plan refusal, unique rename, recycle and SHA-verified restore")
+    # The dangerous case is a tree that vanishes AFTER the user has reviewed it.
+    # A normal addition must not be copied or acknowledged in the baseline.
+    extra = source.with_name("待添加.lrc")
+    extra.write_text("pending", encoding="utf-8")
+    pending = plan()
+    assert pending["safe"] and not pending["blocked"]
     hold = tmp / "offline"
     hold.mkdir()
-    for f in local.rglob("*.lrc"):
+    for f in list(source.parent.glob("示例*.lrc")):
         f.rename(hold / f.name)
+    try:
+        apply(pending, "safe")
+    except Access as exc:
+        assert "消失" in str(exc)
+    else:
+        raise AssertionError("post-preview disappearance did not stop a normal addition")
+    assert not (dest.parent / extra.name).exists()
+    extra.unlink()
+    print("PASS missing files after preview block normal additions before any publication")
     paused = plan()
     assert paused["blocked"]
     try:

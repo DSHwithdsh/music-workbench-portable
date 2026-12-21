@@ -3,7 +3,9 @@
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock
+import argparse
 import json
+import subprocess
 import os
 import tempfile
 import threading
@@ -28,7 +30,7 @@ def denied(go):
     raise AssertionError("unexpected permission")
 
 
-def suite(tmp):
+def suite(tmp, ffmpeg=None):
     home = tmp / "state"
     root = tmp / "曲库"
     root.mkdir()
@@ -114,6 +116,21 @@ def suite(tmp):
             row["result"] for row in remote.handle(d, "audit")["history"] if row["action"] == "upload"
         ] == ["begin", "failed", "begin", "ok"]
         print("PASS chunk hashes, failed whole-file digest, atomic upload, no overwrite, audit")
+        if ffmpeg:
+            # Go through the same verify -> hash -> stream -> scan path as the desktop command.
+            audio = tmp / "助手 实测.flac"
+            subprocess.run([str(ffmpeg), "-nostdin", "-v", "error", "-f", "lavfi", "-i",
+                            "sine=frequency=937:sample_rate=44100:duration=2", str(audio)],
+                           check=True, timeout=30)
+            d.ffmpeg = ffmpeg
+            result = remote.handle(d, "upload", file=str(audio), relative="测试/" + audio.name)
+            uploaded = root / "测试" / audio.name
+            assert result["sha256"] == server.hash_file(audio) == server.hash_file(uploaded)
+            assert result["bytes"] == audio.stat().st_size == uploaded.stat().st_size
+            d.api.scan.assert_called_once_with(d.profile, ["测试"])
+            denied(lambda: remote.handle(d, "upload", file=str(audio), relative="测试/" + audio.name))
+            assert not list(root.rglob("*.part"))
+            print("PASS real FLAC via Assistant.handle, verified file, scan, and no overwrite")
         assert remote.handle(d, "forget")["revoked"]
         denied(lambda: nd_remote.request(d, config, "status"))
         assert not get_setting(d, "assistant")
@@ -136,5 +153,8 @@ def suite(tmp):
 if __name__ == "__main__":
     if not server.standard_user():
         raise SystemExit("This test requires a standard (non-administrator) user.")
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--ffmpeg", type=Path)
+    args = parser.parse_args()
     with tempfile.TemporaryDirectory(dir=Path.cwd()) as scratch:
-        suite(Path(scratch))
+        suite(Path(scratch).resolve(), args.ffmpeg)
