@@ -1,4 +1,4 @@
-"""Build a paused synthetic task in 0.4.0, then check migration using 0.4.1."""
+"""Build a paused synthetic task in 0.4.0, then check migration using 0.4.2."""
 
 import argparse
 import hashlib
@@ -95,7 +95,7 @@ def main():
         worker.close()
     store.disable(uninstall=True)
     assert (store.profile_dir(key) / "queue.sqlite").exists() and not store.package.exists()
-    print("PASS upgrade to 0.4.1, component 1.0.0 to 1.1.0, consent gate, DPAPI, queue and target preserved")
+    print("PASS upgrade to 0.4.2, component 1.0.0 to 1.1.0, consent gate, DPAPI, queue and target preserved")
 
 
 if __name__ == "__main__":
