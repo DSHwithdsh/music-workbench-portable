@@ -65,12 +65,29 @@ def process(work, exe, *args):
             release()
 
 
-def wait_replaced(proc, path, original):
+def open_replaced(proc, path, original):
+    """Acquire the new file, not the old one or a transient Win32 rename handle."""
     end = time.monotonic() + 45
-    while path.stat().st_ino == original:
-        if proc.poll() is not None or time.monotonic() >= end:
-            raise AssertionError((path.name, proc.returncode, visible_windows(proc.pid)))
+    retries = 0
+    while proc.poll() is None and time.monotonic() < end:
+        try:
+            inode = path.stat().st_ino
+            if inode and inode != original:
+                stream = path.open("rb")
+                try:
+                    if os.fstat(stream.fileno()).st_ino == inode:
+                        if retries:
+                            print(f"{path.name}: {retries} transient file access retries before injection", flush=True)
+                        return stream
+                except BaseException:
+                    stream.close()
+                    raise
+                stream.close()
+        except (FileNotFoundError, PermissionError):
+            # The new name can be visible before MoveFileEx releases its handle.
+            retries += 1
         time.sleep(0.001)
+    raise AssertionError((path.name, retries, proc.returncode, visible_windows(proc.pid)))
 
 
 def guard(work, root, accept):
@@ -126,8 +143,7 @@ def exercise(work, kind, point, old, new):
         # Refuse the version change, then also hold the NEW launcher during rollback.
         original = exe.stat().st_ino
         with metadata.open("rb"), helper() as proc:
-            wait_replaced(proc, exe, original)
-            with exe.open("rb"):
+            with open_replaced(proc, exe, original):
                 assert u.digest(exe) == newfiles[u.EXE.lower()][1]
                 respond(proc, "更新失败", 1)
                 assert proc.wait(15) == 1
@@ -141,8 +157,8 @@ def exercise(work, kind, point, old, new):
     else:
         original = metadata.stat().st_ino
         with helper() as proc:
-            wait_replaced(proc, metadata, original)
-            proc.terminate()
+            with open_replaced(proc, metadata, original):
+                proc.terminate()
             assert proc.wait(15) != 0
         assert u.version(root) == "0.4.3" and u._pending(root)
         assert not (root / ".mw-update.lock").exists()
