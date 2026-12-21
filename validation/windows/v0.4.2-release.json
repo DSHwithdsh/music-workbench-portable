@@ -1,0 +1,166 @@
+{
+  "platform": "Windows x64",
+  "version": "0.4.2",
+  "source": "c819e7dcb18922ed9f861d7767334874656d5caf",
+  "manifest": "../releases/v0.4.2+windows.json",
+  "components": {
+    "navidrome": "1.1.0",
+    "assistant": "1.0.0"
+  },
+  "local_windows_11": {
+    "version": "0.4.2",
+    "upgrade_from": "0.4.1",
+    "archives": {
+      "MusicWorkbench-0.4.2-Setup-x64.exe": {
+        "bytes": 210023732,
+        "sha256": "a5bd0e9dfd6f57ee542e75583dd318304b3a0366bafc00504b2fba03c79d4b11"
+      },
+      "MusicWorkbench-0.4.2-Portable-Windows-x64.zip": {
+        "bytes": 250899988,
+        "sha256": "28c82d11f18e22c07466f46d8f9f31c856cb57dc8ebe44456106033740dbbebc"
+      }
+    },
+    "settings_preserved": true,
+    "variants": {
+      "installer": {
+        "manifest_files": 747,
+        "source_files": 38,
+        "gui_pages": [
+          "discover",
+          "library",
+          "tags",
+          "queue",
+          "convert",
+          "extensions",
+          "settings"
+        ],
+        "codec_outputs": 2,
+        "frozen_tests": {
+          "run": 171,
+          "skipped": [
+            "test_wsl_exec_argument_and_session_fidelity"
+          ]
+        },
+        "normal_launch": {
+          "previous_seen_retained": true,
+          "first_launch_visible": true,
+          "close_button_or_window": "WM_CLOSE",
+          "second_launch_suppressed": true,
+          "version": "0.4.2"
+        }
+      },
+      "portable": {
+        "manifest_files": 746,
+        "source_files": 38,
+        "gui_pages": [
+          "discover",
+          "library",
+          "tags",
+          "queue",
+          "convert",
+          "extensions",
+          "settings"
+        ],
+        "codec_outputs": 2,
+        "frozen_tests": {
+          "run": 171,
+          "skipped": [
+            "test_wsl_exec_argument_and_session_fidelity"
+          ]
+        },
+        "normal_launch": {
+          "previous_seen_retained": true,
+          "first_launch_visible": true,
+          "close_button_or_window": "WM_CLOSE",
+          "second_launch_suppressed": true,
+          "version": "0.4.2"
+        }
+      }
+    },
+    "source_tests": {
+      "run": 236,
+      "skipped": [
+        "test_wsl_exec_argument_and_session_fidelity"
+      ]
+    }
+  },
+  "hosted_windows_2025": {
+    "run": "https://github.com/DSHwithdsh/music-workbench-portable/actions/runs/50738034515",
+    "conclusion": "success",
+    "independent_build": true,
+    "source_tests": {
+      "run": 236,
+      "skipped": [
+        "test_wsl_exec_argument_and_session_fidelity"
+      ]
+    },
+    "variants": {
+      "installer": {
+        "manifest_files": 747,
+        "source_files": 38,
+        "gui_pages": [
+          "discover",
+          "library",
+          "tags",
+          "queue",
+          "convert",
+          "extensions",
+          "settings"
+        ],
+        "codec_outputs": 2,
+        "frozen_tests": {
+          "run": 171,
+          "skipped": [
+            "test_wsl_exec_argument_and_session_fidelity"
+          ]
+        },
+        "normal_launch": {
+          "previous_seen_retained": true,
+          "first_launch_visible": true,
+          "close_button_or_window": "WM_CLOSE",
+          "second_launch_suppressed": true,
+          "version": "0.4.2"
+        }
+      },
+      "portable": {
+        "manifest_files": 746,
+        "source_files": 38,
+        "gui_pages": [
+          "discover",
+          "library",
+          "tags",
+          "queue",
+          "convert",
+          "extensions",
+          "settings"
+        ],
+        "codec_outputs": 2,
+        "frozen_tests": {
+          "run": 171,
+          "skipped": [
+            "test_wsl_exec_argument_and_session_fidelity"
+          ]
+        },
+        "normal_launch": {
+          "previous_seen_retained": true,
+          "first_launch_visible": true,
+          "close_button_or_window": "WM_CLOSE",
+          "second_launch_suppressed": true,
+          "version": "0.4.2"
+        }
+      }
+    },
+    "extension_tests": 49,
+    "lan_ui_tests": 3
+  },
+  "public_checks": [
+    "0.4.1 updater selected and verified portable and installer downloads",
+    "8 GitHub API asset digests matched staged files",
+    "Navidrome package and assistant checked"
+  ],
+  "limits": [
+    "No two-device LAN verification",
+    "No live WSL session test",
+    "No new managed server deployment in this run"
+  ]
+}

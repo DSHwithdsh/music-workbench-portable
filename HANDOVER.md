@@ -1,5 +1,13 @@
 # Music 工作台维护交接
 
+## Windows x64 0.4.2 已发布
+
+[Windows 正式版](https://github.com/DSHwithdsh/music-workbench-portable/releases/tag/v0.4.2%2Bwindows) · [源码 c819e7d](https://github.com/DSHwithdsh/music-workbench-portable/tree/c819e7dcb18922ed9f861d7767334874656d5caf) · [更新说明](CHANGELOG-v0.4.2.md) · [八个附件与校验值](validation/releases/v0.4.2+windows.json) · [验收记录](validation/windows/v0.4.2-release.json)
+
+- Windows 接手分支为 [dev/windows-0.4.2](https://github.com/DSHwithdsh/music-workbench-portable/tree/dev/windows-0.4.2)。桌面端 src/extension_tools_ui.py 异步读取专用网络 IPv4，按服务端口生成可复制地址。保留本机回环连接，不改变服务、防火墙或权限。可选组件 1.1.0、助手 1.0.0 沿用原版。
+- 回归入口为 validation/windows/test_lan_ui.py。仍需在部署主机与同子网第二台设备之间实测，尤其是多网卡和切换网络后的刷新。
+- Windows 0.4.2 为全局 Latest，旧版无法检测时可从首页手动下载。Mac 保持独立发布。
+
 ## macOS 0.4.1 已发布
 
 [正式版](https://github.com/DSHwithdsh/music-workbench-portable/releases/tag/v0.4.1%2Bmacos) · [源码 964782a](https://github.com/DSHwithdsh/music-workbench-portable/tree/964782ae665806cb0dba174110fcabdf634b3483) · [六个附件及 SHA-256](validation/releases/v0.4.1+macos.json) · [验收记录](validation/macos-v0.4.1/release.json)
@@ -13,7 +21,7 @@
 
 [正式发布页](https://github.com/DSHwithdsh/music-workbench-portable/releases/tag/v0.4.1%2Bwindows) · [更新日志](CHANGELOG-v0.4.1.md) · [8 个公开附件及 SHA-256](validation/releases/v0.4.1+windows.json) · [验收记录与待测项](validation/windows/v0.4.1-release.json)
 
-**接手 Windows 开发**　从 [dev/windows-0.4.1](https://github.com/DSHwithdsh/music-workbench-portable/tree/dev/windows-0.4.1) 查看完整实现，复现发布包请检出 [95dc59f](https://github.com/DSHwithdsh/music-workbench-portable/tree/95dc59f41551221fd5b7d5ae0a5c0f763698c027) 或标签 `v0.4.1+windows`。本次向 main 同步交接资料，应用代码仍在平台分支。分平台发布。全局 Latest 已切换至 Windows 0.4.1，便于旧 Windows 客户端发现更新。双端下载入口见 [首页](README.md)。
+**历史 Windows 0.4.1 基线**　从 [dev/windows-0.4.1](https://github.com/DSHwithdsh/music-workbench-portable/tree/dev/windows-0.4.1) 查看完整实现，复现发布包请检出 [95dc59f](https://github.com/DSHwithdsh/music-workbench-portable/tree/95dc59f41551221fd5b7d5ae0a5c0f763698c027) 或标签 `v0.4.1+windows`。本次向 main 同步交接资料，应用代码仍在平台分支。分平台发布。当时全局 Latest 切换至 Windows 0.4.1，便于旧 Windows 客户端发现更新。双端下载入口见 [首页](README.md)。
 
 - **安装与更新**　0.4.0 可在「设置 → 检查更新」升级。Navidrome 组件 1.1.0 单独下载，旧用户需在扩展中心更新并重新启用，保留连接、凭据、暂停队列和自动入库目标。主程序不捆绑服务器或助手。
 - **M2 本机部署与管理**　扩展中心 → 本机服务器。使用 Navidrome 官方 x64 MSI，初始版本 0.65.0。先在回环地址创建管理员，再按需开放专用网络的本地子网。仅维护向导在本机部署且所有权核验通过的服务，支持备份、升级及失败回滚。手动安装、导入和远端实例均不接管。曲库、歌单、收藏、评分和扫描使用 OpenSubsonic。
