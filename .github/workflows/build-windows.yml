@@ -96,6 +96,8 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           python validation/windows/test_lan_ui.py
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python validation/windows/test_update_recovery.py
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
       - name: Build portable ZIP
         run: |
           python packaging/windows/build_portable.py --output build/portable

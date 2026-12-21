@@ -1,6 +1,6 @@
 # Windows 0.4.3 智能歌单开发交接
 
-**本地测试版** · [操作说明](../使用说明.md#navidrome-智能歌单) · [验证结果](../validation/windows/v0.4.3-local.json) · [构建指南](../packaging/windows/README.md)
+[Windows 0.4.3 发布页](https://github.com/DSHwithdsh/music-workbench-portable/releases/tag/v0.4.3%2Bwindows) · [操作说明](../使用说明.md#navidrome-智能歌单) · [开发期验证](../validation/windows/v0.4.3-local.json) · [构建指南](../packaging/windows/README.md)
 
 在 Windows 0.4.2 的基础上开发。智能歌单随可选的 Navidrome 1.2.0 ZIP 交付。主程序不附带服务端、识别模型或 API 密钥。旧版组件升级后需重新启用。管理员和普通用户均可连接现有曲库，歌单操作受各自的服务器权限限制。只做歌单可以留空目标目录。
 

@@ -1,12 +1,14 @@
 # Music 工作台维护交接
 
-## Windows x64 0.4.3 本地测试中
+## Windows x64 0.4.3
 
-基于 Windows 0.4.2（`c819e7d`），在 `dev/windows-0.4.3` 开发。未发布。Navidrome 组件 1.2.0 增加智能歌单，可用现有标签筛选，或按需通过 DeepSeek、MiniMax 等 API 辅助识别和理解偏好。扩展 ZIP 单独交付，测试时从本地 ZIP 安装并重新启用。没有更改 macOS。
+基于 Windows 0.4.2（`c819e7d`），分支为 `dev/windows-0.4.3`，正式标签为 `v0.4.3+windows`。Navidrome 组件 1.2.0 增加智能歌单，支持本地筛选和可选的 AI API。扩展 ZIP 单独交付，安装或更新后需重新启用。服务器助手仍为 1.0.0。
+
+**修复与回归**　标签页在独立歌词目录发生冲突时支持逐首预览，未选择不写入。自动匹配保护带说明的 USLT 和仅含 SYLT 的文件。两项回归均在源码与冻结程序中运行。组件同步提交前复查标记与消失阈值，传输助手按事件对象检查取消。`validation/windows/test_navidrome_041.py` 覆盖边界，`check_assistant.py --ffmpeg <路径>` 可用普通用户进行配对回环传输测试。
 
 [接入方式与复测](docs/windows-smart-playlists.md) · [智能歌单初测](validation/windows/v0.4.3-local.json) · [更新恢复复验](validation/windows/v0.4.3-recovery.json) · [本版更新日志](CHANGELOG-v0.4.3.md)
 
-**Windows 更新器接手**　0.4.3 助手修复了回滚受阻仍重启和异常退出后同版本无法重试。安装版、便携版都已用 0.4.2 原客户端更新模块、离线发布数据和实际打包助手复验。复测请看[备份与中断恢复](validation/windows/update-backup.md)。智能歌单初测中的两个主程序摘要仅代表修复前的本地包，修复后的测试包以更新恢复复验记录为准。未发布。
+**Windows 更新器接手**　0.4.3 助手修复了回滚受阻仍重启和异常退出后同版本无法重试。安装版、便携版都已用 0.4.2 原客户端更新模块、离线发布数据和实际打包助手复验。复测请看[备份与中断恢复](validation/windows/update-backup.md)。初测与恢复记录中的摘要仅用于追溯开发版，正式附件以 GitHub Release 及配套校验文件为准。
 
 ## Windows x64 0.4.1 已发布
 

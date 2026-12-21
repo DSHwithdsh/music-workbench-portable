@@ -11,7 +11,7 @@ py -3.14 -m venv .venv
 
 `--output` 指定尚不存在的目录。脚本默认下载已发布的 v0.2.0 便携 ZIP，验证 SHA256 后提取其中的工具、服务资源与许可。已有该 ZIP 时，把 `--baseline-zip <文件路径>` 加在最后一行即可使用本地副本。
 
-Navidrome 独立 ZIP 和校验文件位于 `build/v0.4.3-extensions/`，不合入主程序包。本地验收使用「从本地 ZIP 安装」。正式发布时，将扩展 ZIP、安装器 EXE、便携 ZIP 和三份配套的 `.sha256` 一同放到 `v0.4.3+windows` 正式发布页。扩展中心根据当前 Windows 主程序版本查找附件。变更组件后先审查差异，按[组件构建与验收说明](../../docs/windows-navidrome.md)更新主程序的固定摘要，再重建两种 Windows 包。
+Navidrome 独立 ZIP 和校验文件位于 `build/v0.4.3-extensions/`，不合入主程序包。本地验收使用「从本地 ZIP 安装」。正式发布时，将扩展 ZIP、安装器 EXE、便携 ZIP、可选的服务器助手 ZIP 和四份配套的 `.sha256` 一同放到 `v0.4.3+windows` 正式发布页。扩展中心根据当前 Windows 主程序版本查找附件。变更组件后先审查差异，按[组件构建与验收说明](../../docs/windows-navidrome.md)更新主程序的固定摘要，再重建两种 Windows 包。
 
 构建器将 `src/*.py` 模块收集到两个 PyInstaller 程序，分别生成桌面入口和服务管理器，输出 `MusicWorkbench` 目录、便携 ZIP 和 SHA256 校验文件。依赖来源与源码摘要见包内 `BUILD-INFO.json`，文件校验见 `MANIFEST.sha256`。每次重新构建的文件哈希以当次生成的校验文件为准。第三方工具保留发行包的固定版本和相应许可。AMDL、FFmpeg 和 MP4Box 的 Windows 二进制沿用发行包中的构建，来源见 [第三方组件清单](../../THIRD-PARTY.md)。
 
