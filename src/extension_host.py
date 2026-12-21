@@ -26,13 +26,13 @@ from credentials_store import _crypt
 from music_core import ROOT, Settings, atomic_json
 
 
-NAVIDROME_SHA256 = "735a2068efcc6b2648ee9b9ad4d02b87afd42aa8df5208c3da6db85a0f6a6788"
-NAVIDROME = dict(id="navidrome", version="1.1.0", platform="windows-x64", api=1,
+NAVIDROME_SHA256 = "9c2d9d3a3da5d276ba4765e6c3ad776ad372312b47dd82b7b1bc73ac1176beae"
+NAVIDROME = dict(id="navidrome", version="1.2.0", platform="windows-x64", api=1,
                   modules=["nd_api", "nd_files", "nd_release", "nd_service", "nd_deploy", "nd_manage",
-                           "nd_trees", "nd_sftp", "nd_remote", "nd_sync", "nd_engine", "nd_worker"],
+                           "nd_trees", "nd_sftp", "nd_remote", "nd_sync", "nd_ai", "nd_mix", "nd_engine", "nd_worker"],
                   permissions=["archive:flac", "vault:profile", "library:read",
                                "target:create", "navidrome:connect", "playlist:write", "sync:confirm",
-                               "server:local-uac", "assistant:pair"])
+                               "server:local-uac", "assistant:pair", "ai:metadata-opt-in"])
 MAX_PACKAGE = 512 * 1024
 MAX_FRAME = 4 * 1024 * 1024
 NAME = "mw-ext-{id}-{version}-{platform}.zip".format(**NAVIDROME)

@@ -19,7 +19,7 @@ def main():
             "GITHUB_EVENT_NAME": "workflow_dispatch",
             "GITHUB_ACTIONS": "true",
             "GITHUB_REPOSITORY": "DSHwithdsh/music-workbench-portable",
-            "GITHUB_REF": "refs/heads/dev/windows-0.4.2",
+            "GITHUB_REF": "refs/heads/dev/windows-0.4.3",
             "MW_DISPOSABLE_SERVICE": "yes",
         }.items()
     ):

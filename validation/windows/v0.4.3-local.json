@@ -1,0 +1,191 @@
+{
+  "status": "windows-local-test-only",
+  "platform": "Windows 11 x64",
+  "baseline": "c819e7d",
+  "navidrome_component": "1.2.0",
+  "published": false,
+  "paid_api_tested": false,
+  "setup_mode": "/PORTABLE=1",
+  "build_and_upgrade": {
+    "version": "0.4.3",
+    "upgrade_from": "0.4.2",
+    "archives": {
+      "MusicWorkbench-0.4.3-Setup-x64.exe": {
+        "bytes": 210057295,
+        "sha256": "b668cc110ca29ee6fe9f60a59625694f6531769b9014a378b3a675f223fa23a1"
+      },
+      "MusicWorkbench-0.4.3-Portable-Windows-x64.zip": {
+        "bytes": 250959312,
+        "sha256": "61df57f4465448c96750c9ddae1ba660ce80c4534c51f76d69951393c3bdcb44"
+      },
+      "mw-ext-navidrome-1.2.0-windows-x64.zip": {
+        "bytes": 211949,
+        "sha256": "9c2d9d3a3da5d276ba4765e6c3ad776ad372312b47dd82b7b1bc73ac1176beae"
+      }
+    },
+    "settings_preserved": true,
+    "variants": {
+      "installer": {
+        "manifest_files": 748,
+        "source_files": 39,
+        "gui_pages": [
+          "discover",
+          "library",
+          "tags",
+          "queue",
+          "convert",
+          "extensions",
+          "settings"
+        ],
+        "codec_outputs": 2,
+        "frozen_tests": {
+          "run": 171,
+          "skipped": [
+            "test_wsl_exec_argument_and_session_fidelity"
+          ]
+        },
+        "normal_launch": {
+          "previous_seen_retained": true,
+          "first_launch_visible": true,
+          "close_button_or_window": "WM_CLOSE",
+          "second_launch_suppressed": true,
+          "version": "0.4.3"
+        }
+      },
+      "portable": {
+        "manifest_files": 747,
+        "source_files": 39,
+        "gui_pages": [
+          "discover",
+          "library",
+          "tags",
+          "queue",
+          "convert",
+          "extensions",
+          "settings"
+        ],
+        "codec_outputs": 2,
+        "frozen_tests": {
+          "run": 171,
+          "skipped": [
+            "test_wsl_exec_argument_and_session_fidelity"
+          ]
+        },
+        "normal_launch": {
+          "previous_seen_retained": true,
+          "first_launch_visible": true,
+          "close_button_or_window": "WM_CLOSE",
+          "second_launch_suppressed": true,
+          "version": "0.4.3"
+        }
+      }
+    },
+    "source_tests": {
+      "run": 236,
+      "skipped": [
+        "test_wsl_exec_argument_and_session_fidelity"
+      ]
+    }
+  },
+  "component_upgrade": {
+    "from": "0.4.2/1.1.0",
+    "to": "0.4.3/1.2.0",
+    "isolated_portable_install": true,
+    "preserved": [
+      "account",
+      "encrypted_connection",
+      "paused_queue",
+      "automatic_routing",
+      "audio"
+    ],
+    "explicit_consent": true,
+    "ai_configured": false
+  },
+  "component_unit_tests_passed": {
+    "test_smart_playlist": 25,
+    "test_navidrome": 37,
+    "test_navidrome_041": 12,
+    "test_lan_ui": 3
+  },
+  "smart_playlist": {
+    "server": "0.65.0 (b2debbb3)",
+    "synthetic_songs": 7,
+    "unmodified_audio": 7,
+    "mock_ai_calls": 12,
+    "external_calls": 0,
+    "encrypted_cache_reused": 4,
+    "identity_or_source_skipped": 2,
+    "preview_count": 3,
+    "saved_and_verified": 2,
+    "duplicate_denied": true,
+    "other_profile_isolated": true,
+    "key_removed": true,
+    "cache_cleared": true
+  },
+  "smart_playlist_without_target_directory_default_temp": true,
+  "ai_transport": "simulated DeepSeek Search and Chat Completions, real loopback Navidrome, source and frozen worker",
+  "extension_desktop": {
+    "empty": true,
+    "cancel_before_network": true,
+    "bad_download_rejected": true,
+    "installed_on_request": "fixture",
+    "installed": true,
+    "offline_reinstall": true,
+    "enabled": true,
+    "import_does_not_offer_server_upgrade": true,
+    "login": true,
+    "library": true,
+    "manual": true,
+    "queue": true,
+    "search": true,
+    "details": true,
+    "playlist_controls": true,
+    "smart_catalog": true,
+    "smart_preferences": true,
+    "smart_cost_consent": true,
+    "smart_preview": true,
+    "smart_detail": true,
+    "smart_no_external_requests": true,
+    "sync": true,
+    "recycle": true,
+    "sftp": true,
+    "assistant": true,
+    "disabled_seconds": 0.333,
+    "window_exit_stopped_worker": true,
+    "wsl_probes": 0
+  },
+  "two_server_regression": {
+    "host": "frozen",
+    "topology": "local",
+    "pinned_zip": true,
+    "separate_install": true,
+    "server_version": "0.65.0 (b2debbb3)",
+    "real_probe_admin_guest": true,
+    "api_key_read_only": true,
+    "unique_album_tracks": 10,
+    "receipts": 3,
+    "switched_target_retained": true,
+    "preserved_art_lyrics_track_disc": true,
+    "guest_and_admin_profiles": 2,
+    "search_play_and_stop": true,
+    "lyrics_returned": 1,
+    "server_reads_lrc": true,
+    "server_reads_ttml": true,
+    "language_suffix_only_groups": 0,
+    "real_freac_flac_aac_only_flac_sent": true,
+    "manual_preview_duplicate_conflict": true,
+    "offline_recovery_after_termination": true,
+    "no_plain_credentials_in_storage_or_replies": true,
+    "uninstall_reinstall_remove_keeps_music_and_servers": true,
+    "offline_cli_backup_restore": true
+  },
+  "extra_regression": {
+    "local": true,
+    "sftp_loopback": true,
+    "temporary_directory": "isolated workspace"
+  },
+  "limits": [
+    "The test machine denied FFmpeg writes to the default temporary directory during the optional upload-directory probe. Local and SFTP regressions passed in a dedicated temporary directory. Playlist-only access worked with default TEMP.",
+    "No real provider key, external AI traffic, personal library, cross-machine server, registered setup/uninstall or WSL session was used."
+  ]
+}

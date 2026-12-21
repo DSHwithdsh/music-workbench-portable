@@ -170,6 +170,61 @@ def run_scenario(server, work, archive, capture=None, live=False):
             wait(lambda:not tools.busy)
             assert tools.view["songs"][0]["starred"]
             check("playlist_controls",tools.top)
+            tools.tracks.selection_set("0")
+            tools.track_action("seed")
+            wait(lambda:not tools.busy)
+            smart=tools.smart
+            assert smart.catalog and smart.seeds and smart.visible,tools.message.cget("text")
+            assert smart.visible[0]["title"]=="云端试听" and not smart.config["configured"]
+            assert tools.tabs.select()==str(smart.page)
+            check("smart_catalog",tools.top)
+            smart.preferences()
+            wait(lambda:not tools.busy and root.grab_current()!=tools.top)
+            config=root.grab_current()
+            check("smart_preferences",config)
+            def button_text(parent, caption):
+                return next(w for w in children(parent) if isinstance(w,ttk.Button) and w.cget("text")==caption)
+            secret=next(w for w in children(config) if isinstance(w,ttk.Entry) and w.cget("show")=="●")
+            secret.insert(0,"synthetic-placeholder-only")
+            next(w for w in children(config) if isinstance(w,ttk.Checkbutton)).invoke()
+            with patch("tkinter.messagebox.askyesno",return_value=False):
+                button_text(config,"测试接口…").invoke()
+                assert not tools.busy
+            button_text(config,"保存设置").invoke()
+            wait(lambda:not tools.busy)
+            assert smart.config["web"] and smart.config["provider"]=="deepseek" and "secret" not in smart.config
+            smart.tree.selection_set("0")
+            smart.identify()
+            wait(lambda:not tools.busy and root.grab_current()!=tools.top)
+            consent=root.grab_current()
+            check("smart_cost_consent",consent)
+            assert any("2 次请求" in str(w.cget("text")) for w in children(consent) if isinstance(w,ttk.Label))
+            button_text(consent,"取消").invoke()
+            assert root.grab_current()==tools.top
+            smart.set_seeds([])
+            smart.prompt.insert(0,"-现场")
+            smart.preview()
+            wait(lambda:not tools.busy)
+            assert smart.plan and len(smart.visible)==1,tools.message.cget("text")
+            check("smart_preview",tools.top)
+            smart.tree.selection_set("0")
+            smart.inspect()
+            wait(lambda:not tools.busy and root.grab_current()!=tools.top)
+            check("smart_detail",root.grab_current())
+            button_text(root.grab_current(),"关闭").invoke()
+            with patch("tkinter.simpledialog.askstring",return_value="界面预览"):
+                with patch("tkinter.messagebox.askyesno",return_value=False):
+                    smart.save()
+                    assert not tools.busy and smart.plan
+                smart.save()
+                wait(lambda:not tools.busy)
+                assert smart.plan is None and "已创建并核对" in tools.message.cget("text"),tools.message.cget("text")
+            smart.preferences()
+            wait(lambda:not tools.busy and root.grab_current()!=tools.top)
+            button_text(root.grab_current(),"移除密钥").invoke()
+            wait(lambda:not tools.busy)
+            assert not smart.config["configured"] and smart.config["remaining"]==30
+            report["smart_no_external_requests"]=True
             for idx,case in enumerate(("sync","recycle","sftp","assistant"),1):
                 tools.tabs.select(idx)
                 check(case,tools.top)

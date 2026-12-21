@@ -1,7 +1,7 @@
 # Explicit pre-release check. Never install into a developer's Windows profile.
 $ErrorActionPreference = 'Stop'
 if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or $env:RUNNER_OS -ne 'Windows' -or
-    $env:GITHUB_REF -ne 'refs/heads/dev/windows-0.4.2' -or $env:GITHUB_EVENT_NAME -ne 'workflow_dispatch' -or
+    $env:GITHUB_REF -ne 'refs/heads/dev/windows-0.4.3' -or $env:GITHUB_EVENT_NAME -ne 'workflow_dispatch' -or
     $env:GITHUB_REPOSITORY -ne 'DSHwithdsh/music-workbench-portable') {
     throw 'This test requires a disposable GitHub Windows runner and manual dispatch.'
 }
@@ -21,9 +21,9 @@ function Get-VerifiedTestFile([string]$url, [string]$path, [string]$hash) {
     }
 }
 
-$setup = 'MusicWorkbench-0.4.2-Setup-x64.exe'
-$portable = 'MusicWorkbench-0.4.2-Portable-Windows-x64.zip'
-$plugin = 'mw-ext-navidrome-1.1.0-windows-x64.zip'
+$setup = 'MusicWorkbench-0.4.3-Setup-x64.exe'
+$portable = 'MusicWorkbench-0.4.3-Portable-Windows-x64.zip'
+$plugin = 'mw-ext-navidrome-1.2.0-windows-x64.zip'
 foreach ($path in "$repo\build\installer\release\$setup", "$repo\build\portable\$portable", "$repo\build\extensions\$plugin") {
     $file = Split-Path -Leaf $path
     $hash = (Get-FileHash -LiteralPath $path).Hash
@@ -61,7 +61,7 @@ try {
     $process = Start-Process -FilePath "$root\$setup" -ArgumentList ($silent + @('/NOICONS',('/DIR="' + $installed + '"'))) -WindowStyle Hidden -Wait -PassThru
     if ($process.ExitCode) { throw 'Setup failed' }
     $reg = Get-ItemProperty -LiteralPath $key
-    if ($reg.InstallLocation.TrimEnd('\') -ne $installed -or $reg.DisplayVersion -ne '0.4.2' -or
+    if ($reg.InstallLocation.TrimEnd('\') -ne $installed -or $reg.DisplayVersion -ne '0.4.3' -or
         !(Test-Path -LiteralPath "$installed\unins000.exe")) { throw 'Setup registration mismatch' }
     python "$PSScriptRoot\check_extension_upgrade.py" --server $server --app $installed --package "$root\$plugin"
     if ($LASTEXITCODE) { throw 'Plugin upgrade failed' }
@@ -69,6 +69,8 @@ try {
     $common = @('--server', $server, '--package', "$root\$plugin")
     python "$PSScriptRoot\verify_navidrome.py" @common --app $app --output "$root\frozen-acceptance"
     if ($LASTEXITCODE) { $failures.Add('Frozen two-server worker') }
+    python "$PSScriptRoot\check_smart_playlist.py" @common --app $app --output "$root\smart-acceptance"
+    if ($LASTEXITCODE) { $failures.Add('Smart playlists and encrypted cache') }
     foreach ($variant in 'portable','setup') {
         $product = if ($variant -eq 'portable') { $app } else { $installed }
         if (Test-Path -LiteralPath "$product\data\extensions\navidrome\package.zip") { throw 'Component unexpectedly installed' }
@@ -110,4 +112,4 @@ try {
     }
 }
 if ($failures.Count) { throw ("Failed checks: " + ($failures -join ', ')) }
-Write-Output 'Passed isolated Windows 0.4.2 candidate checks. No server service or SMB share was provisioned.'
+Write-Output 'Passed isolated Windows 0.4.3 candidate checks. No server service or SMB share was provisioned.'

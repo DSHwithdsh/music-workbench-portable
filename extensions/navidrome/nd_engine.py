@@ -333,7 +333,7 @@ class Engine:
         self.play_until = 0
         self.turn = 0
         self.cooldown = {}
-        self.deployment = self.synchronizer = self.assistant = None
+        self.deployment = self.synchronizer = self.assistant = self.mix = None
         self.progress = lambda data: None
         self.cancel = None
         for path in store.state.iterdir():
@@ -486,6 +486,7 @@ class Engine:
                     pass
         self.stop_audio()
         self.search = self.preview = None
+        self.mix = None
         if key == self.store.route():
             self.automatic("")
         if key in self.destinations:
@@ -563,8 +564,13 @@ class Engine:
         if op == "remove":
             return self.remove(key)
         d = self.destinations[key]
-        if op in ("manage","sync","assistant"):
+        if op in ("manage","sync","assistant","mix"):
             params = {k:v for k,v in args.items() if k!="profile"}
+            if op == "mix":
+                from nd_mix import Mix
+                if self.mix is None:
+                    self.mix = Mix(self)
+                return self.mix.handle(d, **params)
             if op == "manage":
                 from nd_manage import manage
                 return manage(self, d, **params)

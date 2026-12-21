@@ -7,7 +7,7 @@ from urllib.parse import quote, unquote
 from urllib.request import Request, urlopen
 
 
-APP_VERSION = "0.4.2"
+APP_VERSION = "0.4.3"
 REPOSITORY = "DSHwithdsh/music-workbench-portable"
 RELEASES = f"https://github.com/{REPOSITORY}/releases"
 API_URL = f"https://api.github.com/repos/{REPOSITORY}/releases?per_page=100"

@@ -1,4 +1,4 @@
-name: Build MusicWorkbench 0.4.2 for Windows x64
+name: Build MusicWorkbench 0.4.3 for Windows x64
 on:
   workflow_dispatch:
     inputs:
@@ -13,13 +13,13 @@ on:
         required: false
         default: false
   push:
-    branches: [dev/windows-0.4.2]
+    branches: [dev/windows-0.4.3]
     paths: ['src/**', 'tools/navidrome_assistant/**', 'extensions/navidrome/**', 'packaging/windows/**', 'packaging/v0.2-local/installer.iss', 'validation/windows/**', '.github/workflows/build-windows.yml']
 permissions:
   contents: read
 jobs:
   managed-server:
-    if: github.event_name == 'workflow_dispatch' && inputs.verify_deployment && github.ref == 'refs/heads/dev/windows-0.4.2'
+    if: github.event_name == 'workflow_dispatch' && inputs.verify_deployment && github.ref == 'refs/heads/dev/windows-0.4.3'
     runs-on: windows-2025
     timeout-minutes: 22
     env:
@@ -92,6 +92,8 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           python validation/windows/test_navidrome_041.py
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python validation/windows/test_smart_playlist.py
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           python validation/windows/test_lan_ui.py
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
       - name: Build portable ZIP
@@ -106,11 +108,11 @@ jobs:
           if ($recipe -notcontains 'AppId={{536C28F7-AC48-4543-A0DE-918B0E87D7CB}') { throw 'Unexpected AppId' }
       - name: Get the previous Windows setup for upgrade tests
         run: |
-          curl.exe --retry 3 --proto '=https' --proto-redir '=https' -fsSL https://github.com/DSHwithdsh/music-workbench-portable/releases/download/v0.4.1%2Bwindows/MusicWorkbench-0.4.1-Setup-x64.exe -o previous.exe
-          if ($LASTEXITCODE -or (Get-FileHash previous.exe).Hash -ne '5305ef0f71bd3167d8105220a2e04a7a6922ce1b0346bf13f8c9b5d76df43b2f') { throw 'Previous installer checksum' }
+          curl.exe --retry 3 --proto '=https' --proto-redir '=https' -fsSL https://github.com/DSHwithdsh/music-workbench-portable/releases/download/v0.4.2%2Bwindows/MusicWorkbench-0.4.2-Setup-x64.exe -o previous.exe
+          if ($LASTEXITCODE -or (Get-FileHash previous.exe).Hash -ne 'a5bd0e9dfd6f57ee542e75583dd318304b3a0366bafc00504b2fba03c79d4b11') { throw 'Previous installer checksum' }
       - name: Check upgrade, normal startup, codecs, frozen and source suites
         run: |
-          python validation/windows/verify_release.py --previous-setup previous.exe --previous-version 0.4.1 --previous-sha256 5305ef0f71bd3167d8105220a2e04a7a6922ce1b0346bf13f8c9b5d76df43b2f --zip build/portable/MusicWorkbench-0.4.2-Portable-Windows-x64.zip --setup build/installer/release/MusicWorkbench-0.4.2-Setup-x64.exe --output build/check
+          python validation/windows/verify_release.py --previous-setup previous.exe --previous-version 0.4.2 --previous-sha256 a5bd0e9dfd6f57ee542e75583dd318304b3a0366bafc00504b2fba03c79d4b11 --zip build/portable/MusicWorkbench-0.4.3-Portable-Windows-x64.zip --setup build/installer/release/MusicWorkbench-0.4.3-Setup-x64.exe --output build/check
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           Get-Content -Raw build/check/validation-windows.json
       - name: Exercise isolated installed and portable candidates, management, sync and desktop

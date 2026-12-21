@@ -1,4 +1,4 @@
-"""Build a paused synthetic task in 0.4.0, then check migration using 0.4.2."""
+"""Build a paused synthetic task in 0.4.0, then check migration using 0.4.3."""
 
 import argparse
 import hashlib
@@ -71,7 +71,7 @@ def main():
         print("PASS 0.4.0 frozen worker, synthetic credentials, paused queue and automatic routing")
         return
     expect = json.loads(result.read_text("utf8"))
-    assert NAVIDROME["version"] == "1.1.0" and not store.active() and not store.route()
+    assert NAVIDROME["version"] == "1.2.0" and not store.active() and not store.route()
     assert (
         sha(store.package.read_bytes()) == "16d5ec8b4d547833d3ce5992d8b598cd2f7f5c70cf3b409f6da34e9514c3022f"
     )
@@ -95,7 +95,7 @@ def main():
         worker.close()
     store.disable(uninstall=True)
     assert (store.profile_dir(key) / "queue.sqlite").exists() and not store.package.exists()
-    print("PASS upgrade to 0.4.2, component 1.0.0 to 1.1.0, consent gate, DPAPI, queue and target preserved")
+    print("PASS upgrade to 0.4.3, component 1.0.0 to 1.2.0, consent gate, DPAPI, queue and target preserved")
 
 
 if __name__ == "__main__":

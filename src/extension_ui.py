@@ -20,7 +20,8 @@ NAMES = dict(waiting="等待传输", offline="离线待重试", done="已入库"
 PERMISSIONS = ("可连接指定服务器、读写歌单和评分，向验证过的目录发布 FLAC、歌词和封面。"
                "双向同步和服务器助手需另行设置。登录凭据在本机加密保存。\n\n"
                "部署或升级本机服务时才会申请 Windows 管理员权限。"
-               "卸载组件保留连接、队列、音乐和服务器。")
+               "智能歌单默认不连接 AI。配置并确认后，所选歌曲资料或描述将发送至指定服务，可能计费。"
+               "不会向 AI 上传音频。\n\n卸载组件保留连接、队列、音乐和服务器。")
 
 
 def button(parent, text, command, *, accent=False, side="left", pad=0):
@@ -420,7 +421,7 @@ class ExtensionCenter:
         active = key == self.auto
         auto = self.profiles.get(self.auto, {}).get("label", "已关闭")
         role = "管理员" if p["admin"] else "普通用户"
-        self.address.set(f"自动入库 · {auto}      当前目录 · {p['root'] or '未设置，仅搜索和试听'}")
+        self.address.set(f"自动入库 · {auto}      当前目录 · {p['root'] or '未设置，不传送文件'}")
         self.auto_button.configure(text="关闭自动入库" if active else "设为自动入库目标",
                                    state="normal" if p["verified"] else "disabled",
                                    style="TButton" if active else "Accent.TButton")
@@ -754,7 +755,7 @@ class ConnectionDialog:
         group.grid(row=4, column=0, columnspan=3, sticky="w", pady=px(5))
         ttk.Checkbutton(group, text="附带同名及多语言 LRC / TTML", variable=self.lyrics).pack(side="left")
         ttk.Checkbutton(group, text="补充缺失的专辑封面", variable=self.cover).pack(side="left", padx=px(14, 0))
-        self.tip(5, "目录留空可只搜索与试听。要入库，请选该曲库对应的本机或共享目录。"
+        self.tip(5, "目录留空仍可试听和管理歌单。要入库，请选该曲库对应的本机或共享目录。"
                     "验证时会写入并清理一首临时测试曲，成功后留一个 32 字节的目录标记。"
                     + ("" if info["admin"] else "普通账号需要服务器在 35 秒内自动扫描。"))
         self.next.configure(text="验证并保存连接", command=self.add)

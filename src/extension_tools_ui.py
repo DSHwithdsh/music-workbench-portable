@@ -77,6 +77,10 @@ class Tools:
                 page = ttk.Frame(self.tabs, padding=self.px(4, 10))
                 self.tabs.add(page, text=label)
                 build(page)
+            from smart_playlist_ui import SmartPage
+            page = ttk.Frame(self.tabs, padding=self.px(4, 10))
+            self.tabs.add(page, text="智能歌单")
+            self.smart = SmartPage(self, page)
             self.status(self.profile["library_name"] + "    ·    " + self.profile["url"])
         top.grab_set()
 
@@ -154,7 +158,7 @@ class Tools:
         else:
             self.correspond(data.get("detail", "正在处理…"), True)
 
-    def request(self, op, callback=None, *, can_cancel=False, **params):
+    def request(self, op, callback=None, *, can_cancel=False, on_failure=None, **params):
         if self.busy:
             return
         self.busy = True
@@ -177,6 +181,8 @@ class Tools:
             if not self.closed:
                 finish()
                 self.status(error, True)
+                if on_failure:
+                    on_failure(error)
 
         succeeded.failure = failed
         if not self.center.call(op, succeeded, **params):
@@ -409,6 +415,7 @@ class Tools:
         self.hint(page, "统计和搜索按当前曲库查询，歌单属于当前服务器账号。列表最多显示 1000 首。")
         bar = self.line(page, 6, True)
         for label, action in (
+            ("选作参考", "seed"),
             ("试听", "play"),
             ("停止", "stop_audio"),
             ("收藏", "star"),
@@ -558,6 +565,9 @@ class Tools:
             self.status("请先选择曲目。", True)
             return
         row = self.view["songs"][int(self.tracks.selection()[0])]
+        if action == "seed":
+            self.smart.seed_from_library(row)
+            return
         if action == "play":
             self.request("play", song=row["id"])
             return

@@ -1,6 +1,6 @@
 {
   "id": "navidrome",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "api": 1,
   "platform": "windows-x64",
   "permissions": [
@@ -12,7 +12,8 @@
     "playlist:write",
     "sync:confirm",
     "server:local-uac",
-    "assistant:pair"
+    "assistant:pair",
+    "ai:metadata-opt-in"
   ],
   "modules": [
     "nd_api",
@@ -25,6 +26,8 @@
     "nd_sftp",
     "nd_remote",
     "nd_sync",
+    "nd_ai",
+    "nd_mix",
     "nd_engine",
     "nd_worker"
   ]

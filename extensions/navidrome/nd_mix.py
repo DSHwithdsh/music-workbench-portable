@@ -1,0 +1,532 @@
+"""User-requested playlist suggestions. No media downloads, tag writes or playlist updates."""
+
+import hashlib
+import json
+import re
+import time
+import unicodedata
+import uuid
+from collections import Counter
+
+import nd_ai
+from nd_api import Access
+from nd_manage import named, short
+from nd_sync import get_setting, put_setting
+
+PAGE = 80
+MAX_SONGS = 100_000
+MAX_LOOKUPS = 30
+CACHE_SECONDS = 90 * 86400
+ALIASES = {
+    "日语": ("日文", "日本語", "japanese", "ja", "jpn"),
+    "英语": ("英文", "english", "en", "eng"),
+    "中文": ("国语", "普通话", "mandarin", "zh"),
+    "女声": ("female vocals", "female vocal", "female", "女歌手"),
+    "男声": ("male vocals", "male vocal", "male", "男歌手"),
+    "纯音乐": ("instrumental", "器乐", "无人声"),
+    "现场": ("live", "现场版", "现场录音"),
+    "翻唱": ("cover", "翻唱版"),
+    "混音": ("remix", "混音版"),
+    "摇滚": ("rock",),
+    "爵士": ("jazz",),
+    "电子": ("electronic", "electronica", "电子乐"),
+    "古典": ("classical",),
+    "流行": ("pop", "流行乐"),
+    "日系流行": ("j-pop", "jpop", "日本流行"),
+    "舒缓": ("relaxing", "轻松", "relaxed", "平静"),
+    "夜晚": ("深夜", "夜间", "night"),
+    "驾驶": ("开车", "driving", "驾车"),
+    "钢琴": ("piano",),
+    "抒情": ("ballad",),
+}
+
+
+def norm(s):
+    return " ".join(unicodedata.normalize("NFKC", s).casefold().split())
+
+
+LEXICON = {norm(w): tag for tag, words in ALIASES.items() for w in words}
+
+
+def canonical(s):
+    key = norm(s)
+    return LEXICON.get(key, key)
+
+
+def bounded(n, hi):
+    if type(n) is not int or not 1 <= n <= hi:
+        raise Access(f"请输入 1 至 {hi} 的整数")
+    return n
+
+
+def identity(row):
+    return {k: row[k] for k in ("title", "artist", "album", "year", "duration") if row.get(k)}
+
+
+def signature(row):
+    content = [row["id"], identity(row), row["size"], row["modified"]]
+    return hashlib.sha256(json.dumps(content, sort_keys=True).encode()).hexdigest()
+
+
+def catalog_row(song, library):
+    if (
+        not isinstance(song, dict)
+        or not song.get("id")
+        or not song.get("title")
+        or song.get("isDir")
+        or song.get("missing")
+        or song.get("isMissing")
+        or any(k in song and str(song[k]) != library for k in ("musicFolderId", "libraryId"))
+    ):
+        return None
+    row = {k: short(song.get(k), 180) for k in ("title", "artist", "album")}
+    year, duration = str(song.get("year", "")), str(song.get("duration", ""))
+    row.update(
+        id=str(song["id"]),
+        year=year if re.fullmatch(r"[0-9]{4}", year) else "",
+        duration=duration if re.fullmatch(r"[0-9]{1,6}(?:\.[0-9]{1,5})?", duration) else "",
+        size=short(song.get("size"), 20),
+        modified=short(song.get("updated") or song.get("created"), 48),
+    )
+    genres = [short(song.get("genre"), 52)]
+    genres_field = song.get("genres")
+    for item in genres_field[:12] if isinstance(genres_field, list) else []:
+        genres.append(short(item.get("name") if isinstance(item, dict) else item, 52))
+    native = [t for t in dict.fromkeys(genres) if t]
+    if re.search(r"\blive\b|现场版|演唱会|ライブ", row["title"] + " " + row["album"], re.IGNORECASE):
+        native.append("现场")
+    if re.search(r"\bremix\b|混音版", row["title"], re.IGNORECASE):
+        native.append("混音")
+    if re.search(r"\bcover\b|翻唱版", row["title"], re.IGNORECASE):
+        native.append("翻唱")
+    row.update(native=list(dict.fromkeys(native)), signature=signature(row))
+    return row
+
+
+def safe_metadata(row):
+    # Tags may occasionally contain file paths, addresses or URLs. Keep these local.
+    return (
+        row["title"]
+        and row["artist"]
+        and not any(
+            re.search(r"(?i)(?:[a-z]:[\\/]|\\|://|^/|[^\s@]+@[^\s@]+)", s)
+            for s in (row["title"], row["artist"], row["album"])
+        )
+    )
+
+
+def tag_map(row):
+    tags = {}
+    for label in row["native"]:
+        tags[canonical(label)] = label
+    for labels in row.get("ai", {}).get("tags", {}).values():
+        for label in labels:
+            tags.setdefault(canonical(label), label)
+    return tags
+
+
+def source(row):
+    if row.get("ai"):
+        return "联网资料" if row["ai"]["sources"] else "模型推断"
+    return "曲库标签" if row["native"] else "待识别"
+
+
+def brief(row, reason=""):
+    return {
+        "id": row["id"],
+        "title": row["title"],
+        "artist": row["artist"],
+        "album": row["album"],
+        "tags": " · ".join(tag_map(row).values())[:230],
+        "source": source(row),
+        "reason": reason,
+    }
+
+
+def local_rules(text):
+    wanted, blocked, required = [], [], []
+    for term in re.split(r"[,，、;；\s]+", text):
+        if not term:
+            continue
+        negative = re.match(r"^(?:-|不要|排除|去掉|不含)(.+)", term)
+        if term.startswith("+") and len(term) > 1:
+            required.append(term[1:])
+        elif negative:
+            blocked.append(negative[1])
+        else:
+            wanted.append(term)
+    return {"require": required, "prefer": wanted, "exclude": blocked}
+
+
+def rank(rows, rules, seeds, count, per_artist):
+    """Hard filters first. Rank by shared, human-readable traits, never by an AI-supplied ID."""
+    patterns = {k: set(map(canonical, rules[k])) for k in ("require", "prefer", "exclude")}
+    ref = Counter(t for sid in seeds for t in tag_map(rows[sid]))
+    if seeds and not ref:
+        raise Access("参考曲还没有特征，请先识别曲风或换一首有标签的歌曲")
+    if not ref and not any(patterns.values()):
+        raise Access("请输入偏好或选一首参考曲")
+    ranked = []
+    for sid, row in rows.items():
+        if sid in seeds:
+            continue
+        tags = tag_map(row)
+        keys = set(tags)
+        if not patterns["require"] <= keys or keys & patterns["exclude"]:
+            continue
+        matched = keys & (patterns["prefer"] | patterns["require"])
+        common = keys & ref.keys()
+        if (ref or patterns["prefer"] or patterns["require"]) and not (common or matched):
+            continue
+        score = len(matched) * 3 + 4 * sum(ref[t] for t in common) / max(1, len(ref) * len(seeds))
+        reason = "、".join(tags[k] for k in tags if k in matched | common)
+        ranked.append((-score, norm(row["title"]), sid, reason or "已排除指定标签"))
+    out, repeats = [], Counter()
+    used = {(norm(rows[k]["title"]), norm(rows[k]["artist"])) for k in seeds}
+    for _, title, sid, reason in sorted(ranked):
+        row = rows[sid]
+        artist = norm(row["artist"])
+        if (artist and repeats[artist] >= per_artist) or (title, artist) in used:
+            continue
+        used.add((title, artist))
+        repeats[artist] += 1
+        out.append(brief(row, reason))
+        if len(out) == count:
+            break
+    return out
+
+
+class Mix:
+    def __init__(self, engine):
+        self.engine = engine
+        self.reset()
+
+    def reset(self):
+        self.rows = {}
+        self.owner = self.plan = self.approval = None
+        self.partial = False
+
+    def check(self):
+        if self.engine.stop.is_set() or (self.engine.cancel and self.engine.cancel.is_set()):
+            raise InterruptedError()
+
+    def progress(self, text):
+        self.engine.progress({"stage": "smart", "detail": text})
+
+    def quota(self, d, daily, charge=False):
+        today = time.strftime("%Y-%m-%d")
+        raw = d.flag("smart-usage").split("/")
+        used = int(raw[1]) if len(raw) == 2 and raw[0] == today else 0
+        if charge:
+            if used >= daily:
+                raise Access("此连接今日 AI 请求已达上限，可继续使用已有标签")
+            d.set_flag("smart-usage", f"{today}/{used + 1}")
+            used += 1
+        return max(daily - used, 0)
+
+    def charge(self, d, cfg):
+        self.check()
+        self.quota(d, cfg["daily"], True)
+
+    def info(self, d):
+        cfg = get_setting(d, "smart")
+        public = {k: v for k, v in cfg.items() if k != "secret"}
+        daily = cfg.get("daily", 30)
+        return dict(
+            public, configured=bool(cfg), remaining=self.quota(d, daily), used=500 - self.quota(d, 500)
+        )
+
+    def configure(self, d, provider, base, model, secret, web, daily, test=False):
+        old = get_setting(d, "smart")
+        if not secret:
+            if provider != old.get("provider") or base.strip().rstrip("/") != old.get("base"):
+                raise Access("切换服务或地址后，请重新输入 API Key")
+            secret = old["secret"]
+        cfg = nd_ai.settings(provider, base, model.strip(), secret.strip(), web, daily)
+        if test:
+            # A single rule parsing request, no access to Navidrome and no web search.
+            nd_ai.analyze(
+                cfg, description="选一些摇滚歌曲，不要现场版", before_call=lambda: self.charge(d, cfg)
+            )
+            return self.info(d)
+        put_setting(d, "smart", cfg)
+        self.approval = None
+        return self.info(d)
+
+    def scan(self, d):
+        self.reset()
+        lib = d.profile["library"]
+        self.check()
+        d.api.ensure_folder(d.profile)
+        rows = {}
+        offset = 0
+        while offset < MAX_SONGS:
+            self.check()
+            page = (
+                d.api.request(
+                    "search3",
+                    query="",
+                    musicFolderId=lib,
+                    songOffset=offset,
+                    songCount=200,
+                    albumCount=0,
+                    artistCount=0,
+                )["searchResult3"].get("song")
+                or []
+            )
+            if not page:
+                break
+            old = len(rows)
+            for song in page:
+                row = catalog_row(song, lib)
+                if row:
+                    rows[row["id"]] = row
+            offset += len(page)
+            if len(rows) == old:
+                self.partial = True
+                break
+            self.progress(f"正在读取曲库，已找到 {len(rows)} 首")
+        else:
+            self.partial = True
+        by_hash = {row["signature"]: row for row in rows.values()}
+        until = time.time() - CACHE_SECONDS
+        with d.db:
+            d.db.execute("DELETE FROM mw_traits WHERE saved < ?", (until,))
+        for rec in d.db.execute("SELECT signature, payload FROM mw_traits"):
+            row = by_hash.get(rec[0])
+            if row:
+                self.check()
+                row["ai"] = d.store.vault.open(d.key, "traits-" + rec[0], rec[1])
+        self.check()
+        self.rows, self.owner = rows, d.key
+        return self.page()
+
+    def page(self, query="", offset=0):
+        if type(offset) is not int or offset < 0 or len(query) > 160:
+            raise Access("无效的筛选条件")
+        match = norm(query)
+        result = []
+        groups = Counter()
+        for row in self.rows.values():
+            tags = tag_map(row)
+            groups.update(tags.keys())
+            if (
+                not match
+                or canonical(match) in tags
+                or match
+                in norm(
+                    " ".join([row["title"], row["artist"], row["album"], *tags.values(), source(row)])
+                )
+            ):
+                result.append(row)
+        return {
+            "songs": [brief(row) for row in result[offset : offset + PAGE]],
+            "offset": offset,
+            "total": len(self.rows),
+            "matches": len(result),
+            "partial": self.partial,
+            "cached": sum(bool(row.get("ai")) for row in self.rows.values()),
+            "groups": [name for name, _ in groups.most_common(80)],
+        }
+
+    def prepare(self, d, ids, limit):
+        self.approval = None
+        bounded(limit, MAX_LOOKUPS)
+        cfg = get_setting(d, "smart")
+        if not cfg:
+            raise Access("请先配置 AI 接口")
+        units = nd_ai.requests_per_track(cfg)
+        n = min(limit, self.quota(d, cfg["daily"]) // units)
+        if not n:
+            raise Access("此连接的今日请求额度不足，可使用已有标签")
+        chosen = []
+        if not isinstance(ids, list) or len(ids) > PAGE:
+            raise Access("请仅选择当前页的歌曲")
+        for sid in dict.fromkeys(ids):
+            if sid not in self.rows:
+                raise Access("曲目已过期，请重新读取曲库")
+            row = self.rows[sid]
+            if not safe_metadata(row) or (row.get("ai") and (not cfg["web"] or row["ai"]["sources"])):
+                continue
+            chosen.append(sid)
+            if len(chosen) == n:
+                break
+        if not chosen:
+            raise Access("没有可识别的曲目。已跳过缓存命中、缺少艺人或疑似含路径的歌曲")
+        token = uuid.uuid4().hex
+        self.approval = (token, time.monotonic() + 300, chosen)
+        return {
+            "token": token,
+            "tracks": [identity(self.rows[k]) for k in chosen],
+            "requests": len(chosen) * units,
+            "config": self.info(d),
+        }
+
+    def enrich(self, d, token):
+        pending, self.approval = self.approval, None
+        if not pending or token != pending[0] or time.monotonic() > pending[1]:
+            raise Access("识别计划已过期，请重新选择")
+        self.check()
+        d.api.ensure_folder(d.profile)
+        cfg = get_setting(d, "smart")
+        ids, added, skipped = pending[2], 0, 0
+        self.plan = None
+        error = ""
+        for i, sid in enumerate(ids):
+            self.check()
+            row = self.rows[sid]
+            self.progress(f"正在识别 {i + 1}/{len(ids)}   ·   {row['title']}")
+            try:
+                traits = nd_ai.analyze(cfg, track=identity(row), before_call=lambda: self.charge(d, cfg))
+            except Access as exc:
+                error = str(exc)
+                break
+            if not traits:
+                skipped += 1
+                continue
+            sig = row["signature"]
+            sealed = d.store.vault.seal(d.key, "traits-" + sig, traits)
+            with d.db:
+                d.db.execute(
+                    "INSERT OR REPLACE INTO mw_traits VALUES(?,?,?)", (sig, time.time(), sealed)
+                )
+            row["ai"] = traits
+            added += 1
+        self.check()
+        return {"added": added, "skipped": skipped, "error": error, "config": self.info(d)}
+
+    def preview(self, d, text, seeds, count, per_artist, use_ai=False):
+        self.plan = None
+        self.check()
+        bounded(count, 100)
+        bounded(per_artist, 100)
+        if len(text) > 400 or len(seeds) > 3 or any(k not in self.rows for k in seeds):
+            raise Access("描述最多 400 字，参考曲最多 3 首")
+        d.api.ensure_folder(d.profile)
+        if use_ai:
+            cfg = get_setting(d, "smart")
+            if not cfg or not text.strip():
+                raise Access("请配置 API 并输入歌单描述")
+            rules = nd_ai.analyze(cfg, description=text, before_call=lambda: self.charge(d, cfg))
+        else:
+            rules = local_rules(text)
+        count = rules.get("count", count)
+        per_artist = rules.get("per_artist", per_artist)
+        selected = rank(self.rows, rules, set(seeds), count, per_artist)
+        self.check()
+        token = uuid.uuid4().hex
+        self.plan = (token, time.monotonic() + 1800, [row["id"] for row in selected])
+        return {
+            "token": token,
+            "songs": selected,
+            "count": count,
+            "per_artist": per_artist,
+            "rules": rules,
+            "config": self.info(d),
+        }
+
+    def save(self, d, token, name, ids):
+        name = named(name)
+        if not self.plan or token != self.plan[0] or time.monotonic() > self.plan[1]:
+            raise Access("歌单预览已失效，请重新生成")
+        selected = set(ids)
+        if not ids or ids != [k for k in self.plan[2] if k in selected]:
+            raise Access("只能保存预览中的歌曲，请重新生成")
+        d.api.ensure_folder(d.profile)
+        lists = d.api.request("getPlaylists")["playlists"].get("playlist") or []
+        if any(norm(p.get("name", "")) == norm(name) for p in lists):
+            raise Access("已存在同名歌单，请换一个名称")
+        # Re-read the scoped catalog rather than trusting stale song IDs or a UI-supplied list.
+        remaining = set(selected)
+        seen = set()
+        offset = 0
+        while remaining and offset < MAX_SONGS:
+            self.check()
+            page = (
+                d.api.request(
+                    "search3",
+                    query="",
+                    musicFolderId=d.profile["library"],
+                    songOffset=offset,
+                    songCount=200,
+                    albumCount=0,
+                    artistCount=0,
+                )["searchResult3"].get("song")
+                or []
+            )
+            if not page:
+                break
+            previous = len(seen)
+            for song in page:
+                row = catalog_row(song, d.profile["library"])
+                if row:
+                    seen.add(row["id"])
+                if (
+                    row
+                    and row["id"] in remaining
+                    and row["signature"] == self.rows[row["id"]]["signature"]
+                ):
+                    remaining.remove(row["id"])
+            if len(seen) == previous:
+                break
+            offset += len(page)
+        if remaining:
+            raise Access("部分歌曲已变化或无法访问，请重新读取曲库")
+        self.check()
+        self.plan = None
+        try:
+            playlist = d.api.request("createPlaylist", name=name, songId=ids)["playlist"]
+            saved = d.api.request("getPlaylist", id=playlist["id"])["playlist"]
+            if (
+                saved.get("owner") != d.profile["user"]
+                or saved.get("name") != name
+                or [str(s["id"]) for s in saved.get("entry", [])] != ids
+            ):
+                raise ValueError()
+        except (RuntimeError, KeyError, TypeError, ValueError, OSError):
+            raise Access("创建结果未能确认，请先查看服务器歌单，避免重复创建") from None
+        return {"name": name, "count": len(ids)}
+
+    def handle(self, d, action, **args):
+        if action == "info":
+            return self.info(d)
+        if action in ("configure", "test"):
+            return self.configure(d, test=action == "test", **args)
+        if action == "forget":
+            put_setting(d, "smart", {})
+            self.approval = None
+            return self.info(d)
+        with d.db:
+            d.db.execute(
+                "CREATE TABLE IF NOT EXISTS mw_traits(signature TEXT PRIMARY KEY, saved REAL, payload TEXT)"
+            )
+        if action == "clear":
+            with d.db:
+                d.db.execute("DELETE FROM mw_traits")
+            self.reset()
+            return
+        if action == "scan":
+            return dict(self.scan(d), config=self.info(d))
+        if self.owner != d.key:
+            raise Access("请先读取当前连接的曲库")
+        if action == "page":
+            return self.page(**args)
+        if action == "detail":
+            if args["song"] not in self.rows:
+                raise Access("当前曲库未找到这首歌")
+            row = self.rows[args["song"]]
+            return dict(brief(row), native=row["native"], ai=row.get("ai"))
+        if action == "play":
+            song = args["song"]
+            if song not in self.rows:
+                raise Access("请先选择曲目")
+            d.api.ensure_folder(d.profile)
+            old = self.engine.search
+            try:
+                self.engine.search = (d.key, {song})
+                return self.engine.play(d, song)
+            finally:
+                self.engine.search = old
+        if action not in ("prepare", "enrich", "preview", "save"):
+            raise Access("智能歌单操作无效")
+        return getattr(self, action)(d, **args)
