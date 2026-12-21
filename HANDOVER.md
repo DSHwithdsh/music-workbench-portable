@@ -1,12 +1,21 @@
 # Music 工作台维护交接
 
-## Windows x64 0.4.2 已发布
+## Windows x64 0.4.3 已发布
+
+[Windows 正式版](https://github.com/DSHwithdsh/music-workbench-portable/releases/tag/v0.4.3%2Bwindows) · [源码 7f6f172](https://github.com/DSHwithdsh/music-workbench-portable/tree/7f6f172872cb794e7b132b0cdf08f2689b1fd51c) · [更新说明](CHANGELOG-v0.4.3.md) · [八个附件与校验值](validation/releases/v0.4.3+windows.json) · [验收记录](validation/windows/v0.4.3-release.json)
+
+- 从 [dev/windows-0.4.3](https://github.com/DSHwithdsh/music-workbench-portable/tree/dev/windows-0.4.3) 接手 Windows 代码。默认分支保留双端索引，复现发行包请检出标签 `v0.4.3+windows`。升级后按需安装 Navidrome 1.2.0 并确认重新启用，服务器助手继续使用 1.0.0。
+- [智能歌单](https://github.com/DSHwithdsh/music-workbench-portable/blob/7f6f172872cb794e7b132b0cdf08f2689b1fd51c/docs/windows-smart-playlists.md) 默认只用已有标签。自动补全能保留仅含译文或同步帧的内嵌歌词，同名 LRC 逐首选择。同步提交前检查两侧曲库，配对助手传输 FLAC 时正确传递取消事件。跨平台回归请对照 [cebe026](https://github.com/DSHwithdsh/music-workbench-portable/commit/cebe026) 和 [32ddba7](https://github.com/DSHwithdsh/music-workbench-portable/commit/32ddba7)。
+- [更新恢复](https://github.com/DSHwithdsh/music-workbench-portable/blob/7f6f172872cb794e7b132b0cdf08f2689b1fd51c/validation/windows/update-backup.md) 以旧、新清单及备份恢复。若更新中断，不要手动移除锁文件、未完成标记和备份。旧客户端无法检测更新时，直接从 [首页](README.md) 下载对应 Windows 包。
+- [Windows 安装升级实测](https://github.com/DSHwithdsh/music-workbench-portable/actions/runs/50926357078) · [托管服务器部署和回滚](https://github.com/DSHwithdsh/music-workbench-portable/actions/runs/50926555666) · [构建说明](https://github.com/DSHwithdsh/music-workbench-portable/blob/7f6f172872cb794e7b132b0cdf08f2689b1fd51c/packaging/windows/README.md)。未使用真实账号、付费 AI 接口或用户数据，双机局域网及实际 WSL 会话仍需独立验收。
+
+## Windows x64 0.4.2 历史记录
 
 [Windows 正式版](https://github.com/DSHwithdsh/music-workbench-portable/releases/tag/v0.4.2%2Bwindows) · [源码 c819e7d](https://github.com/DSHwithdsh/music-workbench-portable/tree/c819e7dcb18922ed9f861d7767334874656d5caf) · [更新说明](CHANGELOG-v0.4.2.md) · [八个附件与校验值](validation/releases/v0.4.2+windows.json) · [验收记录](validation/windows/v0.4.2-release.json)
 
 - Windows 接手分支为 [dev/windows-0.4.2](https://github.com/DSHwithdsh/music-workbench-portable/tree/dev/windows-0.4.2)。桌面端 src/extension_tools_ui.py 异步读取专用网络 IPv4，按服务端口生成可复制地址。保留本机回环连接，不改变服务、防火墙或权限。可选组件 1.1.0、助手 1.0.0 沿用原版。
 - 回归入口为 validation/windows/test_lan_ui.py。仍需在部署主机与同子网第二台设备之间实测，尤其是多网卡和切换网络后的刷新。
-- Windows 0.4.2 为全局 Latest，旧版无法检测时可从首页手动下载。Mac 保持独立发布。
+- Windows 0.4.2 曾为全局 Latest。当前版本请见[项目首页](README.md)。
 
 ## macOS 0.4.1 已发布
 

@@ -28,11 +28,12 @@ def require(condition, message):
 
 def verify(manifest, download=False, latest=False):
     tag = manifest["tag"]
-    require(re.fullmatch(r"v\d+\.\d+\.\d+(?:-[A-Za-z0-9.-]+)?", tag), "Invalid tag")
-    release = read_json(f"{API}/releases/tags/{tag}")
+    require(re.fullmatch(r"v\d+\.\d+\.\d+(?:-[A-Za-z0-9.-]+|\+(?:windows|macos))?", tag), "Invalid tag")
+    encoded_tag = quote(tag, safe="")
+    release = read_json(f"{API}/releases/tags/{encoded_tag}")
     require(not release["draft"] and release["tag_name"] == tag, "Tag is not published")
-    require(release["html_url"] == manifest["release"] == f"{PUBLIC}/tag/{tag}", "Unexpected release URL")
-    obj = read_json(f"{API}/git/ref/tags/{tag}")["object"]
+    require(release["html_url"] == manifest["release"] == f"{PUBLIC}/tag/{encoded_tag}", "Unexpected release URL")
+    obj = read_json(f"{API}/git/ref/tags/{encoded_tag}")["object"]
     while obj["type"] == "tag":
         obj = read_json(f"{API}/git/tags/{obj['sha']}")["object"]
     require(obj["type"] == "commit" and obj["sha"] == manifest["source"], "Tag commit differs")
@@ -45,7 +46,7 @@ def verify(manifest, download=False, latest=False):
     require(bool(records) and len(expected) == len(records) and expected.keys() == remote.keys(),
             "Asset inventory differs")
     for name, item in expected.items():
-        url = f"{PUBLIC}/download/{tag}/{quote(name, safe='')}"
+        url = f"{PUBLIC}/download/{encoded_tag}/{quote(name, safe='')}"
         digest = item["sha256"]
         asset = remote[name]
         require(re.fullmatch(r"[0-9a-f]{64}", digest), f"Invalid SHA-256: {name}")

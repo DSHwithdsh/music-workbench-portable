@@ -1,5 +1,15 @@
 # 从源码到公开发行附件
 
+## Windows 0.4.3 交付复核
+
+[发布附件与 SHA-256](../validation/releases/v0.4.3+windows.json) · [验收记录](../validation/windows/v0.4.3-release.json) · [打包源码](https://github.com/DSHwithdsh/music-workbench-portable/tree/7f6f172872cb794e7b132b0cdf08f2689b1fd51c)。Windows 安装版、便携版、Navidrome 扩展、配对助手各有一份同名校验文件。平台标签中的加号在下载地址内编码为 `%2B`。
+
+```sh
+python tools/verify_release.py validation/releases/v0.4.3+windows.json --download
+```
+
+仅核对版本和校验清单时省略 `--download`。检查本次发布是否仍为全局最新版时加上 `--latest`。
+
 ## 0.3.4 是最后一次双端统一发布
 
 [当前清单](../validation/releases/v0.3.4.json)记录双端发行文件。使用 `python tools/verify_release.py validation/releases/v0.3.4.json --download` 核验公开附件。首次 Mac 304.1 的摘要只供历史比对，不再对应当前标签。
