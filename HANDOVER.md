@@ -1,6 +1,8 @@
 # Music 工作台维护交接
 
-## Windows x64 0.4.3
+## Windows x64 0.4.3 已发布
+
+[正式版](https://github.com/DSHwithdsh/music-workbench-portable/releases/tag/v0.4.3%2Bwindows) · [源码 7f6f172](https://github.com/DSHwithdsh/music-workbench-portable/tree/7f6f172872cb794e7b132b0cdf08f2689b1fd51c) · [公开附件清单](validation/releases/v0.4.3+windows.json) · [Windows 11 与托管 Windows 验收](validation/windows/v0.4.3-release.json)
 
 基于 Windows 0.4.2（`c819e7d`），分支为 `dev/windows-0.4.3`，正式标签为 `v0.4.3+windows`。Navidrome 组件 1.2.0 增加智能歌单，支持本地筛选和可选的 AI API。扩展 ZIP 单独交付，安装或更新后需重新启用。服务器助手仍为 1.0.0。
 

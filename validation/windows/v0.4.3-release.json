@@ -1,0 +1,383 @@
+{
+  "platform": "Windows x64",
+  "version": "0.4.3",
+  "source": "7f6f172872cb794e7b132b0cdf08f2689b1fd51c",
+  "manifest": "../releases/v0.4.3+windows.json",
+  "components": {
+    "navidrome": "1.2.0",
+    "assistant": "1.0.0"
+  },
+  "local_windows_11": {
+    "version": "0.4.3",
+    "upgrade_from": "0.4.2",
+    "archives": {
+      "MusicWorkbench-0.4.3-Setup-x64.exe": {
+        "bytes": 210106975,
+        "sha256": "8e16d4dd192d6f444034ea6f0a24f59e58cb6bc8e67f171c3e9a597b7fb232f4"
+      },
+      "MusicWorkbench-0.4.3-Portable-Windows-x64.zip": {
+        "bytes": 251000022,
+        "sha256": "97e53d3d47e7c3ae7ca91085de9b22e70875ef9f9d780022732682dd457dcb7e"
+      }
+    },
+    "settings_preserved": true,
+    "variants": {
+      "installer": {
+        "manifest_files": 748,
+        "source_files": 39,
+        "gui_pages": [
+          "discover",
+          "library",
+          "tags",
+          "queue",
+          "convert",
+          "extensions",
+          "settings"
+        ],
+        "codec_outputs": 2,
+        "frozen_tests": {
+          "run": 173,
+          "skipped": [
+            "test_wsl_exec_argument_and_session_fidelity"
+          ]
+        },
+        "normal_launch": {
+          "previous_seen_retained": true,
+          "first_launch_visible": true,
+          "close_button_or_window": "WM_CLOSE",
+          "second_launch_suppressed": true,
+          "version": "0.4.3"
+        }
+      },
+      "portable": {
+        "manifest_files": 747,
+        "source_files": 39,
+        "gui_pages": [
+          "discover",
+          "library",
+          "tags",
+          "queue",
+          "convert",
+          "extensions",
+          "settings"
+        ],
+        "codec_outputs": 2,
+        "frozen_tests": {
+          "run": 173,
+          "skipped": [
+            "test_wsl_exec_argument_and_session_fidelity"
+          ]
+        },
+        "normal_launch": {
+          "previous_seen_retained": true,
+          "first_launch_visible": true,
+          "close_button_or_window": "WM_CLOSE",
+          "second_launch_suppressed": true,
+          "version": "0.4.3"
+        }
+      }
+    },
+    "source_tests": {
+      "run": 238,
+      "skipped": [
+        "test_wsl_exec_argument_and_session_fidelity"
+      ]
+    }
+  },
+  "build_provenance": {
+    "artifacts": "Locally built Windows packages. Released app, sources, changelog, component and packaging recipes unchanged between build and tag. Final commit adjusts the interrupted-update test harness only.",
+    "built_at": "6e36cb1f7bf7ecd11c0bff59fd10b2a51ecb601c",
+    "navidrome_rebuilt_identically": true,
+    "navidrome_zip_sha256": "fa9bbbed90713749504ca0d4635373c7660b53f124c397552d0804c3a7c9a7a2",
+    "assistant_matches_windows_042": true
+  },
+  "hosted_windows_2025": {
+    "run": "https://github.com/DSHwithdsh/music-workbench-portable/actions/runs/50926357078",
+    "conclusion": "success",
+    "independent_build": true,
+    "source_tests": {
+      "run": 238,
+      "skipped": [
+        "test_wsl_exec_argument_and_session_fidelity"
+      ]
+    },
+    "variants": {
+      "installer": {
+        "manifest_files": 748,
+        "source_files": 39,
+        "gui_pages": [
+          "discover",
+          "library",
+          "tags",
+          "queue",
+          "convert",
+          "extensions",
+          "settings"
+        ],
+        "codec_outputs": 2,
+        "frozen_tests": {
+          "run": 173,
+          "skipped": [
+            "test_wsl_exec_argument_and_session_fidelity"
+          ]
+        },
+        "normal_launch": {
+          "previous_seen_retained": true,
+          "first_launch_visible": true,
+          "close_button_or_window": "WM_CLOSE",
+          "second_launch_suppressed": true,
+          "version": "0.4.3"
+        }
+      },
+      "portable": {
+        "manifest_files": 747,
+        "source_files": 39,
+        "gui_pages": [
+          "discover",
+          "library",
+          "tags",
+          "queue",
+          "convert",
+          "extensions",
+          "settings"
+        ],
+        "codec_outputs": 2,
+        "frozen_tests": {
+          "run": 173,
+          "skipped": [
+            "test_wsl_exec_argument_and_session_fidelity"
+          ]
+        },
+        "normal_launch": {
+          "previous_seen_retained": true,
+          "first_launch_visible": true,
+          "close_button_or_window": "WM_CLOSE",
+          "second_launch_suppressed": true,
+          "version": "0.4.3"
+        }
+      }
+    },
+    "baseline_tests": {
+      "component": 37,
+      "navidrome_and_transfer": 16,
+      "smart_playlists": 25,
+      "lan_ui": 3,
+      "update_recovery": 9
+    },
+    "upgrade_and_uninstall": {
+      "unicode_path": true,
+      "installation": "per-user standard setup",
+      "upgrade": "0.4.0 to 0.4.3",
+      "component": "1.0.0 to 1.2.0",
+      "preserved": [
+        "credentials",
+        "paused queue",
+        "automatic routing"
+      ],
+      "registration_and_uninstall": true,
+      "loopback_smb": [
+        "installer",
+        "portable"
+      ],
+      "local_and_sftp_tests_passed": true
+    },
+    "service_checks": {
+      "run": "https://github.com/DSHwithdsh/music-workbench-portable/actions/runs/50926555666",
+      "conclusion": "success",
+      "tested": [
+        "local-only service",
+        "synthesized FLAC and admin",
+        "database backup",
+        "rollback after injected failure",
+        "stopped state",
+        "official MSI upgrade",
+        "downgrade prevention",
+        "firewall scope",
+        "uninstall with library and database retained"
+      ]
+    }
+  },
+  "updater": {
+    "original_client": {
+      "portable": {
+        "client": "0.4.2",
+        "target": "0.4.3",
+        "feed": "offline fixture",
+        "selected": "MusicWorkbench-0.4.3-Portable-Windows-x64.zip",
+        "real_helper": true,
+        "restarted": true,
+        "deleted_download": true,
+        "deleted_staging": true,
+        "settings_unchanged": true,
+        "only_retained_backup": "0.4.2"
+      },
+      "installer": {
+        "client": "0.4.2",
+        "target": "0.4.3",
+        "feed": "offline fixture",
+        "selected": "MusicWorkbench-0.4.3-Setup-x64.exe",
+        "real_helper": true,
+        "restarted": true,
+        "deleted_download": true,
+        "deleted_staging": true,
+        "settings_unchanged": true,
+        "only_retained_backup": "0.4.2"
+      }
+    },
+    "fault_harness": "After observing transient access denial while trying to inject a lock, check the opened handle's identity before injection. Both complete isolated reruns had the same result.",
+    "identical_full_passes": 2,
+    "results": [
+      {
+        "type": "portable",
+        "fault": "R6",
+        "locked_after_swap": true,
+        "blocked_restart": true,
+        "failed_exit": 1,
+        "cancel_preserved": true,
+        "gui_recovered_verified_old": true,
+        "actual_helper_retry": true,
+        "verified_new": "0.4.3",
+        "preserved": [
+          "settings.json",
+          "data/extensions/navidrome/automatic.json",
+          "Music/sentinel.flac",
+          "service-runtime/qa-session.txt",
+          "account-cred.json"
+        ]
+      },
+      {
+        "type": "portable",
+        "fault": "R11",
+        "killed_after_info": true,
+        "lock_released": true,
+        "actual_helper_retry": true,
+        "verified_new": "0.4.3",
+        "preserved": [
+          "settings.json",
+          "data/extensions/navidrome/automatic.json",
+          "Music/sentinel.flac",
+          "service-runtime/qa-session.txt",
+          "account-cred.json"
+        ]
+      },
+      {
+        "type": "installer",
+        "fault": "R6",
+        "locked_after_swap": true,
+        "blocked_restart": true,
+        "failed_exit": 1,
+        "cancel_preserved": true,
+        "gui_recovered_verified_old": true,
+        "actual_helper_retry": true,
+        "verified_new": "0.4.3",
+        "preserved": [
+          "settings.json",
+          "data/extensions/navidrome/automatic.json",
+          "Music/sentinel.flac",
+          "service-runtime/qa-session.txt",
+          "account-cred.json"
+        ]
+      },
+      {
+        "type": "installer",
+        "fault": "R11",
+        "killed_after_info": true,
+        "lock_released": true,
+        "actual_helper_retry": true,
+        "verified_new": "0.4.3",
+        "preserved": [
+          "settings.json",
+          "data/extensions/navidrome/automatic.json",
+          "Music/sentinel.flac",
+          "service-runtime/qa-session.txt",
+          "account-cred.json"
+        ]
+      }
+    ],
+    "rollback_and_upgrade_preserved": [
+      "synthetic DPAPI stores",
+      "WSL record",
+      "library",
+      "settings",
+      "extension data",
+      "AMDL configuration"
+    ]
+  },
+  "workflow_checks": {
+    "flac": "Non-admin loopback paired assistant, real synthetic FLAC through client handler, equal size and checksum, no overwrite.",
+    "sync": "Before publication all seven actions recheck both sides, thresholds, previewed rename identity, cancellation and directory markers. Integration tests via local and SFTP loopback.",
+    "lyrics": "Real synthetic audio: preserve described USLT and SYLT. Six duplicate names with long nested paths: two embedded, three skipped, one safely rejected after modification. Repeated action did not write again.",
+    "extension_migration": {
+      "from": "0.4.2/1.1.0",
+      "to": "0.4.3/1.2.0",
+      "isolated_portable_install": true,
+      "preserved": [
+        "account",
+        "encrypted_connection",
+        "paused_queue",
+        "automatic_routing",
+        "audio"
+      ],
+      "explicit_consent": true,
+      "ai_configured": false
+    },
+    "playlist": {
+      "server": "0.65.0 (b2debbb3)",
+      "synthetic_songs": 7,
+      "unmodified_audio": 7,
+      "mock_ai_calls": 12,
+      "external_calls": 0,
+      "encrypted_cache_reused": 4,
+      "identity_or_source_skipped": 2,
+      "preview_count": 3,
+      "saved_and_verified": 2,
+      "duplicate_denied": true,
+      "other_profile_isolated": true,
+      "key_removed": true,
+      "cache_cleared": true
+    }
+  },
+  "limits": [
+    "No real WSL session or Apple account. The session fidelity test is skipped in every full suite.",
+    "No paid AI endpoints or private media. AI calls simulated.",
+    "Loopback tests only. No two-device LAN, physical power loss or Windows 10 testing."
+  ],
+  "public_checks": {
+    "release": "https://github.com/DSHwithdsh/music-workbench-portable/releases/tag/v0.4.3%2Bwindows",
+    "published_at": "2026-12-21T23:45:17Z",
+    "latest_when_checked": true,
+    "old_updater": "0.4.2",
+    "current_detected_up_to_date": "0.4.3",
+    "official_github_verified_assets": 8,
+    "downloaded_packages_verified_against_api_and_sidecar": 4,
+    "extension_center": {
+      "empty": true,
+      "cancel_before_network": true,
+      "bad_download_rejected": true,
+      "installed_on_request": "github",
+      "installed": true,
+      "enabled": true,
+      "import_does_not_offer_server_upgrade": true,
+      "login": true,
+      "library": true,
+      "manual": true,
+      "queue": true,
+      "search": true,
+      "details": true,
+      "playlist_controls": true,
+      "smart_catalog": true,
+      "smart_preferences": true,
+      "smart_cost_consent": true,
+      "smart_preview": true,
+      "smart_detail": true,
+      "smart_no_external_requests": true,
+      "sync": true,
+      "recycle": true,
+      "sftp": true,
+      "assistant": true,
+      "disabled_seconds": 0.389,
+      "window_exit_stopped_worker": true,
+      "wsl_probes": 0
+    }
+  }
+}
