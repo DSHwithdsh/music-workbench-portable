@@ -4,7 +4,9 @@
 
 基于 Windows 0.4.2（`c819e7d`），在 `dev/windows-0.4.3` 开发。未发布。Navidrome 组件 1.2.0 增加智能歌单，可用现有标签筛选，或按需通过 DeepSeek、MiniMax 等 API 辅助识别和理解偏好。扩展 ZIP 单独交付，测试时从本地 ZIP 安装并重新启用。没有更改 macOS。
 
-[接入方式与复测](docs/windows-smart-playlists.md) · [本地验收与待测项](validation/windows/v0.4.3-local.json) · [本版更新日志](CHANGELOG-v0.4.3.md)
+[接入方式与复测](docs/windows-smart-playlists.md) · [智能歌单初测](validation/windows/v0.4.3-local.json) · [更新恢复复验](validation/windows/v0.4.3-recovery.json) · [本版更新日志](CHANGELOG-v0.4.3.md)
+
+**Windows 更新器接手**　0.4.3 助手修复了回滚受阻仍重启和异常退出后同版本无法重试。安装版、便携版都已用 0.4.2 原客户端更新模块、离线发布数据和实际打包助手复验。复测请看[备份与中断恢复](validation/windows/update-backup.md)。智能歌单初测中的两个主程序摘要仅代表修复前的本地包，修复后的测试包以更新恢复复验记录为准。未发布。
 
 ## Windows x64 0.4.1 已发布
 

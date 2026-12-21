@@ -1,4 +1,4 @@
-"""Exercise the 0.3.8 update client and the new packaged helper without a public release.
+"""Exercise a pinned 0.3.8 or 0.4.2 client and its next packaged helper offline.
 
 Only HTTP I/O is simulated. All installers, checksums, staging, legacy backups,
 new helper processes, restarts and subsequent temporary-file cleanup are real.
@@ -26,22 +26,28 @@ import windows_update as current
 from extension_host import _job
 from normal_launch import visible_windows
 
-ORIGINAL = {
-    "app_updater": "8faa99445f105ec1157f192962f916961741272ce48b76ecd5ddf0b5444d5677",
-    "windows_update": "16e2a5428a3830de2006dc2334cd3eb90be11670275ecd128bfbf9a15e972e05",
+CLIENTS = {
+    "0.3.8": ("0.3.7", "0.4.0", {
+        "app_updater": "8faa99445f105ec1157f192962f916961741272ce48b76ecd5ddf0b5444d5677",
+        "windows_update": "16e2a5428a3830de2006dc2334cd3eb90be11670275ecd128bfbf9a15e972e05",
+    }),
+    "0.4.2": ("0.4.1", "0.4.3", {
+        "app_updater": "d688f636a7c98b860fb194b532f28df548d09cf6875d367706c83c6ac7623eca",
+        "windows_update": "a6f9263e2f8f56f130809c2efc2799fc1201f05383b54324d7662edbf4f315c4",
+    }),
 }
 
 
-def original_module(folder, name):
+def original_module(folder, name, checksums):
     script = folder/"source"/(name+".py")
-    assert current.digest(script)==ORIGINAL[name]
+    assert current.digest(script)==checksums[name]
     spec=importlib.util.spec_from_file_location("old_"+name,script)
     module=importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
 
 
-def close_restarted_test_app(exe):
+def close_restarted_test_app(exe, version="0.4.0"):
     """Match the exact ephemeral image path before posting WM_CLOSE."""
     user=ctypes.windll.user32
     k=ctypes.WinDLL("kernel32",use_last_error=True)
@@ -58,7 +64,7 @@ def close_restarted_test_app(exe):
             return True
         title=ctypes.create_unicode_buffer(256)
         user.GetWindowTextW(hwnd,title,len(title))
-        if "标签与歌词" not in title.value or "v0.4.0" not in title.value:
+        if "标签与歌词" not in title.value or f"v{version}" not in title.value:
             return True
         pid=wt.DWORD()
         user.GetWindowThreadProcessId(hwnd,ctypes.byref(pid))
@@ -99,10 +105,13 @@ def isolated(work):
 
 
 def check(work,prior,old,assets):
-    feed=original_module(old,"app_updater")
+    origin = current.version(old)
+    previous, target, checksums = CLIENTS[origin]
+    assert current.version(prior) == previous
+    feed=original_module(old,"app_updater",checksums)
     with patch.dict(sys.modules,app_updater=feed):
-        client=original_module(old,"windows_update")
-    assert feed.APP_VERSION==current.version(old)=="0.3.8"
+        client=original_module(old,"windows_update",checksums)
+    assert feed.APP_VERSION==origin
     assert client.installed(old)==client.installed(prior)
     root=work/"用户目录 & [升级测试]"
     shutil.copytree(prior,root)
@@ -110,7 +119,7 @@ def check(work,prior,old,assets):
     (older,)=root.glob(".mw-previous-*")
     legacy=root/".mw-update-backup"
     older.rename(legacy)
-    assert current.version(legacy)=="0.3.7"
+    assert current.version(legacy)==previous
     flags=root/".release-notices"
     flags.mkdir()
     (flags/"disabled").touch()
@@ -118,9 +127,9 @@ def check(work,prior,old,assets):
     settings=root/"settings.json"
     settings.write_text('{"auto_open_service_on_startup":false,"remember_service_credentials":false}',encoding="utf-8")
     saved=current.digest(settings)
-    url=feed.RELEASES+"/download/v0.4.0%2Bwindows/"
+    url=feed.RELEASES+f"/download/v{target}%2Bwindows/"
     paths={url+p.name:p for p in assets}
-    release=dict(tag_name="v0.4.0+windows",draft=False,prerelease=False,
+    release=dict(tag_name=f"v{target}+windows",draft=False,prerelease=False,
                  assets=[dict(name=p.name,state="uploaded",browser_download_url=u,size=p.stat().st_size,
                               digest="sha256:"+current.digest(p)) for u,p in paths.items()])
     entries=[dict(release,tag_name="v9.0.0+macos"),release]
@@ -137,7 +146,7 @@ def check(work,prior,old,assets):
     assert requested==[url+selected.name+".sha256",url+selected.name]
     assert stage.is_relative_to(work) and stage.parent.parent==work
     assert not (stage.parent/selected.name).exists()
-    assert client.version(stage)=="0.4.0"
+    assert client.version(stage)==target
 
     # Model the old client's exit. Only the disposable helper and its child
     # processes are placed in the kill-on-job-close test job.
@@ -165,16 +174,16 @@ def check(work,prior,old,assets):
             while stage.parent.exists() and time.monotonic()<until:
                 time.sleep(.2)
             assert not stage.parent.exists(), "Restarted program did not clean its stage"
-            close_restarted_test_app(root/client.EXE)
+            close_restarted_test_app(root/client.EXE,target)
         finally:
             release_job()
-    assert current.version(root)=="0.4.0" and current.digest(settings)==saved
+    assert current.version(root)==target and current.digest(settings)==saved
     current.inventory(root,True)
     (retained,)=root.glob(".mw-previous-*")
-    assert current.version(retained)=="0.3.8" and not legacy.exists()
-    return {"client":"0.3.8","target":"0.4.0","feed":"offline fixture","selected":selected.name,
+    assert current.version(retained)==origin and not legacy.exists()
+    return {"client":origin,"target":target,"feed":"offline fixture","selected":selected.name,
             "real_helper":True,"restarted":True,"deleted_download":True,"deleted_staging":True,
-            "settings_unchanged":True,"only_retained_backup":"0.3.8"}
+            "settings_unchanged":True,"only_retained_backup":origin}
 
 
 def main():

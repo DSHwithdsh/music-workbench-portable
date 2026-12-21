@@ -48,10 +48,11 @@ def main():
             # display a bootloader exception or dump login data.
             raise SystemExit(6) from None
         return
-    if sys.argv[1:2] == ["--apply-update"]:
+    if sys.argv[1:2] in (["--apply-update"], ["--recover-update"]):
         import windows_update
-        windows_update.helper(int(sys.argv[2]), Path(sys.argv[3]).resolve())
-        return
+        ok = windows_update.helper(int(sys.argv[2]), Path(sys.argv[3]).resolve(),
+                                   recovery=sys.argv[1] == "--recover-update")
+        raise SystemExit(0 if ok else 1)
     if sys.argv[1:2] == ["--update-probe"]:
         import app_updater
         import apple_music_ui
@@ -129,6 +130,8 @@ def main():
         raise SystemExit("Unsupported desktop option")
     import threading
     import windows_update
+    if windows_update.recover_on_startup(ROOT):
+        return
     threading.Thread(target=windows_update.cleanup, daemon=True).start()
     from apple_music_ui import main as ui_main
     ui_main()

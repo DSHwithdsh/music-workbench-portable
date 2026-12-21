@@ -1,5 +1,5 @@
 """Windows update transaction. Only shipped program files participate."""
-from contextlib import ExitStack
+from contextlib import ExitStack, contextmanager
 import hashlib
 import json
 import os
@@ -132,9 +132,9 @@ def safe_path(root, name):
     return path
 
 
-def inventory(root, verify=False):
+def _manifest(root, raw, verify=False):
     entries = {}
-    for line in safe_path(root, MANIFEST).read_text(encoding="utf-8-sig").splitlines():
+    for line in raw.decode("utf-8-sig").splitlines():
         sha, name = line.split("  ", 1)
         path = safe_path(root, name)
         key = name.casefold()
@@ -150,8 +150,12 @@ def inventory(root, verify=False):
     for name in (EXE, INFO):
         if name.lower() not in entries:
             raise ValueError("更新包不完整")
-    entries[MANIFEST.lower()] = (MANIFEST, digest(root / MANIFEST))
+    entries[MANIFEST.lower()] = (MANIFEST, hashlib.sha256(raw).hexdigest())
     return entries
+
+
+def inventory(root, verify=False):
+    return _manifest(root, safe_path(root, MANIFEST).read_bytes(), verify)
 
 
 def child_env():
@@ -213,12 +217,12 @@ def registration(root, value):
             winreg.SetValueEx(writable, "DisplayVersion", 0, winreg.REG_SZ, value)
 
 
-def _backup_files(folder, snapshot, successor):
+def _backup_files(folder, snapshot, successor, *, rolled_back=False):
     """Backups contain the old manifest and *only* files changed by that upgrade."""
     expected = {name: sha for key, (name, sha) in snapshot.items()
                 if key not in successor or successor[key][1] != sha}
     dirs = {p.as_posix() for name in expected for p in Path(name).parents if p != Path(".")}
-    files = []
+    files, present_dirs = [], []
     for path in folder.rglob("*"):
         name = path.relative_to(folder).as_posix()
         info = path.lstat()
@@ -226,13 +230,16 @@ def _backup_files(folder, snapshot, successor):
                 getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT):
             raise ValueError("备份包含链接")
         if stat.S_ISDIR(info.st_mode) and name in dirs:
+            present_dirs.append(name)
             continue
         if not stat.S_ISREG(info.st_mode) or name not in expected or digest(path) != expected[name]:
             raise ValueError("备份含额外内容或文件已修改")
         files.append(name)
-    if len(files) != len(expected):
+    # Only the active transaction, after the live tree is proven fully
+    # restored, may discard a verified subset left by an interrupted snapshot.
+    if not rolled_back and len(files) != len(expected):
         raise ValueError("备份不完整")
-    return files, sorted(dirs, key=lambda d: d.count("/"), reverse=True)
+    return files, sorted(present_dirs, key=lambda d: d.count("/"), reverse=True)
 
 
 def _backup_note(root, folder, exc):
@@ -300,20 +307,210 @@ def _prune_backups(root, keep, previous, old, new):
             _backup_note(root, path, exc)
 
 
-def apply(root, stage, probe):
-    # Preserve mutual exclusion without reusing a backup name. Windows removes
-    # this exclusive lock on handle close, even if the helper crashes.
+class RecoveryRequired(RuntimeError):
+    """No process may start the desktop UI until the old tree is verified."""
+
+
+@contextmanager
+def _locked(root):
+    # O_TEMPORARY releases the exclusive lock even when the helper dies.
     lock = safe_path(root, ".mw-update.lock")
     try:
         fd = os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY | getattr(os, "O_TEMPORARY", 0))
     except FileExistsError as exc:
         raise RuntimeError("已有更新正在进行，请等待完成。") from exc
     try:
-        _apply_locked(root, stage, probe)
+        yield
     finally:
         os.close(fd)
         if os.name != "nt":
             lock.unlink(missing_ok=True)
+
+
+def _changes(old, new):
+    # Put the startup guard in place first. Retire it last during rollback.
+    keys = (old.keys() | new.keys())
+    priority = {EXE.lower(): -1, INFO.lower(): 1, MANIFEST.lower(): 2}
+    return sorted((k for k in keys if k not in old or k not in new or old[k][1] != new[k][1]),
+                  key=lambda k: (priority.get(k, 0), k))
+
+
+def _verify_live(root, expected, other):
+    # Mutable config and credentials are deliberately excluded by _manifest.
+    for name, sha in expected.values():
+        if digest(safe_path(root, name)) != sha:
+            raise ValueError(f"程序文件校验失败，检测到本地修改 {name}")
+    for key in other.keys() - expected.keys():
+        name = other[key][0]
+        if safe_path(root, name).exists():
+            raise FileExistsError(f"已有同名文件 {name}")
+
+
+def _copy_verified(src, dest, sha):
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    with src.open("rb") as inp, dest.open("xb") as out:
+        shutil.copyfileobj(inp, out)
+        out.flush()
+        os.fsync(out.fileno())
+    if digest(dest) != sha:
+        raise ValueError(f"写入校验失败 {src.name}")
+
+
+def _replace(src, dest, sha, tmp, previous):
+    # Copy on the same volume. Neither a short write nor an abrupt exit can
+    # truncate the live file. A rollback never consumes its only good backup.
+    if tmp.exists():
+        raise FileExistsError(f"更新临时文件已存在 {tmp.name}")
+    try:
+        _copy_verified(src, tmp, sha)
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        if previous is None:
+            tmp.rename(dest)  # Windows refuses to overwrite a new collision.
+        else:
+            if digest(dest) != previous:
+                raise ValueError(f"更新期间文件已变化 {dest.name}")
+            tmp.replace(dest)
+    finally:
+        tmp.unlink(missing_ok=True)
+
+
+def _scratch(backup, checksum):
+    # One private, reusable path per journal. Recompute it from the validated
+    # record, never a path from disk or a wildcard over other people's files.
+    return safe_path(backup, ".writing-" + checksum[:24])
+
+
+def _begin(root, stage, backup, old, new):
+    # Persist both manifests before even the first backup copy. Recovery must
+    # also work when the helper dies while copying the old manifest itself.
+    manifests = []
+    for folder, entries in ((root, old), (stage, new)):
+        raw = safe_path(folder, MANIFEST).read_bytes()
+        if hashlib.sha256(raw).hexdigest() != entries[MANIFEST.lower()][1]:
+            raise ValueError("更新清单已变化")
+        manifests.append(raw.decode("utf-8"))
+    payload = json.dumps(["mw-update-v1", backup.name, *manifests],
+                         ensure_ascii=False).encode("utf-8")
+    checksum = hashlib.sha256(payload).hexdigest()
+    scratch = _scratch(backup, checksum)
+    if scratch.exists():
+        raise FileExistsError("更新临时文件冲突")
+    marker = backup / ".preparing"
+    with marker.open("xb") as out:
+        out.write(checksum.encode("ascii") + b"\n" + payload)
+        out.flush()
+        os.fsync(out.fileno())
+    marker.rename(backup / ".pending")
+    return scratch
+
+
+def _pending(root):
+    found = []
+    legacy = False
+    for folder in root.glob(".mw-previous-*"):
+        if not re.fullmatch(r"\.mw-previous-[0-9]{19}", folder.name):
+            continue
+        marker = safe_path(root, folder.name + "/.pending")
+        try:
+            info = marker.stat()
+        except (FileNotFoundError, NotADirectoryError):
+            continue
+        if info.st_size:
+            found.append(folder)
+        else:
+            legacy = True
+    if legacy and not found:
+        # Empty legacy markers do not identify an old/new pair. Never adopt
+        # or delete them, and do not run a visibly incomplete installation.
+        _verify_live(root, inventory(root), {})
+    if len(found) > 1:
+        raise RecoveryRequired("存在多份未完成的更新记录，请保留备份并检查安装目录。")
+    return found[0] if found else None
+
+
+def _read_snapshot(root, backup):
+    try:
+        marker = safe_path(root, backup.name + "/.pending")
+        checksum, payload = marker.read_bytes().split(b"\n", 1)
+        if checksum != hashlib.sha256(payload).hexdigest().encode("ascii"):
+            raise ValueError("记录摘要不匹配")
+        schema, folder, previous, target = json.loads(payload)
+        if (schema != "mw-update-v1" or folder != backup.name or
+                not isinstance(previous, str) or not isinstance(target, str)):
+            raise ValueError("记录格式不匹配")
+        old = _manifest(root, previous.encode("utf-8"))
+        new = _manifest(root, target.encode("utf-8"))
+        if (MARK in old) != (MARK in new) or old[INFO.lower()][1] == new[INFO.lower()][1]:
+            raise ValueError("版本清单不匹配")
+        if digest(safe_path(root, MANIFEST)) not in {old[MANIFEST.lower()][1], new[MANIFEST.lower()][1]}:
+            raise ValueError("当前清单不属于该次更新")
+        return old, new, _scratch(backup, checksum.decode("ascii"))
+    except (OSError, ValueError, TypeError) as exc:
+        raise RecoveryRequired(f"无法核验上次更新的恢复记录，请保留 {backup.name}。{exc}") from exc
+
+
+def _rollback(root, backup, old, new, scratch):
+    failures = []
+    # An unexpected exit may have left a partial copy in our journal's single
+    # scratch slot. Never touch lookalike names, directories or links.
+    try:
+        if scratch.exists():
+            info = scratch.lstat()
+            if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or (
+                    getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT):
+                raise ValueError("临时文件已变化")
+            scratch.unlink()
+    except (OSError, ValueError) as exc:
+        raise RecoveryRequired(f"恢复临时文件失败，请保留 {backup.name}。{exc}") from exc
+    for key in reversed(_changes(old, new)):
+        if failures and key == EXE.lower():
+            # Keep the guarded launcher when a dependency is still busy.
+            continue
+        name = (old.get(key) or new[key])[0]
+        try:
+            dest = safe_path(root, name)
+            actual = digest(dest) if dest.exists() else None
+            if actual == (old[key][1] if key in old else None):
+                continue  # Untouched, or restored in an earlier attempt.
+            if actual is not None and (key not in new or actual != new[key][1]):
+                raise ValueError("更新期间文件已被其他程序修改")
+            if key in old:
+                saved = safe_path(root, backup.name + "/" + name)
+                _replace(saved, dest, old[key][1], scratch, actual)
+            else:
+                dest.unlink()
+        except (OSError, ValueError) as exc:
+            failures.append(f"{name}  {exc}")
+    try:
+        if failures:
+            raise RuntimeError("\n".join(failures[:3]))
+        _verify_live(root, old, new)
+        safe_path(root, backup.name + "/.pending").unlink()
+    except (OSError, ValueError, RuntimeError) as exc:
+        _backup_note(root, backup, exc)
+        raise RecoveryRequired(f"回滚未完成，工作台未启动。请关闭占用文件的程序后重试，"
+                               f"保留 {backup.name}。\n{exc}") from exc
+    try:
+        files, dirs = _backup_files(backup, old, new, rolled_back=True)
+        _remove_backup(root, backup, files, dirs)
+    except (OSError, ValueError) as exc:
+        _backup_note(root, backup, exc)
+
+
+def _recover_locked(root):
+    backup = _pending(root)
+    if backup is not None:
+        _rollback(root, backup, *_read_snapshot(root, backup))
+        return True
+    return False
+
+
+def apply(root, stage, probe):
+    with _locked(root):
+        # Interrupted writes may already report the target version. Always
+        # recover under the same lock before evaluating the version gate.
+        _recover_locked(root)
+        _apply_locked(root, stage, probe)
 
 
 def _apply_locked(root, stage, probe):
@@ -322,54 +519,34 @@ def _apply_locked(root, stage, probe):
         raise ValueError("安装类型或版本已变化")
     old = inventory(root)
     new = inventory(stage, True)
+    _verify_live(root, old, new)
     backup = root / (".mw-previous-" + str(time.time_ns()))
     backup.mkdir()
-    changed = []
+    scratch = _begin(root, stage, backup, old, new)
+    changes = _changes(old, new)
     try:
-        pending = backup / ".pending"
-        pending.touch(exist_ok=False)
-        for key in sorted(old.keys() | new.keys()):
+        for key in changes:
+            if key in old:
+                name, sha = old[key]
+                _replace(safe_path(root, name), safe_path(backup, name), sha, scratch, None)
+        for key in changes:
             name = (new.get(key) or old[key])[0]
             dest = safe_path(root, name)
-            if dest.exists():
-                if key not in old:
-                    raise FileExistsError(f"已有同名文件 {name}")
-                actual = digest(dest)
-                if key in new and new[key][1] == actual:
-                    continue
-                if actual != old[key][1]:
-                    raise ValueError(f"检测到本地修改，已停止更新 {name}")
-            saved = backup / name
-            if dest.exists():
-                saved.parent.mkdir(parents=True, exist_ok=True)
-                dest.rename(saved)
-            change = [dest, saved, False]
-            changed.append(change)
             if key in new:
-                dest.parent.mkdir(parents=True, exist_ok=True)
-                with (stage / name).open("rb") as src, dest.open("xb") as out:
-                    change[2] = True
-                    shutil.copyfileobj(src, out)
-                if digest(dest) != new[key][1]:
-                    raise ValueError(f"写入校验失败 {name}")
+                previous_hash = old[key][1] if key in old else None
+                _replace(safe_path(stage, name), dest, new[key][1], scratch, previous_hash)
+            else:
+                if digest(dest) != old[key][1]:
+                    raise ValueError(f"检测到本地修改，已停止更新 {name}")
+                dest.unlink()
+        _verify_live(root, new, old)
         probe(root, target)
+        _verify_live(root, new, old)
+        safe_path(root, backup.name + "/.pending").unlink()
     except Exception:
-        for dest, saved, created in reversed(changed):
-            if created:
-                dest.unlink(missing_ok=True)
-            if saved.exists():
-                saved.rename(dest)
-        # The restores above moved every owned file back. Only discard the
-        # transaction marker and empty directories, never unexpected contents.
-        try:
-            pending.unlink(missing_ok=True)
-            for directory, _, _ in backup.walk(top_down=False):
-                directory.rmdir()
-        except OSError as exc:
-            _backup_note(root, backup, exc)
+        _rollback(root, backup, old, new, scratch)
         raise
     try:
-        pending.unlink()
         _prune_backups(root, backup, previous, old, new)
     except Exception as exc:
         # The new version passed its startup probe. Cleanup is best effort only.
@@ -386,7 +563,47 @@ def probe(root, target):
     subprocess.run([root / EXE, "--update-probe", target], cwd=root, env=child_env(), timeout=60, check=True)
 
 
-def helper(parent, root):
+def recover_on_startup(root):
+    """Never enter the UI on a mixed build. Release our own Windows file
+    handles by handing recovery to a private copy of this running runtime."""
+    if Path(sys.executable).resolve() != root / EXE:
+        return False
+    from tkinter import messagebox
+    try:
+        backup = _pending(root)
+        if backup is None:
+            return False
+        with _locked(root):
+            old, new, _ = _read_snapshot(root, backup)
+            if not messagebox.askokcancel("恢复未完成的更新", "上次更新未完成。现在恢复并检查旧版吗？"
+                                         "\n恢复后可再次检查更新。取消将退出工作台并保留备份。"):
+                return True
+            folder = Path(tempfile.mkdtemp(prefix="mw-upgrade-")).resolve()
+            stage = folder / "MusicWorkbench"
+            try:
+                # No paths or commands from the journal are executed. Only
+                # copy the running launcher and its manifest-listed runtime.
+                for key, (name, _) in (old | new).items():
+                    if key != EXE.lower() and not key.startswith("_internal/"):
+                        continue
+                    src = safe_path(root, name)
+                    if not src.exists() and (key not in old or key not in new):
+                        continue
+                    sha = digest(src)
+                    if not any(key in m and m[key][1] == sha for m in (old, new)):
+                        raise ValueError(f"运行环境已变化 {name}")
+                    _copy_verified(src, safe_path(stage, name), sha)
+                subprocess.Popen([stage / EXE, "--recover-update", str(os.getpid()), root],
+                                 cwd=stage, env=child_env())
+            except Exception:
+                shutil.rmtree(folder, ignore_errors=True)
+                raise
+    except (OSError, ValueError, RuntimeError) as exc:
+        messagebox.showerror("暂时无法启动工作台", f"{exc}\n请保留 .mw- 开头的更新备份。")
+    return True
+
+
+def helper(parent, root, *, recovery=False):
     import _winapi
     stage = Path(sys.executable).resolve().parent
     if not stage.parent.name.startswith("mw-upgrade-") or stage.parent.parent != Path(tempfile.gettempdir()).resolve():
@@ -403,11 +620,19 @@ def helper(parent, root):
         finally:
             _winapi.CloseHandle(handle)
     try:
-        apply(root, stage, probe)
+        if recovery:
+            with _locked(root):
+                if not _recover_locked(root):
+                    raise RecoveryRequired("没有可恢复的更新记录，请重新打开工作台。")
+                probe(root, version(root))
+        else:
+            apply(root, stage, probe)
     except Exception as exc:
         from tkinter import messagebox
         messagebox.showerror("更新失败", str(exc) + "\n请保留工作台目录中的 .mw- 开头的备份。")
+        return False
     subprocess.Popen([root / EXE], cwd=root, env=dict(child_env(), MW_CLEAN_STAGE=stage.parent.name))
+    return True
 
 
 def cleanup():
