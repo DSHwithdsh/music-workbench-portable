@@ -2,7 +2,21 @@
 
 Music 工作台把 AMDL 下载、fre:ac 本地转码、标签与歌词编辑放在同一个中文桌面应用中。本版提供 Windows x64 和 Apple Silicon Mac 两个平台的成品。
 
-接手开发请从 [维护交接](HANDOVER.md) 开始。这里列有两套源码的模块入口、可运行的测试、构建依赖和仍需真机复核的问题。[AI 协作入口](AGENTS.md) · [发布与校验](docs/releasing.md)
+## 最新正式版下载 · 0.4.1
+
+**旧版检测不到更新，或仍提示「已是最新版本」？请直接下载下方对应的最新版安装，无需逐个版本升级。**
+
+| 系统 | 官方下载 | 安装与升级 |
+| --- | --- | --- |
+| Windows 10 / 11 x64 | [下载安装版 EXE](https://github.com/DSHwithdsh/music-workbench-portable/releases/download/v0.4.1%2Bwindows/MusicWorkbench-0.4.1-Setup-x64.exe) | 退出工作台，运行安装程序。已有安装版请选择原安装目录覆盖升级。 |
+| Windows 10 / 11 x64 | [下载便携版 ZIP](https://github.com/DSHwithdsh/music-workbench-portable/releases/download/v0.4.1%2Bwindows/MusicWorkbench-0.4.1-Portable-Windows-x64.zip) | 退出工作台，先备份原目录。完整解压到可写目录，运行 MusicWorkbench.exe。确认配置和曲库正常后再处理旧目录。 |
+| macOS · Apple Silicon | [下载 DMG](https://github.com/DSHwithdsh/music-workbench-portable/releases/download/v0.4.1%2Bmacos/MusicWorkbench-0.4.1-arm64.dmg) | 退出工作台，打开 DMG，将 MusicWorkbench.app 拖到原安装位置并替换。 |
+
+[Windows 发布说明及附件](https://github.com/DSHwithdsh/music-workbench-portable/releases/tag/v0.4.1%2Bwindows) · [Windows 校验清单](validation/releases/v0.4.1+windows.json) · [macOS 发布说明及附件](https://github.com/DSHwithdsh/music-workbench-portable/releases/tag/v0.4.1%2Bmacos) · [macOS 校验清单](validation/releases/v0.4.1+macos.json) · [历史版本](https://github.com/DSHwithdsh/music-workbench-portable/releases)
+
+## Windows 可选组件
+
+Navidrome 用户可在「扩展中心」安装或更新组件 1.1.0，确认权限后重新启用。只用工作台的下载、转码和标签功能时，无需另外安装组件或服务器助手。
 
 ## macOS 0.4.1 正式版
 
@@ -13,20 +27,6 @@ Music 工作台把 AMDL 下载、fre:ac 本地转码、标签与歌词编辑放�
 - [服务器助手 1.0.0](https://github.com/DSHwithdsh/music-workbench-portable/releases/download/v0.4.1%2Bmacos/mw-nd-assistant-1.0.0-macos-arm64.zip) 由服务器所有者按需安装。它支持授权传歌、备份和重启。平时连接曲库无需安装。
 
 [更新内容](CHANGELOG-v0.4.1.md#apple-silicon-mac) · [Mac 安装说明](https://github.com/DSHwithdsh/music-workbench-portable/blob/964782ae665806cb0dba174110fcabdf634b3483/macos-v0.3/Mac安装说明.txt) · [使用说明](https://github.com/DSHwithdsh/music-workbench-portable/blob/964782ae665806cb0dba174110fcabdf634b3483/macos-v0.3/Mac使用说明.txt) · [助手配对](https://github.com/DSHwithdsh/music-workbench-portable/blob/964782ae665806cb0dba174110fcabdf634b3483/macos-v0.3/tools/navidrome_assistant/README.md) · [验收结果](https://github.com/DSHwithdsh/music-workbench-portable/blob/08fa5300a438a01220f88de4fda6853ea8fb7452/validation/macos-v0.4.1/README.md) · [详细数据](validation/macos-v0.4.1/release.json)
-
-## 历史双端版 0.3.4 下载与安装
-
-[双端 0.3.4 发布页](https://github.com/DSHwithdsh/music-workbench-portable/releases/tag/v0.3.4) · [更新日志](CHANGELOG-v0.3.4.md) · [文件大小与 SHA-256](validation/releases/v0.3.4.json)
-
-已安装 Mac 0.3.4 首发版（304.1）的用户请手动下载 304.2 并替换应用。版本号相同，更新检查不会再次提醒。
-
-| 平台 | 下载文件 | 使用方式 |
-| --- | --- | --- |
-| Windows 10 / 11 x64 | [安装程序](https://github.com/DSHwithdsh/music-workbench-portable/releases/download/v0.3.4/MusicWorkbench-0.3.4-Setup-x64.exe) | 运行 EXE，按向导安装或更新。 |
-| Windows 10 / 11 x64 | [便携版 ZIP](https://github.com/DSHwithdsh/music-workbench-portable/releases/download/v0.3.4/MusicWorkbench-0.3.4-Portable-Windows-x64.zip) | 完整解压到可写目录，双击 MusicWorkbench.exe。 |
-| macOS / Apple Silicon | [0.3.4 DMG](https://github.com/DSHwithdsh/music-workbench-portable/releases/download/v0.3.4/MusicWorkbench-0.3.4-arm64.dmg) | 打开 DMG，将 MusicWorkbench.app 拖到应用程序目录或外置盘。 |
-
-Windows 安装和升级方式见[使用说明](使用说明.md)。Mac 的安装步骤、服务准备和日常操作见 [Mac 安装说明](macos-v0.3/Mac安装说明.txt)和 [Mac 使用说明](macos-v0.3/Mac使用说明.txt)。
 
 ## 工作台功能
 
@@ -39,11 +39,13 @@ Windows 安装和升级方式见[使用说明](使用说明.md)。Mac 的安装�
 
 ## 源码、构建与验收
 
-| 平台 | 源码与构建 | 验收记录 |
-| --- | --- | --- |
-| Windows x64 | [工作台源码](src)、[重建指南](packaging/windows/README.md)、[构建输入摘要](BUILD-INFO.json) | [Windows 11 真机](validation/windows/v0.3.4-desktop.md) · [正式构建](validation/v0.3.4.json) |
-| macOS arm64 | [Mac 源码和构建入口](macos-v0.3)、[GitHub Actions 工作流](.github/workflows/build-macos-v02.yml) | [macOS 15 和 27 复验](validation/macos-v0.3.4/UNIFIED.md) |
+[维护交接](HANDOVER.md) · [AI 协作入口](AGENTS.md) · [发布与校验](docs/releasing.md)
 
-Windows 本轮真机验收覆盖 Windows 11 x64。Windows 10 未纳入测试。Mac 已在 Apple Silicon 上验证 macOS 15 与 27、原生界面，以及 APFS 与 exFAT 卷的四种组合。
+复现 0.4.1 正式版时，请使用对应平台发布时的源码。
+
+| 平台 | 发布源码 | 验收记录 |
+| --- | --- | --- |
+| Windows x64 | [Windows 0.4.1](https://github.com/DSHwithdsh/music-workbench-portable/tree/95dc59f41551221fd5b7d5ae0a5c0f763698c027) | [验收与待测项](validation/windows/v0.4.1-release.json) |
+| macOS arm64 | [macOS 0.4.1](https://github.com/DSHwithdsh/music-workbench-portable/tree/964782ae665806cb0dba174110fcabdf634b3483) | [验收结果](validation/macos-v0.4.1/release.json) |
 
 第三方组件及许可证见[第三方说明](THIRD-PARTY.md)和发行包中的 licenses 目录。

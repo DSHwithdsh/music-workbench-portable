@@ -1,6 +1,6 @@
 # Music 工作台开发入口
 
-本仓库同时维护 Windows x64 和 Apple Silicon macOS。接手时先读 [维护交接](HANDOVER.md)，再查看当前任务涉及的平台代码。当前双端正式版为 [v0.3.4](https://github.com/DSHwithdsh/music-workbench-portable/releases/tag/v0.3.4)。
+本仓库同时维护 Windows x64 和 Apple Silicon macOS。接手时先读 [维护交接](HANDOVER.md)，再查看当前任务涉及的平台代码。双端当前正式版及下载链接见 [项目首页](README.md)。
 
 ## 从下一版开始的分工
 

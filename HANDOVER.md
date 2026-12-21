@@ -13,7 +13,7 @@
 
 [正式发布页](https://github.com/DSHwithdsh/music-workbench-portable/releases/tag/v0.4.1%2Bwindows) · [更新日志](CHANGELOG-v0.4.1.md) · [8 个公开附件及 SHA-256](validation/releases/v0.4.1+windows.json) · [验收记录与待测项](validation/windows/v0.4.1-release.json)
 
-**接手 Windows 开发**　从 [dev/windows-0.4.1](https://github.com/DSHwithdsh/music-workbench-portable/tree/dev/windows-0.4.1) 查看完整实现，复现发布包请检出 [95dc59f](https://github.com/DSHwithdsh/music-workbench-portable/tree/95dc59f41551221fd5b7d5ae0a5c0f763698c027) 或标签 `v0.4.1+windows`。本次向 main 同步交接资料，应用代码仍在平台分支。分平台发布，保留双端全局 Latest。
+**接手 Windows 开发**　从 [dev/windows-0.4.1](https://github.com/DSHwithdsh/music-workbench-portable/tree/dev/windows-0.4.1) 查看完整实现，复现发布包请检出 [95dc59f](https://github.com/DSHwithdsh/music-workbench-portable/tree/95dc59f41551221fd5b7d5ae0a5c0f763698c027) 或标签 `v0.4.1+windows`。本次向 main 同步交接资料，应用代码仍在平台分支。分平台发布。全局 Latest 已切换至 Windows 0.4.1，便于旧 Windows 客户端发现更新。双端下载入口见 [首页](README.md)。
 
 - **安装与更新**　0.4.0 可在「设置 → 检查更新」升级。Navidrome 组件 1.1.0 单独下载，旧用户需在扩展中心更新并重新启用，保留连接、凭据、暂停队列和自动入库目标。主程序不捆绑服务器或助手。
 - **M2 本机部署与管理**　扩展中心 → 本机服务器。使用 Navidrome 官方 x64 MSI，初始版本 0.65.0。先在回环地址创建管理员，再按需开放专用网络的本地子网。仅维护向导在本机部署且所有权核验通过的服务，支持备份、升级及失败回滚。手动安装、导入和远端实例均不接管。曲库、歌单、收藏、评分和扫描使用 OpenSubsonic。
