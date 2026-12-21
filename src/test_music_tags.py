@@ -103,6 +103,36 @@ class TagTests(unittest.TestCase):
         with patch("music_tags.ROOT", self.base):
             return TagWriter(self.settings)
 
+    def test_automatic_matching_keeps_translation_only_and_timed_id3_frames(self):
+        from mutagen.id3 import ID3, SYLT, USLT
+        match = {"lyric": {"syncedLyrics": "[00:01.00]候选", "ready": True}}
+        for frame in (USLT(encoding=3, lang="eng", desc="translation", text="existing"),
+                      SYLT(encoding=3, lang="jpn", desc="timed", format=2, type=1, text=[("existing", 100)])):
+            with self.subTest(frame=type(frame).__name__):
+                audio = self.source("mp3")
+                tags = ID3(audio)
+                tags.add(frame)
+                tags.save(audio)
+                original = file_hash(audio)
+                track = read_track(audio)
+                self.assertTrue(track["has_lyrics"])
+                self.assertFalse(track["lyrics"])
+                writer = self.writer()
+                pcm = writer.pipeline.pcm_hash(audio)
+                writer.write(track, *proposed_changes(track, match))
+                self.assertEqual(file_hash(audio), original)
+                self.assertEqual(audio.with_suffix(".lrc").read_text("utf8").strip(), "[00:01.00]候选")
+                writer.write(read_track(audio), {"album": "新增专辑"}, "[00:03.00]其他", "同步 LRC")
+                current = ID3(audio)
+                self.assertEqual(current[frame.HashKey].text, frame.text)
+                self.assertNotIn("USLT::und", current)
+                self.assertEqual(read_track(audio)["album"], "新增专辑")
+                self.assertEqual(audio.with_suffix(".lrc").read_text("utf8").strip(), "[00:01.00]候选")
+                writer.write(read_track(audio), {}, "[00:02.00]用户确认", "同步 LRC", replace_lyrics=True)
+                self.assertEqual(read_track(audio)["lyrics"], "[00:02.00]用户确认")
+                self.assertEqual(ID3(audio)[frame.HashKey].text, frame.text)
+                self.assertEqual(writer.pipeline.pcm_hash(audio), pcm)
+
     def test_translation_described_frames_back_cover_and_pcm_survive_edit(self):
         from mutagen.id3 import APIC, COMM, USLT
         path = self.source("mp3")

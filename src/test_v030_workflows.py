@@ -414,6 +414,95 @@ class LocalWorkflowTests(unittest.TestCase):
         app.show_page("settings")
         self.assertIsNone(app.file_drop.page)
 
+    def test_resolve_lrc_conflicts(self):
+        app = self.app()
+        app.show_page("tags")
+        panel = app.tag_panel
+        panel.notebook.select(panel.tabs["歌词编辑"])
+        music, lyrics = self.base / "歌曲", self.base / "歌词"
+        name = "同名作品" * 6
+        files = [music / str(i) / (name + ".m4a") for i in range(6)]
+        for audio in files:
+            audio.parent.mkdir(parents=True)
+            shutil.copyfile(self.src, audio)
+        original = {p: core.file_hash(p) for p in files}
+        paths = [lyrics / ("很长的父目录" * 5 + version) / "共同目录" / (name + ".lrc")
+                 for version in ("A", "B", "C")]
+        for i, path in enumerate(paths):
+            path.parent.mkdir(parents=True)
+            path.write_text(f"[00:00.10]版本 {i}", encoding="utf-8")
+        with patch("music_tags_ui.filedialog.askdirectory", side_effect=[str(music), str(lyrics)]):
+            panel.pick_folder()
+            self.wait(app, lambda: not panel.busy)
+            panel.pick_lyrics_folder()
+            self.wait(app, lambda: not panel.busy)
+        app.root.update()
+        self.assertEqual(len(list(panel.lrc_conflicts())), 6)
+        self.assertTrue(panel.conflict_button.winfo_ismapped())
+        def dialog():
+            panel.conflict_button.invoke()
+            app.root.update()
+            return app.root.grab_current()
+        view = dialog()
+        view.skip.invoke()
+        view.cancel.invoke()
+        self.assertEqual(len(list(panel.lrc_conflicts())), 6)
+        view = dialog()
+        view.geometry("640x480")
+        app.root.update()
+        order = []
+        for i in range(6):
+            self.assertFalse(view.listing.curselection())
+            self.assertTrue(view.accept.instate(["disabled"]))
+            order.append(Path(view.audio.get()))
+            for button in (view.skip, view.accept, view.cancel, view.listing, view.details):
+                self.assertTrue(button.winfo_ismapped())
+                parent = button.master
+                while parent is not None:
+                    for axis, size in (("rootx", "width"), ("rooty", "height")):
+                        start = getattr(button, "winfo_" + axis)() - getattr(parent, "winfo_" + axis)()
+                        self.assertGreaterEqual(start, 0)
+                        self.assertLessEqual(start + getattr(button, "winfo_" + size)(),
+                                             getattr(parent, "winfo_" + size)())
+                    if parent == view:
+                        break
+                    parent = parent.master
+            if i in (0, 2, 5):
+                index = {0: 1, 2: 2, 5: 0}[i]
+                for candidate in (2, index):
+                    view.listing.selection_clear(0, "end")
+                    view.listing.selection_set(candidate)
+                    view.listing.event_generate("<<ListboxSelect>>")
+                self.wait(app, lambda: view.accept.instate(["!disabled"]))
+                self.assertIn(str(paths[index]), view.details.get("1.0", "end"))
+                self.assertEqual(view.choice.text, f"[00:00.10]版本 {index}")
+                view.accept.invoke()
+            else:
+                view.skip.invoke()
+            app.root.update()
+        self.assertCountEqual(order, files)
+        self.assertEqual({p: core.file_hash(p) for p in files}, original)
+        self.assertFalse(panel.conflict_button.winfo_ismapped())
+        self.assertIn("已选歌词 3 首，跳过 3 首", panel.status.get())
+        paths[2].write_text("预览后已被修改", encoding="utf-8")
+        with patch("music_tags_ui.messagebox.askyesno", return_value=True) as confirm:
+            panel.embed_selected_lrc()
+            self.wait(app, lambda: not panel.busy)
+            self.assertIn("完成 2 首，跳过 3 首，失败 1 首", panel.status.get())
+            self.assertEqual(music_tags.read_track(order[0])["lyrics"], "[00:00.10]版本 1")
+            self.assertEqual(music_tags.read_track(order[5])["lyrics"], "[00:00.10]版本 0")
+            for audio in order[1:5]:
+                self.assertEqual(core.file_hash(audio), original[audio])
+            panel.tree.selection_set([row for row, entry in panel.rows.items()
+                                      if Path(entry["track"]["path"]) != order[2]])
+            app.root.update()
+            panel.embed_selected_lrc()
+            self.assertFalse(panel.busy)
+            confirm.assert_called_once()
+        panel.match_folder()
+        self.wait(app, lambda: not panel.busy)
+        self.assertEqual(len(list(panel.lrc_conflicts())), 3)
+
     def test_separate_lyrics_directory(self):
         app = self.app()
         app.show_page("tags")

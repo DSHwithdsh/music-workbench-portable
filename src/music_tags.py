@@ -197,12 +197,28 @@ class FolderLyric:
     text: str = ""
     digest: str = ""
     error: str = ""
+    candidates: tuple[Path, ...] = ()
 
     def verify(self):
         if self.error:
             raise ValueError(self.error)
         if self.path.is_symlink() or self.path.resolve() != self.path or file_hash(self.path) != self.digest:
             raise ValueError("歌词文件已变化，请重新匹配")
+
+
+def read_folder_lyric(path):
+    """Snapshot an indexed candidate. Never follow a replacement link or read unbounded text."""
+    try:
+        if path.is_symlink() or path.resolve(strict=True) != path or not path.is_file():
+            raise ValueError("歌词文件已变化，请重新匹配")
+        with path.open("rb") as stream:
+            data = stream.read(2 * 1024 * 1024 + 1)
+        if len(data) > 2 * 1024 * 1024:
+            raise ValueError("歌词文件过大")
+        text = decode_lrc(data)
+        return FolderLyric(path, text, hashlib.sha256(data).hexdigest(), lrc_text_error(text))
+    except (OSError, ValueError) as exc:
+        return FolderLyric(error=str(exc))
 
 
 def match_lrc_folder(tracks, music_root, lyrics_root, stop):
@@ -230,13 +246,14 @@ def match_lrc_folder(tracks, music_root, lyrics_root, stop):
             if path.suffix.lower() == ".lrc" and path.stem.lower() in audio_dirs and not path.is_symlink():
                 names[path.stem.lower()].append(path)
 
+    choices = {stem: tuple(sorted(paths)) for stem, paths in names.items()}
     matches, cache = {}, {}
     for track in tracks:
         if stop.is_set():
             raise ValueError("已停止匹配歌词")
         audio = Path(track["path"])
         key = audio.stem.lower()
-        candidates = names[key]
+        candidates = choices.get(key, ())
         if base and audio.is_relative_to(base):
             nearby = root / audio.parent.relative_to(base)
             candidates = [p for p in candidates if p.parent == nearby] or candidates
@@ -246,19 +263,11 @@ def match_lrc_folder(tracks, music_root, lyrics_root, stop):
         if not candidates:
             match = FolderLyric(error="缺少同名 LRC")
         elif len(candidates) != 1 or (not mirrored and len(audio_dirs[key]) > 1):
-            match = FolderLyric(error="同名冲突")
+            match = FolderLyric(error="同名冲突", candidates=tuple(candidates))
         else:
             path = candidates[0]
             if path not in cache:
-                try:
-                    with path.open("rb") as stream:
-                        data = stream.read(2 * 1024 * 1024 + 1)
-                    if len(data) > 2 * 1024 * 1024:
-                        raise ValueError("歌词文件过大")
-                    text = decode_lrc(data)
-                    cache[path] = FolderLyric(path, text, hashlib.sha256(data).hexdigest(), lrc_text_error(text))
-                except (OSError, ValueError) as exc:
-                    cache[path] = FolderLyric(error=str(exc))
+                cache[path] = read_folder_lyric(path)
             match = cache[path]
         matches[track["path"]] = match
     return matches
@@ -560,7 +569,7 @@ class TagWriter:
             info = self.pipeline.probe(path)
             audio_hash = self.pipeline.pcm_hash(path)
             shutil.copy2(path, stage)
-            tag_lyric = lyrics if replace_lyrics or not track.get("lyrics") else ""
+            tag_lyric = lyrics if replace_lyrics or not (track.get("has_lyrics") or track.get("lyrics")) else ""
             if fields or tag_lyric and tag_lyric != track.get("lyrics") or cover:
                 set_tags(stage, fields, tag_lyric, cover)
             self.pipeline.validate_audio(stage)

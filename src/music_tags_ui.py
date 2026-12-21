@@ -12,7 +12,7 @@ from music_catalog import artwork_png, fetch_artwork, lookup
 from music_matching import Matcher, MatchCancelled, lyric_text
 from music_tags import (SUPPORTED, TagWriter, apply_batch_edits, export_cover, export_embedded_lyrics,
                         FolderLyric, embed_lrc_file, extract_cover_bytes, lrc_skip_reason, match_lrc_folder,
-                        proposed_changes, read_track,
+                        proposed_changes, read_folder_lyric, read_track,
                         resize_image, search_lyrics, shift_lrc_timestamps)
 from music_organizer import DEFAULT_TEMPLATE, apply_extracted_tags, execute_rename, plan_rename, preview_extract_tags
 
@@ -22,6 +22,123 @@ LABELS = {"title": "歌名", "artist": "艺人", "album": "专辑", "album_artis
           "lyricist": "作词", "composer": "作曲", "comment": "注释"}
 KEEP = "保持各曲目原值"
 TEMPLATES = (DEFAULT_TEMPLATE, "{track:02d} - {title}", "{artist} - {title}", "{track}. {title}")
+
+
+class LrcConflictDialog(tk.Toplevel):
+    """Resolve a page at a time. Only the existing, confirmed batch action writes audio."""
+    def __init__(self, panel, conflicts):
+        super().__init__(panel)
+        self.transient(panel.winfo_toplevel())
+        self.title("选择同名歌词")
+        self.panel, self.conflicts = panel, conflicts
+        self.matches = panel.folder_matches
+        self.choices = {}
+        self.generation = 0
+        px = panel.app.px
+        body = ttk.Frame(self, padding=px(10))
+        body.pack(fill="both", expand=True)
+        # Reserve the footer first. Neither a long path nor a large candidate set can move it.
+        footer = ttk.Frame(body)
+        footer.pack(side="bottom", fill="x", pady=px(8, 0))
+        self.cancel = ttk.Button(footer, text="取消全部", command=self.destroy)
+        self.cancel.pack(side="left")
+        self.accept = ttk.Button(footer, text="采用所选", style="Accent.TButton",
+                                 command=lambda: self.advance(False))
+        self.accept.pack(side="right")
+        self.skip = ttk.Button(footer, text="跳过", command=lambda: self.advance(True))
+        self.skip.pack(side="right", padx=px(6))
+        self.heading = tk.StringVar()
+        ttk.Label(body, textvariable=self.heading, width=1).pack(fill="x")
+        self.audio = tk.StringVar()
+        ttk.Entry(body, textvariable=self.audio, state="readonly", width=1).pack(fill="x", pady=px(4, 6))
+        area = ttk.Frame(body)
+        area.pack(fill="both", expand=True)
+        area.columnconfigure(0, weight=1)
+        area.rowconfigure(0, weight=2)
+        area.rowconfigure(2, weight=3)
+        self.listing = tk.Listbox(area, width=1, height=2, exportselection=False,
+                                  activestyle="dotbox", font=("Microsoft YaHei UI", 10))
+        vertical = ttk.Scrollbar(area, orient="vertical", command=self.listing.yview)
+        horizontal = ttk.Scrollbar(area, orient="horizontal", command=self.listing.xview)
+        self.listing.configure(yscrollcommand=vertical.set, xscrollcommand=horizontal.set)
+        self.listing.grid(row=0, column=0, sticky="nsew")
+        vertical.grid(row=0, column=1, sticky="ns")
+        horizontal.grid(row=1, column=0, sticky="ew")
+        self.details = scrolledtext.ScrolledText(area, width=1, height=2, wrap="char",
+                                                font=("Microsoft YaHei UI", 10), relief="flat")
+        self.details.grid(row=2, column=0, columnspan=2, sticky="nsew", pady=px(6, 0))
+        self.listing.bind("<<ListboxSelect>>", self.preview)
+        self.bind("<Escape>", lambda _event: self.destroy())
+        self.next_track()
+        self.update_idletasks()
+        width = max(footer.winfo_reqwidth() + px(20), px(380))
+        height = footer.winfo_reqheight() + px(232)
+        self.minsize(width, height)
+        self.geometry(f"{min(px(640), self.winfo_screenwidth() - 40)}x"
+                      f"{min(px(460), self.winfo_screenheight() - 100)}")
+        self.grab_set()
+
+    def next_track(self):
+        self.generation += 1
+        index = len(self.choices)
+        _, track, match = self.conflicts[index]
+        self.heading.set(f"第 {index + 1} / {len(self.conflicts)} 首 · 选择歌词后预览，批量内嵌时才会写入")
+        self.audio.set(track["path"])
+        self.paths = match.candidates
+        self.listing.delete(0, "end")
+        for n, path in enumerate(self.paths, 1):
+            shown = path.relative_to(self.panel.lyrics_root) if path.is_relative_to(self.panel.lyrics_root) else path
+            self.listing.insert("end", f"{n}   {shown}")
+        self.listing.xview_moveto(0)
+        self.listing.yview_moveto(0)
+        self.listing.focus_set()
+        self.choice = None
+        self.accept.configure(state="disabled")
+        self.panel.put_text(self.details, "选择上方候选，查看完整路径和歌词。", readonly=True)
+
+    def preview(self, _event=None):
+        self.generation += 1
+        current = self.generation
+        self.choice = None
+        self.accept.configure(state="disabled")
+        selection = self.listing.curselection()
+        if not selection:
+            return
+        path = self.paths[selection[0]]
+        self.panel.put_text(self.details, f"{path}\n\n正在读取…", readonly=True)
+        def show(match):
+            if not self.winfo_exists() or current != self.generation or selection != self.listing.curselection():
+                return
+            self.panel.put_text(self.details, f"{path}\n\n{match.error or match.text}", readonly=True)
+            if not match.error:
+                self.choice = match
+                self.accept.configure(state="normal")
+        self.panel.background(lambda: read_folder_lyric(path), show, passive=True,
+                              on_error=lambda error: show(FolderLyric(error=error)))
+
+    def advance(self, skip):
+        if not skip and (not self.choice or not self.listing.curselection()
+                         or self.paths[self.listing.curselection()[0]] != self.choice.path):
+            return
+        _, track, _ = self.conflicts[len(self.choices)]
+        self.choices[track["path"]] = FolderLyric(error="已跳过") if skip else self.choice
+        if len(self.choices) < len(self.conflicts):
+            self.next_track()
+            return
+        panel = self.panel
+        self.destroy()
+        if (panel.folder_matches is not self.matches or panel.busy
+                or any(panel.rows.get(row, {}).get("track") is not track
+                       or self.matches.get(track["path"]) is not match for row, track, match in self.conflicts)):
+            panel.status.set("曲目或歌词目录已变化，请重新匹配。")
+            return
+        self.matches.update(self.choices)
+        for row, _, _ in self.conflicts:
+            panel.refresh_row(row)
+        panel.preview_lrc()
+        chosen = sum(not m.error for m in self.choices.values())
+        panel.status.set(f"已选歌词 {chosen} 首，跳过 {len(self.choices) - chosen} 首。"
+                         "点击「批量内嵌同名 LRC」确认写入，重新匹配可重选。")
 
 
 class TagPanel(ttk.Frame):
@@ -187,7 +304,11 @@ class TagPanel(ttk.Frame):
         for col, label in enumerate(("内嵌歌词 · 编辑稿", "匹配的 LRC")):
             panes.columnconfigure(col, weight=1, uniform="lyrics")
             gap = px(0, 3) if col == 0 else px(3, 0)
-            ttk.Label(panes, text=label, style="Muted.TLabel").grid(row=0, column=col, sticky="w", padx=gap)
+            head = ttk.Frame(panes)
+            head.grid(row=0, column=col, sticky="ew", padx=gap)
+            if col:
+                self.conflict_button = self.button(head, "处理同名冲突…", self.resolve_lrc_conflicts)
+            ttk.Label(head, text=label, style="Muted.TLabel", width=1).pack(fill="x", expand=True, side="left")
             box = scrolledtext.ScrolledText(panes, width=10, height=3, wrap="word", font=("Microsoft YaHei UI", 10),
                                             relief="flat", bg="#f5f5f7", padx=px(6), pady=px(3), undo=True)
             box.grid(row=1, column=col, sticky="nsew", padx=gap)
@@ -866,8 +987,28 @@ class TagPanel(ttk.Frame):
     def folder_match(self, track):
         return self.folder_matches.get(track["path"], FolderLyric(error="请重新匹配"))
 
+    def lrc_conflicts(self):
+        seen = set()
+        for row in self.selected():
+            track = self.rows[row]["track"]
+            if track.get("has_lyrics") or track.get("lyrics") or track["path"] in seen:
+                continue
+            match = self.folder_match(track)
+            if match.candidates:
+                seen.add(track["path"])
+                yield row, track, match
+
+    def resolve_lrc_conflicts(self):
+        conflicts = list(self.lrc_conflicts())
+        if conflicts and self.available():
+            return LrcConflictDialog(self, conflicts)
+
     def preview_lrc(self):
         rows = self.selected()
+        if self.lyrics_root and next(self.lrc_conflicts(), None):
+            self.conflict_button.pack(side="right")
+        else:
+            self.conflict_button.pack_forget()
         text = ""
         if len(rows) == 1:
             track = self.rows[rows[0]]["track"]
@@ -916,7 +1057,8 @@ class TagPanel(ttk.Frame):
             self.preview_lrc()
             matched = sum(not m.error for m in matches.values())
             conflicts = sum(m.error == "同名冲突" for m in matches.values())
-            self.status.set(f"匹配 {matched}/{len(tracks)} 首，同名冲突 {conflicts} 首。选中曲目后可批量内嵌。")
+            hint = "选中待处理曲目后可手动选择同名歌词，未选的冲突会跳过。" if conflicts else "选中曲目后可批量内嵌。"
+            self.status.set(f"匹配 {matched}/{len(tracks)} 首，同名冲突 {conflicts} 首。" + hint)
         self.background(lambda: match_lrc_folder(tracks, self.music_root, self.lyrics_root, self.stop), done)
 
     def embed_selected_lrc(self):

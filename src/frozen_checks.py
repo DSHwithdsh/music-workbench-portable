@@ -27,6 +27,7 @@ def run():
                      "test_explorer_drop",
                      "test_batch_embed_local_sidecars",
                      "test_separate_lyrics_directory",
+                     "test_resolve_lrc_conflicts",
                      "test_automatic_completion_preserves_raw_tags_and_all_covers",
                      "test_automatic_completion_respects_wav_info_with_no_id3",
                      "test_edit_during_tag_read_is_preserved"):

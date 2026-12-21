@@ -19,6 +19,8 @@ PREVIOUS_HASH = "cdfae4babc8e1ea07856a52fede7a43a915f31a2bb121ace61d55e4fa5879bd
 REQUIRED_TESTS = ("test_wsl_denial_never_offers_feature_installation",
                   "test_platform_feed_and_staggered_releases",
                   "test_translation_described_frames_back_cover_and_pcm_survive_edit",
+                  "test_automatic_matching_keeps_translation_only_and_timed_id3_frames",
+                  "test_resolve_lrc_conflicts",
                   "test_late_lyric_conflict_rolls_back_track_without_overwriting",
                   "test_unrelated_receipt_cannot_be_restored",
                   "test_orphan_receipt_and_exclusive_publication",

@@ -1067,7 +1067,7 @@ class Pipeline:
                     if settings.auto_tag_after_download:
                         candidates = matcher.metadata(track)
                         match["metadata"] = next(iter(candidates), None)
-                    if settings.auto_embed_lyrics_after_download and not (track["lyrics"] or track["sidecar_lyrics"]):
+                    if settings.auto_embed_lyrics_after_download and not (track.get("has_lyrics") or track["lyrics"] or track["sidecar_lyrics"]):
                         try:
                             rows = matcher.lyrics(track, candidates if settings.auto_tag_after_download else None)
                             match["lyric"] = next(iter(rows), None)
