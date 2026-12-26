@@ -12,6 +12,16 @@
 
 ## 固定输入
 
+### 2026-12-26 的 openEuler 移植试验
+
+这次从同一份 Mac 固定源码包中选取 4 个实现或声明文件和 1 个上游测试，均在上次核对的 11 个文件之内。原版进度、曲目模型和成品序列化已接到独立的 HTTPS 文件接收程序。代码位于[离线构建脚本](../tests/build_legacy_fetch.py)和[事件适配](../tests/legacy_fetch.go.in)。合成数据不再写死在事件适配器中。收到的字节驱动真实进度，只在文件和清单整体保存后才输出成品事件。文件没有 Apple 编号时只保存文件和清单。
+
+Mac 的 [0.4.1 构建记录](https://github.com/DSHwithdsh/music-workbench-portable/blob/964782ae665806cb0dba174110fcabdf634b3483/macos-v0.3/BUILD-PROVENANCE.json)给出 macOS ARM64 成品的来源和摘要。[第三方来源表](https://github.com/DSHwithdsh/music-workbench-portable/blob/964782ae665806cb0dba174110fcabdf634b3483/macos-v0.3/licenses/SOURCES.txt)中的 Wrapper 指向独立 Linux ARM64 制品来源。下载器的 Go 提交无法证明 Wrapper 的源码版本。原服务涉及受保护音频处理，未移植、运行或打包。实验没有编译完整上游主程序。
+
+开发包仍然只包含自有 Go 服务。可直接运行的 `--fetch-to` 和 `--lookup-apple` 共用这次验证的取歌与校验实现。常规构建使用终端进度和带 SHA-256 的清单。单独的上游兼容性构建留在测试盘。两者的 Mac 宿主、openEuler、鸿蒙 6 与 7 运行结果分别见[专项验收](../../validation/harmonyos-v0.1.0/openeuler-fetch.md)。
+
+### 上次清点使用的原始制品
+
 | 核查对象 | 证据和边界 |
 | --- | --- |
 | macOS | [prepare_assets.py](https://github.com/DSHwithdsh/music-workbench-portable/blob/964782ae665806cb0dba174110fcabdf634b3483/macos-v0.3/prepare_assets.py) 固定仓库版本和目录。[构建来源](https://github.com/DSHwithdsh/music-workbench-portable/blob/964782ae665806cb0dba174110fcabdf634b3483/macos-v0.3/BUILD-PROVENANCE.json)与[来源表](https://github.com/DSHwithdsh/music-workbench-portable/blob/964782ae665806cb0dba174110fcabdf634b3483/macos-v0.3/licenses/SOURCES.txt)记录制品。[正式构建输入恢复](https://github.com/DSHwithdsh/music-workbench-portable/blob/964782ae665806cb0dba174110fcabdf634b3483/macos-v0.3/restore_release_inputs.py)还会取回固定摘要的既有文件 |

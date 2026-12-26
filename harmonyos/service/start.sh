@@ -16,6 +16,10 @@ usage() {
     '  bash service/start.sh --share ./Music --report ./report.json' \
     '  bash service/start.sh --online' \
     '  bash service/start.sh --catalog-url https://media.example.org/files/full.json' \
+    '  bash service/start.sh --lookup-apple --apple-link "https://music.apple.com/us/song/id/531446365"' \
+    '  bash service/start.sh --fetch-to ./新目录 --catalog-url https://media.example.org/files/full.json' \
+    '取整曲可加 --apple-link 选歌、--lookup-apple 核对曲长、--fetch-format ALAC 限定格式。' \
+    '查询和取整曲完成后自动退出。Apple 公开目录只提供曲目信息，音频来自指定清单。' \
     '  bash service/start.sh --check' \
     '终端需保持开启。断开配对或按 Ctrl+C 即退出。'
 }
@@ -41,6 +45,18 @@ if [[ "$#" == 1 && "$1" == --online ]]; then
 fi
 source_args=()
 demo=0
+once=0
+if [[ "${1:-}" == --fetch-to || "${1:-}" == --lookup-apple ]]; then
+  (( !check )) || fail '取歌和查询为独立操作，请勿附加 --check。'
+  if [[ "$1" == --fetch-to ]]; then
+    [[ "$#" -ge 4 && -n "$2" && "$3" == --catalog-url && "$4" == https://* ]] ||
+      fail '请指定 --fetch-to 新目录 --catalog-url HTTPS清单链接。'
+  else
+    [[ "$#" == 3 && "$2" == --apple-link && -n "$3" ]] || fail '请指定 --lookup-apple --apple-link 单曲或专辑链接。'
+  fi
+  once=1
+  source_args=("$@")
+else
 case "$#" in
   0) demo=1 ;;
   2|4)
@@ -60,6 +76,7 @@ case "$#" in
     ;;
   *) usage; exit 2 ;;
 esac
+fi
 available=$(df -Pk -- "$HOME" | awk 'END{print $4}')
 [[ "$available" =~ ^[0-9]+$ ]] && (( available >= 32768 )) || fail 'Linux 个人目录至少需要 32 MiB 可用空间。'
 work=$(mktemp -d -- "$HOME/mwb-amdl.XXXXXXXXXX")
@@ -87,6 +104,14 @@ stage() {
 }
 stage service/mwb-amdl-linux-arm64 "$work/engine"
 chmod 700 "$work/engine"
+if (( once )); then
+  "$work/engine" "${source_args[@]}" &
+  child=$!
+  status=0
+  wait "$child" || status=$?
+  child=''
+  exit "$status"
+fi
 if (( demo )); then
   mkdir -- "$work/demo"
   stage sample/rondo.flac "$work/demo/rondo.flac"

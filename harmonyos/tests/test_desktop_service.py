@@ -128,6 +128,26 @@ def online_test(origin, alac, start, kit, env):
             expected = [f'FIXTURE range bytes={i}-{min(i+262144, size)-1}' for i in range(0, size, 262144)]
             assert expected == [e for e in events if e.startswith('FIXTURE range ')]
             print('PASS private HTTPS catalog, one interruption and', len(expected), 'complete ranges', flush=True)
+            output = kit.parent / '新建 #1 & 100%'
+            song = 'https://music.apple.com/cn/album/9200000000000000312?i=9000000000000000312'
+            args = start + ['--fetch-to', str(output), '--catalog-url', url,
+                            '--origin-token-file', str(files / 'access'), '--apple-link', song]
+            # An earlier SIGKILL deliberately leaves its expired public file.
+            # One-shot mode must leave the entire existing set untouched.
+            def links():
+                return {p.name: p.read_bytes() for p in kit.glob('MWB-Link-*')}
+            before = links()
+            proc = subprocess.run(args, cwd=kit, env=env, capture_output=True, timeout=40)
+            assert proc.returncode == 0, proc.stderr.decode()[-160:]
+            assert links() == before and not list(kit.parent.glob('mwb-amdl.*'))
+            manifest = output / 'catalog.json'
+            row, = json.loads(manifest.read_bytes())['items']
+            assert (output / row['path']).read_bytes() == alac.read_bytes()
+            assert row['durationMs'] == 192000 and row['adamId'] == '9000000000000000312'
+            assert subprocess.run(args, cwd=kit, env=env, capture_output=True, timeout=10).returncode != 0
+            assert links() == before and not list(kit.parent.glob('mwb-amdl.*'))
+            delivery(start + ['--share', str(output), '--catalog', str(manifest)], kit, env, alac)
+            print('PASS fetch-to launcher, protected existing output and offline re-delivery', flush=True)
         finally:
             server.terminate()
             server.wait(timeout=5)

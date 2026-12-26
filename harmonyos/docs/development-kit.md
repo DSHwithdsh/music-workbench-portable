@@ -26,6 +26,29 @@ https://raw.githubusercontent.com/DSHwithdsh/music-workbench-portable/3859ba67e1
 
 选《落日回旋》，勾选「原文件」，需要时加选「ALAC · M4A」和「AAC-LC 256k」。选一个空文件夹，点「开始下载」，完成后点「加入音乐库」。整首长 3 分 12 秒。可将原文件与开发包里的 `sample/rondo.flac` 逐字节比较。样例由程序合成，下载来自项目公开目录。无需账号、额外服务或 Navidrome。
 
+## 用 openEuler 查 Apple 目录和取整曲
+
+希望先在 Linux 保存文件、之后断网再交给工作台时，可使用下面的命令。先完整解压开发包，在其中打开 openEuler ARM64 终端。以下两步使用不同的歌曲。
+
+1. 这条命令向 Apple 公开目录查询美国区《Nocturne》。只显示编号、标题、艺人和时长。程序不要求 Apple 账号，也不会保存试听片段。
+
+```sh
+bash service/start.sh --lookup-apple --apple-link 'https://music.apple.com/us/song/id/531446365'
+```
+
+2. 这条命令从工作台项目的 GitHub 目录取合成曲《落日回旋》。请将目标改成自己有写权限的新文件夹，可位于外置盘。完成后该目录内有 FLAC 和一份只包含相对位置、曲目信息及校验值的 `catalog.json`。
+
+```sh
+bash service/start.sh --fetch-to ./我的测试曲 \
+  --catalog-url 'https://raw.githubusercontent.com/DSHwithdsh/music-workbench-portable/3859ba67e141c691a24a939607727261cb4199fc/validation/harmonyos-v0.1.0/http-source/full.json'
+```
+
+若自己的 HTTPS 文件清单提供完整歌曲和 Apple 歌曲编号，可在第 2 条命令末尾加 `--apple-link '分享链接'` 选歌，另加 `--lookup-apple` 联网核对单曲或专辑时长。查不到对应文件就停止。当前没有 Apple 整曲文件接口。可用下一节的连接方法将已保存的歌曲交给鸿蒙。
+
+```sh
+bash service/start.sh --share ./我的测试曲 --catalog ./我的测试曲/catalog.json
+```
+
 ## 在鸿蒙电脑上运行可选下载服务
 
 直接使用上面的清单链接时可以跳过这节。想通过同一台电脑上的 Linux 服务管理来源时，打开「下载与任务 → 音乐下载 → 本机服务设置」。应用不会自行安装或关闭融合开发引擎。

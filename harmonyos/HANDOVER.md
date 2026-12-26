@@ -1,8 +1,12 @@
-# 鸿蒙 PC 开发交接 · 2026-12-20 UTC
+# 鸿蒙 PC 开发交接 · 2026-12-26 UTC
 
 分支 `dev/harmonyos-0.1.0`，当前版本 0.1.0。代码、测试和资料仅在 `harmonyos/` 及 `validation/harmonyos-v0.1.0/`。以 Windows 0.4.1 的用法、设置和业务顺序为准，参考 macOS 0.4.1 实现。下载是主功能。Navidrome 可独立装卸，应用内安装仍待真机确认。
 
 ## 从这里接手
+
+最新进度见 [openEuler 取歌验收](../validation/harmonyos-v0.1.0/openeuler-fetch.md)和[命令示例](service/README.md)。`--lookup-apple` 已在 macOS 和独立 openEuler 直接联网验证。使用 `--fetch-to` 可以从允许导出的独立 HTTPS 文件源取整曲，核对曲长和 SHA-256，再把生成的本地清单交给工作台。API 20 和 26 均收到了 192 秒合成曲，产物已拉回校验。
+
+单独测试了 Mac 固定源码中的曲目结构、进度和成品事件。完整上游程序和 Wrapper 均未部署，未从 Apple 取得整首音频。开发包只使用自有 Go 程序。后续应先在华为 PC 上验证去掉 HDC 的同机连接。对接真实音源时需要可交付文件的接口，勿向用户索要账号或会话。
 
 | 提交 | 进度 |
 | --- | --- |

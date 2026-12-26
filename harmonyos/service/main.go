@@ -22,6 +22,8 @@ const lifetime = 12 * time.Hour
 const codeLifetime = 120 * time.Second
 
 type config struct {
+	fetchTo, appleLink, fetchFormat                                 string
+	lookupApple                                                     bool
 	collections, reports                                            []string
 	reportRoot, writeCatalog, writeOrigin                           string
 	check, probeOrigin                                              bool
@@ -135,7 +137,7 @@ func loadLibrary(c config) (*library, error) {
 		}
 		err = lib.importFile(path)
 	}
-	if err == nil && (c.probeOrigin || c.catalogURL != "") {
+	if err == nil && c.fetchTo == "" && (c.probeOrigin || c.catalogURL != "") {
 		err = lib.probeOrigin(context.Background())
 	}
 	if err == nil && len(lib.tracks) == 0 {
@@ -158,6 +160,21 @@ func validHost(host string) bool {
 	return ip != nil && ip.To4() != nil && ip.String() == host && (host == "127.0.0.1" || ip.IsPrivate())
 }
 func start(c config) error {
+	if c.lookupApple || c.fetchTo != "" || c.appleLink != "" || c.fetchFormat != "" {
+		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+		defer stop()
+		if c.lookupApple && c.fetchTo == "" {
+			_, err := lookupApple(ctx, c.appleLink)
+			if err == nil {
+				fmt.Println("仅查到曲目信息。未指定整曲文件来源，没有下载音频。")
+			}
+			return err
+		}
+		if err := checkFetch(c); err != nil {
+			return err
+		}
+		return fetchCommand(ctx, c)
+	}
 	if c.catalogURL != "" {
 		c.probeOrigin = true
 	}
@@ -263,6 +280,10 @@ func start(c config) error {
 }
 func main() {
 	var c config
+	flag.StringVar(&c.fetchTo, "fetch-to", "", "从已授权 HTTPS 来源取整曲，核验后新建此目录并退出，不启动服务")
+	flag.StringVar(&c.appleLink, "apple-link", "", "仅用 Apple Music 单曲、专辑或歌单链接在上述来源选歌")
+	flag.BoolVar(&c.lookupApple, "lookup-apple", false, "向 Apple 公开目录查询单曲或专辑并核对曲长，仅发送地区和编号")
+	flag.StringVar(&c.fetchFormat, "fetch-format", "", "限定来源格式 ALAC、AAC、FLAC 或 WAV，不转码")
 	flag.BoolVar(&c.desktop, "desktop", false, "仅本机单次配对，断开或到期后自动结束")
 	flag.BoolVar(&c.linkText, "link-text", false, "本机模式在终端显示公开连接文本，不写连接文件")
 	flag.StringVar(&c.catalogURL, "catalog-url", "", "从固定 HTTPS 清单读取同目录的可导出音频，启动时核对可读性")
@@ -293,7 +314,32 @@ func main() {
 		return nil
 	})
 	flag.Parse()
-	if flag.NArg() != 0 || c.folder == "" && c.manifest == "" && c.catalogURL == "" {
+	fetchRequested := false
+	flag.Visit(func(f *flag.Flag) {
+		if f.Name == "fetch-to" || f.Name == "apple-link" || f.Name == "fetch-format" {
+			fetchRequested = true
+			if f.Value.String() == "" {
+				fmt.Fprintln(os.Stderr, "取歌选项不能为空")
+				os.Exit(2)
+			}
+		}
+	})
+	lookupOnly := c.lookupApple && c.fetchTo == ""
+	if fetchRequested || c.lookupApple {
+		flag.Visit(func(f *flag.Flag) {
+			if lookupOnly && f.Name != "lookup-apple" && f.Name != "apple-link" {
+				fmt.Fprintln(os.Stderr, "单独查询时只需 --lookup-apple 和 --apple-link")
+				os.Exit(2)
+			}
+			switch f.Name {
+			case "fetch-to", "apple-link", "lookup-apple", "fetch-format", "catalog-url", "catalog", "origin", "origin-token-file", "collection":
+			default:
+				fmt.Fprintln(os.Stderr, "取整曲时请勿附加服务、目录共享或其他操作参数")
+				os.Exit(2)
+			}
+		})
+	}
+	if flag.NArg() != 0 || !lookupOnly && c.folder == "" && c.manifest == "" && c.catalogURL == "" {
 		flag.Usage()
 		os.Exit(2)
 	}

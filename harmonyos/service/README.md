@@ -2,6 +2,40 @@
 
 这是鸿蒙主应用的可选文件来源。可以直接使用一个只含自有音乐的目录、已经导出的 AMDL 文件，或一个允许下载的 HTTPS 文件源。用户不必给每首本地文件逐项填写许可。Apple 公开曲库只用于查找和查看信息。这里没有 Apple 账号登录，也不会把搜索结果中的试听片段当成整首歌。
 
+## 在 openEuler 取整曲，再离线交给工作台
+
+在解压后的开发包目录运行。两条命令彼此独立。第一条直接查询 Apple 美国区公开目录里的《Nocturne》，只显示编号、曲名、艺人和时长。第二条从本项目的公开测试目录下载 192 秒的合成曲《落日回旋》。这两首歌不同。无需登录。
+
+```sh
+bash service/start.sh --lookup-apple --apple-link 'https://music.apple.com/us/song/id/531446365'
+
+bash service/start.sh --fetch-to ./我的测试曲 \
+  --catalog-url 'https://raw.githubusercontent.com/DSHwithdsh/music-workbench-portable/3859ba67e141c691a24a939607727261cb4199fc/validation/harmonyos-v0.1.0/http-source/full.json'
+```
+
+完成后可离线运行下面这条命令，再按工作台的「本机服务设置」配对。指向清单后只会共享列出的成品。还可直接在工作台选择导入本地清单和音频文件夹。
+
+```sh
+bash service/start.sh --share ./我的测试曲 --catalog ./我的测试曲/catalog.json
+```
+
+### 按 Apple 链接选歌
+
+换成自己有权导出、且提供完整文件的 HTTPS 清单。按下方命令传入编号匹配的 Apple Music 分享链接。示例域名需要替换。音频只从指定清单的相对位置获取。没有对应文件就提示未找到，不创建成品目录。
+
+```sh
+bash service/start.sh --fetch-to ./本次选曲 \
+  --catalog-url 'https://media.example.invalid/music/exports.json' \
+  --apple-link 'https://music.apple.com/us/song/id/531446365' \
+  --lookup-apple --fetch-format AAC
+```
+
+- 仅用 `--apple-link` 时，在清单内按地区和编号选歌，支持单曲、专辑中的单曲、整张专辑和歌单。成品以清单里有文件的歌曲为限。多种版本有歧义时，用 `--fetch-format` 选 ALAC、AAC、FLAC 或 WAV。这里保留原文件，格式转换在鸿蒙端完成。不指定链接时只接受一个匹配项。
+- 加 `--lookup-apple` 后，仅向 Apple 发送链接里的公开地区和编号，查询单曲或专辑，最多返回 200 条。歌单请直接用清单。来源的访问令牌只用于文件服务。公开查询失败、编号冲突或时长不符时停止。
+- 清单格式见下文。远程项目须明确允许导出并提供字节数和 SHA-256。按链接取歌需要 `adamId`。需要可靠的 `durationMs` 或上述公开查询结果。M4A 仅支持单音轨、非分片的普通 AAC 或 ALAC。WAV 限整型 PCM。FLAC 核对流信息和音频起始位置。文件头检查无法代替完整解码或证明录音身份。
+- 请指定一个**还不存在**的输出目录。父目录需存在、可写并有足够空间，允许在同一个文件系统内改名。支持选外置盘。程序在同一磁盘的隐藏临时目录逐段接收，核对成品和清单后整批保存。每段 256 KiB，临时故障最多重试两次。来源拒绝访问或文件不存在时直接停止。中断退出后需重新执行，无法跨进程续传。强制关机可能留下 `.mwb-incoming-*` 临时目录。
+- 取歌和公开查询都不启动监听。原有仅配对模式仍可直接流式接收，无需预先保存一份音乐。发布用服务没有集成第三方 Wrapper，无法直接从 Apple 获取整曲文件。详见[移植验证](../../validation/harmonyos-v0.1.0/openeuler-fetch.md)。
+
 ## 使用同机启动器
 
 先看[开发包说明](../docs/development-kit.md)。在开发包根目录运行以下命令，一次选择一条。源码目录没有随包程序和摘要。普通用户即可运行，切勿对来自其他人的脚本使用提权。

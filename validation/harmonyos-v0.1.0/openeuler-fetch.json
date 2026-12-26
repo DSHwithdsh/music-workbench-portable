@@ -1,0 +1,122 @@
+{
+  "date_utc": "2026-12-26",
+  "platform": "HarmonyOS PC 0.1.0",
+  "reference": {
+    "macOS": "964782ae665806cb0dba174110fcabdf634b3483",
+    "upstream": "5e17b686ca4a01b0c0397f28061788b7c36d07d5",
+    "archive_sha256": "6770339006732ff00189e55216c1c3dec6d9d999676d4b83595e71f4b128fde8",
+    "compiled_upstream_implementation_files": 4,
+    "compiled_upstream_test_files": 1
+  },
+  "guest": "openEuler 24.03 LTS-SP3 linux/arm64 6.6.0-132.0.0.111.oe2403sp3.aarch64",
+  "go": "1.27.5",
+  "uid": 1000,
+  "upstream_main_built": false,
+  "wrapper_deployed": false,
+  "apple_login": false,
+  "apple_music_audio_obtained": false,
+  "physical_pc": false,
+  "fusion_engine_tested": false,
+  "synthetic_audio_only": true,
+  "tests": {
+    "host_race_passed": 30,
+    "guest_regular_passed": 30,
+    "guest_compatibility_passed": 30,
+    "guest_original_progress_passed": 1,
+    "guest_skipped": 0
+  },
+  "live": {
+    "apple_catalog": {
+      "id": "531446365",
+      "country": "us",
+      "title": "Nocturne",
+      "duration_ms": 219429,
+      "matches_in_synthetic_origin": 0,
+      "files_saved": 0
+    },
+    "separate_github_flac": {
+      "duration_ms": 192000,
+      "bytes": 2193776,
+      "sha256": "8665d7bcf6ad86b27f540489ed001563c094094f809f8bf22e818ead0db597dc"
+    }
+  },
+  "loopback_https": {
+    "song": "落日回旋",
+    "synthetic_id": "9000000000000000312",
+    "duration_ms": 192000,
+    "chunk_bytes": 262144,
+    "successful_ranges": 38,
+    "transient_503_offset": 4194304,
+    "full_starts": 1,
+    "progress_events": 39,
+    "expected_sha256": "99409ad4d1564736b578b8ef944ca1e71ccedd391433748b974d8e8b1d704717"
+  },
+  "sha256": {
+    "regular_linux": "285cdabe8bcca5e2dda8cb4853e181c3574fa0925c08d54a6a6f2f719e4a4df0",
+    "regular_macos": "54acf9cbbe7ff0ef00d8c2636546b698ade9e38086efbf744b5e6b541d069445",
+    "test_only_linux": "3722c06a5d4ca62af95bc2f0f28122b5ab158a37c37202f33a952707fb0ff55e",
+    "launcher": "45c59d21c3f3be4037c1ba9ff728945b1890e52edd5ced06805f09a7a35dca38",
+    "reference_hap": "7cdd84ebfeeee40547f88a74183824893e5b45a7e0e99c29498a743427410c69"
+  },
+  "emulators": {
+    "20": {
+      "acquisition": "standalone launcher",
+      "delivery": "standard Go worker + HDC reverse forwarding",
+      "pairing": "public file",
+      "source_shutdown_before_pairing": true,
+      "screen_sha256": "d769969e6fb15afe0fe012de5e6f5f171549ea151b75960d199cac6762d02794",
+      "pcm_sha256": "b08c7ec935c22b150063609b4157df2a169617b94b4e5fbea3217b60a20f5458",
+      "products": {
+        "aac": {
+          "bytes": 6281399,
+          "sha256": "af8e46381a58f40389903d81280cc74201dc9899dae2c3a788d9f6b9b45655b8",
+          "frames": 8467200
+        },
+        "flac": {
+          "bytes": 7874466,
+          "sha256": "82540fd5e981f8b56dc3c43b2f9c246dcf2cc047648d7640703c475c56071db7",
+          "frames": 8467200
+        },
+        "alac": {
+          "bytes": 9830442,
+          "sha256": "99409ad4d1564736b578b8ef944ca1e71ccedd391433748b974d8e8b1d704717",
+          "frames": 8467200
+        }
+      }
+    },
+    "26": {
+      "acquisition": "optional metadata adapter",
+      "delivery": "standard Go worker + HDC reverse forwarding",
+      "pairing": "public text",
+      "source_shutdown_before_pairing": true,
+      "screen_sha256": "63ea4fdf1e1702f407b27c735f33a3b9ccf903c1e36e0fa7bb41ef1ebcc8f3c6",
+      "pcm_sha256": "b08c7ec935c22b150063609b4157df2a169617b94b4e5fbea3217b60a20f5458",
+      "products": {
+        "aac": {
+          "bytes": 6279603,
+          "sha256": "c7e4c253365acfb9ded77bbc11c28224261afaf29f5da03acf995d821d3a90f7",
+          "frames": 8467200
+        },
+        "flac": {
+          "bytes": 7874466,
+          "sha256": "82540fd5e981f8b56dc3c43b2f9c246dcf2cc047648d7640703c475c56071db7",
+          "frames": 8467200
+        },
+        "alac": {
+          "bytes": 9830442,
+          "sha256": "99409ad4d1564736b578b8ef944ca1e71ccedd391433748b974d8e8b1d704717",
+          "frames": 8467200
+        }
+      }
+    }
+  },
+  "aac_decoded_s16le_44100_stereo": {
+    "frames_compared": 8467200,
+    "samples_compared": 16934400,
+    "different_samples": 189250,
+    "peak_delta": 48,
+    "rms_delta": 0.2189887073557847,
+    "api20_sha256": "f956a3fd215278d1564d004a914785d6b91d3690f92c2aaa8b55e43442ac8b9c",
+    "api26_sha256": "44e5b5df3353aea5d1113284ca8d330505384919a3057124658b4e0c7885c4de"
+  }
+}

@@ -10,6 +10,8 @@
 
 ### 本机下载服务
 
+在 openEuler ARM64 普通账户中，现可用 `--lookup-apple` 查询 Apple 单曲或专辑、用 `--fetch-to` 从独立的 HTTPS 文件来源取整曲，核对后再离线交给鸿蒙。见[命令和示例](service/README.md)与[实测](../validation/harmonyos-v0.1.0/openeuler-fetch.md)。尚未从 Apple 获取整曲文件。
+
 打开「下载与任务 → 音乐下载 → 本机服务设置」，可按三步指南连接同机 openEuler 服务。解压开发包后在 Linux 目录运行 `bash service/start.sh` 可先验证 192 秒合成曲。也可选自己的音乐文件夹或 HTTPS 清单。应用只在你发起检查或配对时连接。可用连接文件或公开文本核对指纹，再输入六位码。完成后点「断开并停止」。
 
 查看[安装与操作](docs/development-kit.md)、[服务参数](service/README.md)和[模拟器与独立 Linux 实测](../validation/harmonyos-v0.1.0/desktop-service.md)。真机的融合开发引擎和系统转发仍需验证。此服务不依赖 Navidrome，不读取 Apple 登录会话。已有 HTTPS 文件源可用下方方式直接下载。

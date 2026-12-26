@@ -28,6 +28,9 @@ func numberIfEmpty(dst *int, s string) {
 	}
 }
 func readTags(f *os.File, n int64, path string, m *metadata) error {
+	return readMedia(f, n, path, m, nil)
+}
+func readMedia(f *os.File, n int64, path string, m *metadata, clock *mp4Clock) error {
 	var b [44]byte
 	if _, err := f.ReadAt(b[:], 0); err != nil {
 		return invalidAudio
@@ -54,7 +57,7 @@ func readTags(f *os.File, n int64, path string, m *metadata) error {
 			readID3(f, n, b[:10], m)
 		}
 	case ext == ".m4a" && string(b[4:8]) == "ftyp":
-		mr := mp4Reader{f: f, left: 2048, budget: 65536}
+		mr := mp4Reader{f: f, left: 2048, budget: 65536, clock: clock}
 		if !mr.boxes(0, n, 0, false, m) || m.Format == "" {
 			return invalidAudio
 		}
@@ -146,6 +149,7 @@ type mp4Reader struct {
 	f      io.ReaderAt
 	left   int
 	budget int64
+	clock  *mp4Clock
 }
 
 func (r *mp4Reader) boxes(lo, hi int64, depth int, inList bool, m *metadata) bool {
@@ -179,6 +183,9 @@ func (r *mp4Reader) boxes(lo, hi int64, depth int, inList bool, m *metadata) boo
 		end := lo + n
 		kind := string(h[4:8])
 		lo = end
+		if r.clock != nil && !inList && !r.clock.inspect(r.f, kind, start, end) {
+			return false
+		}
 		switch kind {
 		case "moov", "trak", "mdia", "minf", "stbl", "udta", "meta", "ilst", "stsd":
 			if kind == "meta" {

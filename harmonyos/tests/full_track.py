@@ -24,6 +24,18 @@ def sha(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
+def apple_double(path):
+    # On exFAT macOS stores extended attributes next to the HDC copy.
+    # Never ignore an extra track, a partial download or an unpaired file.
+    if not path.name.startswith('._') or path.name[2:] in ('', '.', '..') or path.is_symlink():
+        return False
+    peer = path.with_name(path.name[2:])
+    if not peer.exists() or peer.is_symlink():
+        return False
+    with path.open('rb') as f:
+        return f.read(8) == bytes.fromhex('0005160700020000')
+
+
 def compose(path):
     # 80 bars at 100 BPM. Different channel mixes and a distinct final cadence
     # make dropped, repeated or swapped data detectable near both ends.
@@ -137,7 +149,7 @@ def check(directory, output, ffmpeg, ffprobe, direct=False):
             assert ref.getparams()[:4] == (2, 2, RATE, FRAMES)
             pcm = ref.readframes(FRAMES)
     assert len(pcm) == rate * 192 * channels * 2
-    files = sorted(p for p in output.rglob('*') if p.is_file())
+    files = sorted(p for p in output.rglob('*') if p.is_file() and not apple_double(p))
     parent = output / ARTIST / ALBUM
     assert len(files) == 3 and all(p.parent == parent for p in files), 'expected three products and no partials'
     seen = {}

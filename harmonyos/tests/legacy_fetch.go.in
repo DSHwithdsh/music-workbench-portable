@@ -1,0 +1,62 @@
+// Test-only adapter for the pinned, independently useful metadata utilities.
+// Only a verified, already published owner-provided file can emit an artifact.
+package main
+
+import (
+	"apmyx/legacy/utils/ampapi"
+	"apmyx/legacy/utils/bridgeio"
+	"bufio"
+	"encoding/json"
+	"os"
+)
+
+var progressWriter = bufio.NewWriter(os.Stdout)
+
+type upstreamEvents struct{}
+
+func init() {
+	bridgeio.Sink = emitProgress
+	fetchOutput = upstreamEvents{}
+}
+
+func (upstreamEvents) begin(index, total int, size int64) func(int64) {
+	bridgeio.SetStream(index, total)
+	return bridgeio.New("downloading", size).Set
+}
+
+func (upstreamEvents) published(items []manifestItem) error {
+	sent := 0
+	for i, item := range items {
+		if item.SongID == "" {
+			continue // no fabricated Apple identities for ordinary music
+		}
+		var track ampapi.TrackRespData
+		track.ID, track.Type = item.SongID, "songs"
+		a := &track.Attributes
+		a.Name, a.ArtistName, a.AlbumName = item.Title, item.Artist, item.Album
+		a.TrackNumber, a.DiscNumber = item.Track, item.Disc
+		a.DurationInMillis = int(item.DurationMS)
+		if item.ArtistID != "" {
+			artists := map[string]any{"artists": map[string]any{
+				"data": []map[string]string{{"id": item.ArtistID, "type": "artists"}},
+			}}
+			raw, err := json.Marshal(artists)
+			if err != nil {
+				return err
+			}
+			if err := json.Unmarshal(raw, &track.Relationships); err != nil {
+				return err
+			}
+		}
+		album := map[string]any{"id": item.AlbumID, "attributes": map[string]string{
+			"name": item.Album, "artistName": item.AlbumArtist,
+		}}
+		playlist := map[string]string{"id": item.Playlist}
+		if err := bridgeArtifact(item.Path, track, album, playlist, i+1, len(items), 0, "", ""); err != nil {
+			return err
+		}
+		sent++
+	}
+	bridgeSummary(map[string]any{"saved": len(items), "artifacts": sent, "catalog": "catalog.json"})
+	return progressWriter.Flush()
+}

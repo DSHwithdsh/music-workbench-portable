@@ -1,5 +1,7 @@
 # Music 工作台 · HarmonyOS PC 0.1.0 开发验收
 
+2026-12-26 补充了 [openEuler 取歌、Apple 公开目录及双系统收取整曲](openeuler-fetch.md)。[逐项校验值](openeuler-fetch.json)只涉及合成音频。Apple 整曲文件和鸿蒙 PC 真机均未验收。
+
 2026-12-20 UTC，开发分支 `dev/harmonyos-0.1.0`，起点 `origin/main@0f78ed2`。当前主应用的[Apple 检索和 AMDL 下载验收](amdl.md)包含双系统测试、音频校验和已知限制。[早期本地功能候选包](candidate.md)使用另一份离线 HAP。可从[七页双主题实拍](screenshots.md)开始，或查阅[技术评估](../../harmonyos/docs/feasibility.md)、[三端对照](../../harmonyos/docs/parity.md)与[构建说明](../../harmonyos/README.md)。
 
 | 证据层级 | 已执行 | 边界 |
