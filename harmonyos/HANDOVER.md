@@ -4,6 +4,8 @@
 
 ## 从这里接手
 
+本次开发包以 `15a4ddc` 为准。下载工具重新编译，未变动的 HAP、HSP 和 APP 沿用 `5b98c49` 的构建。包内 Linux 程序已与实测文件逐字节核对。解压复验通过，见[开发包摘要与联网结果](../validation/harmonyos-v0.1.0/openeuler-fetch.md#开发包复验)。
+
 最新进度见 [openEuler 取歌验收](../validation/harmonyos-v0.1.0/openeuler-fetch.md)和[命令示例](service/README.md)。`--lookup-apple` 已在 macOS 和独立 openEuler 直接联网验证。使用 `--fetch-to` 可以从允许导出的独立 HTTPS 文件源取整曲，核对曲长和 SHA-256，再把生成的本地清单交给工作台。API 20 和 26 均收到了 192 秒合成曲，产物已拉回校验。
 
 单独测试了 Mac 固定源码中的曲目结构、进度和成品事件。完整上游程序和 Wrapper 均未部署，未从 Apple 取得整首音频。开发包只使用自有 Go 程序。后续应先在华为 PC 上验证去掉 HDC 的同机连接。对接真实音源时需要可交付文件的接口，勿向用户索要账号或会话。

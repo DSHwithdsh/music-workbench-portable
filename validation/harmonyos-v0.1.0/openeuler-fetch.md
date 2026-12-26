@@ -44,3 +44,11 @@
 - 在 `harmonyos/service` 执行 `go vet ./...` 和 `go test -race -count=1 ./...`。在隔离测试盘提供 `MWB_REPORT_TEST_DIR`、`MWB_INTEROP_DIR` 和 `MWB_TRACK_FIXTURES` 可一并运行可选用例。前两项使用[双端报告夹具](amdl-reports.md)与[上游兼容夹具](amdl.md)。
 - 第三项目录中的 `original.m4a` 是[整曲夹具](full-track.md)中的《落日回旋》，`clip.m4a` 取自同一套 controls 的《短序》，`rondo.flac` 取本仓库合成曲。用 FFmpeg 从同一 `reference.wav` 以 `-c:a aac -b:a 192k` 生成 `aac.m4a`。用 [full_track.py](../../harmonyos/tests/full_track.py) 对取回的三份文件运行 `check`。
 - [build_legacy_fetch.py](../../harmonyos/tests/build_legacy_fetch.py)只接受固定归档和新目录，离线构建元数据兼容实验。[test_legacy_fetch.py](../../harmonyos/tests/test_legacy_fetch.py)在独立 ARM64 Linux 以普通用户运行，依次指定实验程序、标准程序、[合成源](../../harmonyos/tests/https_origin.go)和固定测试 ALAC。[test_desktop_service.py](../../harmonyos/tests/test_desktop_service.py)使用解压的开发包、合成源和同一 ALAC 复测启动器。所有 CLI 日志、连接文件、测试凭据和虚拟磁盘留在本地。
+
+## 开发包复验
+
+在 [15a4ddc](https://github.com/DSHwithdsh/music-workbench-portable/commit/15a4ddc486561b0e7f8eee7ecf64e0c67721f4c1) 的干净工作树中运行 `tools/package_dev.py`。从该提交的源码归档编译 Go 工具。主工程、扩展和构建脚本与 `5b98c49` 无变化，沿用该次验收的 APP、HAP、HSP。包名 `MusicWorkbench-HarmonyOS-PC-AMDL-Dev-15a4ddc.zip`，79553895 字节。SHA-256 为 `c57a1dfc24343c0f8847a0eb0e154c98427b9bcc339e81e93220e494acaac3b7`。只在本地留存无签名开发包。
+
+解压后重新核对 27 个文件。正式构建模式的 HAP、Linux 和 macOS 两个取歌程序与本轮测试程序逐字节相同。使用从 ZIP 取出的 Linux 程序、启动脚本、摘要表、样例和测试源码再次运行离线测试，服务子进程异常退出后的重启、取歌、不覆盖、离线二次交付和断开均通过。实验二进制和上游源码未混入开发包。
+
+另以解压包中的启动器在 NAT 联网的 Linux 客户机查询美国区专辑 `531446218`，收到 19 条歌曲记录，包含 `531446365` 和 219429 毫秒。单曲与合成文件目录不匹配时未创建目标目录。单独下载公开测试 FLAC 并检查 SHA-256 通过。复查确认无取歌临时目录残留。Mac 工具在 RC20 的 exFAT 分区直接运行，查单曲、下载同一份合成文件、回读成品清单、FFprobe 验证 192 秒均通过。
