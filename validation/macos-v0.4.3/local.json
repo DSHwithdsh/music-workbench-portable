@@ -1,0 +1,161 @@
+{
+  "commit": "18a29d6dc88749b8758222a0b7eba38eb72fd10e",
+  "channel": "local-candidate",
+  "build": "403.1",
+  "verified_source_files": 94,
+  "validation": {
+    "local_candidate": "4543cacf6c88a3071ddaa3c458f2afea48309544ceef067189d8b65c4f2d1d93",
+    "APFS": {
+      "offline": 153,
+      "skipped": 0,
+      "verified_recoveries": [
+        "install-gap",
+        "installed"
+      ],
+      "tool_checks": "passed",
+      "settings_preserved": true,
+      "runtime_detached": true
+    },
+    "exFAT": {
+      "offline": 153,
+      "skipped": 0,
+      "verified_recoveries": [
+        "install-gap",
+        "installed"
+      ],
+      "tool_checks": "passed",
+      "settings_preserved": true,
+      "runtime_detached": true
+    }
+  },
+  "loopback": {
+    "server": "0.65.0 (b2debbb3)",
+    "synthetic_songs": 7,
+    "unmodified_audio": 7,
+    "mock_ai_calls": 12,
+    "external_calls": 0,
+    "encrypted_cache_reused": 4,
+    "identity_or_source_skipped": 2,
+    "preview_count": 3,
+    "saved_and_verified": 2,
+    "duplicate_denied": true,
+    "other_profile_isolated": true,
+    "key_removed": true,
+    "cache_cleared": true
+  },
+  "synthetic_key": true,
+  "gui": false,
+  "real_account": false,
+  "published": false,
+  "assets": [
+    {
+      "name": "MusicWorkbench-0.4.3-local-candidate-arm64.dmg",
+      "bytes": 147990145,
+      "sha256": "4543cacf6c88a3071ddaa3c458f2afea48309544ceef067189d8b65c4f2d1d93"
+    },
+    {
+      "name": "mw-ext-navidrome-1.2.0-macos-arm64.zip",
+      "bytes": 199909,
+      "sha256": "118c79cdf304d8ea1ac0415e299451d82a0976bf19d158b3917b64d1a0908e24"
+    },
+    {
+      "name": "mw-nd-assistant-1.0.0-macos-arm64.zip",
+      "bytes": 14452369,
+      "sha256": "45064561fb8f06b4b392847b84f83e8ca047d8cf038dca06491e36110a3e2d24"
+    }
+  ],
+  "version": "0.4.3",
+  "platform": "macOS-arm64",
+  "macOS": "27.2.1",
+  "architecture": "arm64",
+  "date_utc": "2026-12-30",
+  "windows_reference": "7f6f172872cb794e7b132b0cdf08f2689b1fd51c",
+  "previous_mac": "964782ae665806cb0dba174110fcabdf634b3483",
+  "base_main": "b153968d5081d0930c9238f2fb265cd995eaaf3c",
+  "unchanged_module_bytes": [
+    "nd_ai",
+    "nd_mix",
+    "nd_remote",
+    "nd_manage",
+    "nd_worker"
+  ],
+  "extension_modules": 14,
+  "source": {
+    "offline": 153,
+    "extension_and_controls": {
+      "test_assistant_upload": 6,
+      "test_button_alignment": 3,
+      "test_mac_043": 7,
+      "test_navidrome": 39,
+      "test_navidrome_041": 24,
+      "test_smart_playlist": 25
+    },
+    "tags_and_codecs": 46,
+    "organizer_and_library": 20
+  },
+  "interruption_checks": {
+    "APFS": [
+      "preferred prepared",
+      "preferred installed",
+      "preferred restored",
+      "two-move prepared",
+      "two-move installed",
+      "two-move restored",
+      "two-move install-gap",
+      "two-move rollback-gap"
+    ],
+    "exFAT_image": [
+      "preferred prepared",
+      "preferred installed",
+      "preferred restored",
+      "two-move prepared",
+      "two-move installed",
+      "two-move restored",
+      "two-move install-gap",
+      "two-move rollback-gap"
+    ],
+    "exFAT_additional_file_checks": 15
+  },
+  "sync": {
+    "local": true,
+    "loopback_sftp": true,
+    "pending_write_stopped_after_large_disappearance": true
+  },
+  "assistant_loopback": [
+    {
+      "volume": "APFS",
+      "auth_reopened": true,
+      "bytes": 1027689,
+      "synchronized": true,
+      "sha256_equal": true,
+      "overwrites": 0,
+      "revoked": true
+    },
+    {
+      "volume": "exFAT",
+      "auth_reopened": true,
+      "bytes": 1027689,
+      "synchronized": true,
+      "sha256_equal": true,
+      "overwrites": 0,
+      "revoked": true
+    }
+  ],
+  "environment": {
+    "assistant": "1.0.0",
+    "extension": "1.2.0",
+    "navidrome": "0.65.0",
+    "python": "3.14.11",
+    "candidate_baseline": "v0.3.4",
+    "media_tools": "v0.4.1+macos"
+  },
+  "limits": [
+    "no local GUI or audio output",
+    "synthetic vault key",
+    "no live AI API",
+    "no real account",
+    "no LAN or NAS hardware",
+    "no physical power-off",
+    "no public updater test"
+  ]
+}
