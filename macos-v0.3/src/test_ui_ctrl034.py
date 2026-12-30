@@ -65,6 +65,22 @@ class ControllerTests(unittest.TestCase):
         a.query, a.catalog_country, a.search_type = Mock(), Mock(), Mock()
         a.query.get.return_value, a.catalog_country.get.return_value, a.search_type.get.return_value = A, 'cn', '综合'
 
+    def test_log_disk_error_during_service_cleanup_still_finishes(self):
+        from music_app import MusicApp
+        from music_core import Pipeline, Settings
+        a = self.app
+        a.tree.get_children.return_value = ()
+        a.start_ui_worker.side_effect = lambda work, **kwargs: work()
+        a.close_download_service = Mock(side_effect=OSError("password=fixture-secret"))
+        pipe = Pipeline(Settings())
+        with patch.object(pipe, "log", side_effect=OSError("disk full")):
+            MusicApp.start(a, Mock(auto_close_service_after_download=True), Mock(side_effect=TimeoutError("超时")),
+                           downloading=True, pipeline=pipe)
+        events = list(a.events.queue)
+        self.assertEqual(events[-1][0], "done")
+        self.assertIn("超时", events[-1][1]["fatal"])
+        self.assertNotIn("fixture-secret", str(events))
+
     def test_discovery_appends_once_preserves_draft_and_executes_only_selection(self):
         a = self.app
         a.links = Draft(f'  未写完的草稿\n{A}  ')

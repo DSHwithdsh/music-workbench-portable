@@ -155,7 +155,7 @@ class MacPortTests(unittest.TestCase):
                 for key in core.SERVICE_OPTIONS:
                     self.assertIs(data[key], expected)
 
-    def test_relocate_bundled_encoder_and_preserve_custom_paths(self):
+    def test_ignore_legacy_tools_and_preserve_library_and_transcode_paths(self):
         import music_core as core
         folder = Path(self.enterContext(tempfile.TemporaryDirectory(dir=runtime.ROOT)))
         target = folder / "settings.json"
@@ -166,13 +166,16 @@ class MacPortTests(unittest.TestCase):
             path.touch()
         output = str(folder / "我的音乐")
         with (patch.object(core, "CONFIG", target), patch.object(core.sys, "frozen", True, create=True)):
-            for saved, bundled in ((old, True), (custom, False)):
-                target.write_text(json.dumps({"freac": str(saved), "output": output}))
+            for saved in (old, custom):
+                target.write_text(json.dumps({"freac": str(saved), "amdl_root": str(custom),
+                                              "output": output, "transcode_output": str(folder / "成品")}))
                 settings = core.Settings.load()
-                self.assertEqual(settings.freac, core.Settings().freac if bundled else str(custom))
+                self.assertEqual(settings.freac, core.Settings().freac)
+                self.assertEqual(settings.downloader, core.Settings().downloader)
                 settings.save()
                 fields = json.loads(target.read_text(encoding="utf-8"))
-                self.assertEqual("freac" in fields, not bundled)
+                self.assertFalse({"freac", "amdl_root"} & fields.keys())
+                self.assertEqual(core.Settings.load().effective_transcode_output, folder / "成品")
                 self.assertEqual(core.Settings.load().output, output)
 
     def test_wait_for_both_ports_cancel_and_timeout(self):

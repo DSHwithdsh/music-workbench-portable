@@ -246,8 +246,8 @@
 }
 - (NSMenu *)menuForRow:(NSInteger)row {
     NSMenu *menu = [[NSMenu alloc] initWithTitle:@""];
-    NSArray *items = self.gridMode ? @[@[@"openAlbum",@"打开专辑"],@[@"reveal",@"打开专辑目录"],@[@"copyFolder",@"复制专辑文件夹路径"],@[@"copyPath",@"复制完整文件路径"],@[@"tags",@"在「标签与歌词」中批量编辑整专"],@[@"convert",@"发送到「本地转码」"]] :
-        @[@[@"preview",@"播放 / 暂停试听"],@[@"reveal",@"打开所在文件夹（定位文件）"],@[@"tags",@"在「标签与歌词」中编辑"],@[@"convert",@"发送到「本地转码」"],@[@"copyPath",@"复制完整文件路径"],@[@"copyFolder",@"复制所在文件夹路径"],@[@"copyName",@"复制歌名与艺人"],@[@"delete",@"删除本地文件…"]];
+    NSArray *items = self.gridMode ? @[@[@"openAlbum",@"打开专辑"],@[@"reveal",@"打开专辑目录"],@[@"copyFolder",@"复制专辑文件夹路径"],@[@"copyPath",@"复制完整文件路径"],@[@"tags",@"在「标签与歌词」中批量编辑整专"],@[@"convert",@"发送到「本地转码」"],@[@"navidrome",@"发送到 Navidrome…"]] :
+        @[@[@"preview",@"播放 / 暂停试听"],@[@"reveal",@"打开所在文件夹（定位文件）"],@[@"tags",@"在「标签与歌词」中编辑"],@[@"convert",@"发送到「本地转码」"],@[@"navidrome",@"发送到 Navidrome…"],@[@"copyPath",@"复制完整文件路径"],@[@"copyFolder",@"复制所在文件夹路径"],@[@"copyName",@"复制歌名与艺人"],@[@"delete",@"删除本地文件…"]];
     for (NSArray *entry in items) {
         NSMenuItem *item = [menu addItemWithTitle:entry[1] action:@selector(menuClick:) keyEquivalent:@""];
         item.target = self; item.representedObject = entry[0]; item.tag = row;

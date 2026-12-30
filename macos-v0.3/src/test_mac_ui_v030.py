@@ -29,12 +29,14 @@ class TagFolderTests(unittest.TestCase):
             panel.stop.is_set.return_value = False
             with patch("music_tags_ui.read_track", side_effect=lambda p: p) as read:
                 TagPanel.load_paths(panel, [], folder=folder)
-                kind, (paths, errors, _) = panel.events.get(timeout=10)
+                kind, (paths, errors, auto_match, scan_root) = panel.events.get(timeout=10)
                 self.assertEqual((kind, paths, errors), ("loaded", [song], []))
+                self.assertEqual((auto_match, scan_root), (False, folder))
                 read.assert_called_once_with(song)
                 TagPanel.load_paths(panel, [sidecar])
-                kind, (paths, errors, _) = panel.events.get(timeout=10)
+                kind, (paths, errors, auto_match, scan_root) = panel.events.get(timeout=10)
                 self.assertEqual((kind, paths, errors), ("loaded", [sidecar], []))
+                self.assertEqual((auto_match, scan_root), (False, None))
 
 
 class MacWindowTests(unittest.TestCase):
@@ -92,6 +94,37 @@ class MacWindowTests(unittest.TestCase):
                 picture.put(background, to=(5, 28, 75, 35))
                 evidence = exterior_evidence(*args)
                 self.assertTrue(all(edge["delta"] == 0 for edge in evidence["exterior"]))
+
+    def test_update_prompt_user_choices_and_manual_override(self):
+        from tkinter import ttk
+        import mac_update_ui
+        self.enterContext(patch.object(mac_update_ui, "ROOT", self.folder))
+        self.enterContext(patch("apple_music_ui.ROOT", self.folder))
+        app = AppleMusicApp(self.root, interactive=False)
+        result = dict(status="update_available", latest="v0.4.1+macos", entry={"fixture": True},
+                      notes="测试更新内容", url="https://github.com/")
+        app.automatic_check = True
+        app.release_checked(result)
+        def buttons():
+            return {b["text"]: b for f in app.update_window.winfo_children()
+                    for b in f.winfo_children() if isinstance(b, ttk.Button)}
+        self.assertEqual(set(buttons()), {"立即更新", "稍后提醒", "跳过此版本"})
+        with patch.object(app, "start_ui_worker") as start:
+            app.busy = True
+            buttons()["立即更新"].invoke()
+            start.assert_not_called()
+            app.busy = False
+            buttons()["跳过此版本"].invoke()
+        app.release_checked(result)
+        self.assertFalse(app.update_window.winfo_exists())
+        app.automatic_check = False
+        app.release_checked(result)
+        buttons()["稍后提醒"].invoke()
+        self.assertFalse(mac_update_ui.reminder(self.folder, result["latest"]))
+        (self.folder / ".release-notices/no-auto-check").touch()
+        with patch.object(app, "check_updates") as check:
+            app.startup_update_check()
+            check.assert_not_called()
 
     def test_startup_page_navigation_and_timers_never_probe_or_launch_service(self):
         guards = [self.enterContext(patch(name)) for name in

@@ -24,3 +24,9 @@ Tcl/Tk: https://www.tcl-lang.org/software/tcltk/license.html
 PyInstaller: https://pyinstaller.org/en/stable/license.html
 
 Build dependencies and libraries retain their upstream license obligations.
+
+macOS 0.4.0 extension host
+cryptography 46.0.5 from https://pypi.org/project/cryptography/46.0.5/
+The bundled cryptography distribution metadata includes its license files.
+The optional Navidrome client ZIP contains MusicWorkbench modules only.
+Navidrome server is a separate application used on temporary test hosts.

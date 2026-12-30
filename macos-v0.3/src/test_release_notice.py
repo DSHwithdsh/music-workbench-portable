@@ -40,6 +40,9 @@ class ReleaseNoticeTests(unittest.TestCase):
             self.assertIn("Apple Silicon Mac", body)
             self.assertNotIn("Windows 安装版和便携版", body)
             self.assertNotIn("WSL", body)
+            self.assertIn("这台 Mac", body)
+            self.assertIn("SFTP", body)
+            self.assertNotIn("MSI", body)
             notice.dialog.destroy()
             self.assertIsNone(ReleaseNotice(root, tmp).show(automatic=True))
 

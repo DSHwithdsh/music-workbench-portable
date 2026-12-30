@@ -38,6 +38,23 @@ class ButtonAlignmentTests(unittest.TestCase):
                 self.assertEqual(measurement["icon_text_gap_pt"], 5)
                 self.assertEqual(measurement["margins_ltrb_pt"], [19, 10, 19, 10])
 
+    def test_red_bezel_crossing_a_bin_edge_does_not_split_the_body(self):
+        class GradientButton(ButtonImage):
+            def get(self, x, y):
+                if super().get(x, y) == (255, 255, 255):
+                    return (255, 255, 255)
+                if y // self.scale == 15:
+                    if 45 <= x // self.scale < 62:
+                        return (255, 255, 255)
+                    return (191 + x % 2, 38, 55)
+                return (190, 38, 55)
+        for scale in (1, 2):
+            image = GradientButton(scale, 36)
+            result = glyph_alignment(image, (0, 0, image.width(), image.height()), scale=scale,
+                                     label="开始", symbol="arrow", primary=True, button_class="NSButton")
+            self.assertEqual(result["icon_text_gap_pt"], 5)
+            self.assertEqual(result["margins_ltrb_pt"], [19, 10, 19, 10])
+
     def test_overlapping_symbol_and_title_still_fail(self):
         with self.assertRaises(AssertionError):
             self.measure(1, 30)

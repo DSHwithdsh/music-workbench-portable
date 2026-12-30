@@ -25,6 +25,14 @@ class ProfileTests(unittest.TestCase):
             sidecar.touch()
             self.assertEqual(engine._cue_audio(root / "整轨.cue", "original.wav", None), audio)
 
+    def test_cue_automatic_selection_ignores_symlink(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "another.wav").touch()
+            (root / "disc.wav").symlink_to(root / "another.wav")
+            with self.assertRaises(FileNotFoundError):
+                engine._cue_audio(root / "disc.cue", "missing.wav", None)
+
     def test_windows_relative_cue_reference_keeps_subfolder(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -177,7 +185,7 @@ class NativeCodecTests(unittest.TestCase):
         pcm = []
         for result, track in zip(tracks, sheet.tracks):
             path = Path(result.output)
-            self.assertEqual(path.name, f"{track.number:02} - {track.title}.flac")
+            self.assertEqual(path.name, f"{track.title}.flac")
             audio = mutagen.File(path)
             self.assertEqual(audio.info.total_samples, round((track.end_sec - track.start_sec) * 48000))
             for key, value in (("tracknumber", str(track.number)), ("tracktotal", "3"), ("title", track.title),
@@ -192,6 +200,25 @@ class NativeCodecTests(unittest.TestCase):
             pcm.append(raw.read_bytes())
         self.assertEqual(self.source.read_bytes().split(b"data", 1)[1][4:4 + len(b"".join(pcm))], b"".join(pcm))
         self.assertTrue(all(r.status == "已验证并跳过" for r in engine.split_cue(sheet, self.output, pipeline=self.pipe)))
+
+    def test_legacy_numbered_cue_and_repeated_titles_keep_their_own_segments(self):
+        cue = self.cue()
+        shutil.copyfile(self.source, cue.with_suffix(".wav"))
+        cue.write_text(cue.read_text(encoding="utf-8-sig").replace('TITLE "雪"', 'TITLE "序曲"'), encoding="utf-8")
+        sheet = engine.parse_cue(cue, self.pipe.probe)
+        results = engine.split_cue(sheet, self.output, pipeline=self.pipe)
+        self.assertEqual([r.status for r in results], ["完成"]*3, [r.detail for r in results])
+        tracks = [Path(r.output) for r in results]
+        self.assertEqual([t.name for t in tracks], ["序曲.flac", "序曲 (2).flac", "终章.flac"])
+        for index, path in enumerate(tracks, 1):
+            self.assertEqual(mutagen.File(path)["tracknumber"], [str(index)])
+        legacy = self.output / "03 - 终章.flac"
+        tracks[-1].rename(legacy)
+        tracks[-1].with_name("终章.flac.amdl.json").rename(legacy.with_name(legacy.name+".amdl.json"))
+        rerun = engine.split_cue(sheet, self.output, pipeline=music_core.Pipeline(self.settings))
+        self.assertEqual([r.status for r in rerun], ["已验证并跳过"]*3)
+        self.assertEqual(Path(rerun[-1].output), legacy.resolve())
+        self.assertFalse(tracks[-1].exists())
 
     def test_invalid_cue_and_changed_output_are_rejected(self):
         cue = self.cue()

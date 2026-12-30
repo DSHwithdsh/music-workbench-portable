@@ -21,8 +21,8 @@ APP_NAME = "MusicWorkbench"
 DMG_SHA = "22e29d73bdaf6dcb851a03bfe344028e38457c85b21e7378ffac8625a8ed4f12"
 DOWNLOADS = BASE / "downloads"
 
-VERSION = "0.3.4"
-BUILD_NUMBER = "304.2"
+VERSION = "0.4.1"
+BUILD_NUMBER = "401.1"
 CHANGELOG = BASE.parent / f"CHANGELOG-v{VERSION}.md"
 
 
@@ -133,6 +133,10 @@ def package_portable_app(app):
             shutil.copyfile(pkg, contents / "PkgInfo")
         run(["hdiutil", "create", "-fs", "HFS+", "-volname", "MusicWorkbench Runtime",
              "-srcfolder", temp, "-format", "UDZO", resources / "WorkbenchRuntime.dmg"])
+        helper = tools / "UpdateHelper"
+        run(["xcrun", "clang", "-arch", "arm64", "-mmacosx-version-min=13.0", "-fobjc-arc", "-O2",
+             BASE / "native_update.m", "-framework", "Foundation", "-o", helper])
+        run(["codesign", "--force", "--sign", "-", "--timestamp=none", helper])
         launcher = tools / APP_NAME
         run(["xcrun", "clang", "-arch", "arm64", "-mmacosx-version-min=13.0", "-fobjc-arc", "-O2",
              BASE / "launcher.m", "-framework", "Foundation", "-framework", "AppKit", "-framework", "Security",
@@ -156,15 +160,35 @@ def detach_test_image(mount):
                                 env={**os.environ, "LC_ALL": "C"})
         if result.returncode == 0:
             return
-        if time.monotonic() >= deadline or "busy" not in (result.stdout + result.stderr).lower():
+        # Disk Arbitration can localize "resource busy" even with LC_ALL=C.
+        # Retry only while this staging directory is still a mount point.
+        if time.monotonic() >= deadline or not Path(mount).is_mount():
             raise RuntimeError("Cannot eject test volume: " + result.stdout + result.stderr)
         time.sleep(1)
+
+
+def mac_changelog():
+    # Package the same platform section for both the dialog and the DMG.
+    sys.path.insert(0, str(BASE / "src"))
+    try:
+        from release_notice import platform_notes
+        notes = platform_notes(CHANGELOG.read_text(encoding="utf-8-sig"), VERSION, "darwin")
+    finally:
+        sys.path.pop(0)
+    if not notes or "## Apple Silicon Mac" not in notes:
+        raise ValueError("Missing Mac release notes")
+    path = BASE / "build/notes" / CHANGELOG.name
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(notes + "\n", encoding="utf-8")
+    return path
 
 
 def freeze_app(glass, freac_app, tools, *, python=sys.executable, extra_args=(), candidate=False):
     command = [python, "-m", "PyInstaller", "--noconfirm", "--clean", "--windowed", "--onedir",
                "--target-architecture", "arm64", "--name", APP_NAME, "--osx-bundle-identifier", "io.github.dshwithdsh.musicworkbench",
                "--distpath", str(BASE / "dist"), "--workpath", str(BASE / "build/pyinstaller"), "--specpath", str(BASE / "build"),
+               "--hidden-import", "tarfile", "--hidden-import", "ipaddress", "--hidden-import", "tomllib",
+               "--hidden-import", "fcntl", "--hidden-import", "plistlib", "--hidden-import", "sqlite3", "--hidden-import", "secrets", "--copy-metadata", "cryptography",
                "--collect-submodules", "mutagen", "--copy-metadata", "mutagen", "--codesign-identity", "-"]
     command += list(extra_args)
     for name, path in tools.items():
@@ -173,7 +197,7 @@ def freeze_app(glass, freac_app, tools, *, python=sys.executable, extra_args=(),
                 "--add-binary", str(RES / "tools/amdl/downloader") + ":tools/amdl",
                 "--add-data", str(RES / "tools/amdl/config.yaml") + ":defaults",
                 "--add-data", str(RES / "service") + ":service",
-                "--add-data", str(CHANGELOG) + ":.",
+                "--add-data", str(mac_changelog()) + ":.",
                 "--add-data", str(BASE / "licenses") + ":licenses", str(BASE / "src/mac_entry.py")]
     run(command, cwd=BASE)
     app = BASE / "dist" / (APP_NAME + ".app")
@@ -220,6 +244,8 @@ def main():
     for name, expected in INPUTS.items():
         if not (BASE / name).is_file() or sha(BASE / name) != expected:
             raise RuntimeError("Restore the pinned BuildKit input: " + name)
+    from build_extension import build as build_extension
+    build_extension(BASE / "dist")
     glass = build_glass_bridge()
     freac_app = prepare_freac()
     install_fdk(freac_app)
@@ -232,6 +258,7 @@ def main():
     reports = BASE / "build/reports"
     reports.mkdir(parents=True, exist_ok=True)
     run([sys.executable, BASE / "src/mac_entry.py", "--doctor", reports / "source-doctor.json"], env=env)
+    run([sys.executable, BASE / "src/mac_entry.py", "--offline-self-test", reports / "offline-tests.json"], env=env)
     run([sys.executable, BASE / "src/mac_entry.py", "--self-test", reports / "source-tests.json"], env=env)
     app = freeze_app(glass, freac_app, tools)
     package_portable_app(app)
@@ -251,7 +278,7 @@ def main():
         (stage / "Applications").symlink_to("/Applications", target_is_directory=True)
     shutil.copy2(BASE / "Mac安装说明.txt", stage / "Mac安装说明.txt")
     shutil.copy2(BASE / "Mac使用说明.txt", stage / "Mac使用说明.txt")
-    changelog = CHANGELOG
+    changelog = mac_changelog()
     shutil.copy2(changelog, stage / "更新日志.md")
     disk = BASE / f"dist/MusicWorkbench-{VERSION}-arm64.dmg"
     run(["hdiutil", "create", "-volname", f"MusicWorkbench v{VERSION}", "-srcfolder", stage, "-ov", "-format", "UDZO", disk])

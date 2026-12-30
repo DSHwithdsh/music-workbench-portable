@@ -13,7 +13,7 @@ from mac_page_symbols import ACTION_SYMBOLS, TAB_SYMBOLS
 
 TABS = ("标签编辑", "封面管理", "歌词编辑", "重命名与提取")
 CONTEXT = (("定位文件", "reveal"), ("试听此曲目", "play"), ("自动匹配所选标签与歌词", "match"),
-           ("发送到「本地转码」", "convert"), ("复制完整文件路径", "copy"),
+           ("批量内嵌同名 LRC", "batchLRC"), ("发送到「本地转码」", "convert"), ("复制完整文件路径", "copy"),
            ("复制所在文件夹路径", "copyFolder"), ("从当前列表移除（不删文件）", "remove"))
 OPTIONS = {"overwrite": "更新已有标签", "replace_lyrics": "替换已有歌词／LRC", "cover": "补全封面",
            "only_confident": "仅写入高置信度或确认项", "auto_apply": "匹配后自动补全"}
@@ -75,13 +75,17 @@ def page_rows():
         row(control("toggle", "limitCover", "限制尺寸 ≤ 1000px（车机兼容）"), tab=1),
         row(button("searchCover", "搜索 Apple Music 封面"), button("importCover", "本地图片替换"),
             button("saveCover", "导出封面"), tab=1),
-        row(control("label", "", "内嵌歌词 · 编辑稿", flex=1), control("label", "", "同目录 LRC", flex=1), tab=2),
-        row(control("text", "lyrics", "内嵌歌词", flex=1), control("readText", "sidecar", "同目录 LRC", flex=1),
+        row(control("label", "lyricsSource", "跟随歌曲所在目录", flex=1),
+            button("pickLyrics", "选择歌词文件夹…"), button("matchFolder", "重新匹配"),
+            button("resetLyrics", "恢复同目录"), tab=2),
+        row(control("label", "", "内嵌歌词 · 编辑稿", flex=1), control("label", "", "匹配的 LRC", flex=1), tab=2),
+        row(control("text", "lyrics", "内嵌歌词", flex=1), control("readText", "sidecar", "匹配的 LRC", flex=1),
             height=140, tab=2),
-        row(button("loadLRC", "加载同目录 LRC"), button("findLyrics", "在线搜索歌词"),
+        row(button("loadLRC", "加载 LRC"), button("findLyrics", "在线搜索歌词"),
             button("saveLyrics", "保存到内嵌标签"), button("exportLRC", "导出内嵌为 .lrc"), tab=2),
         row(label("时间偏移"), button("earlier", "−500 ms"), button("later", "+500 ms"),
-            field("delta", "偏移毫秒"), label("ms"), button("shift", "应用到预览"), tab=2),
+            field("delta", "偏移毫秒"), label("ms"), button("shift", "应用到预览"),
+            button("batchLRC", "批量内嵌同名 LRC"), tab=2),
         row(control("popup", "mode", "整理方向", choices=("标签 → 路径", "路径 → 标签")),
             control("combo", "template", "整理模板", choices=TEMPLATES, flex=1),
             button("plan", "预览改动"), button("apply", "确认执行"), tab=3),
@@ -137,6 +141,8 @@ class NativeTags:
             "candidates": p.choose_candidates, "write": p.write_selected, "options": p.match_options,
             "restore": p.restore_backup, "searchCover": p.search_cover, "importCover": p.import_cover,
             "saveCover": p.save_cover, "loadLRC": p.load_lrc, "findLyrics": p.find_lyrics,
+            "pickLyrics": p.pick_lyrics_folder, "matchFolder": p.match_folder,
+            "resetLyrics": p.reset_lyrics_folder, "batchLRC": p.embed_selected_lrc,
             "saveLyrics": p.save_lyrics, "exportLRC": p.export_lrc, "earlier": lambda: p.shift_lyrics(-500),
             "later": lambda: p.shift_lyrics(500), "shift": p.shift_lyrics, "plan": p.queue_plan,
             "apply": p.apply_plan, "browse": self.browse, "play": p.play_selected, "remove": p.remove_selected,
@@ -144,7 +150,7 @@ class NativeTags:
             "copy": lambda: self.app.copy_lines(p.selected_paths()),
             "copyFolder": lambda: self.app.copy_folders(p.selected_paths()),
         }
-        self.variables = {"folder": p.folder, "coverQuery": p.cover_query, "limitCover": p.limit_cover,
+        self.variables = {"lyricsSource": p.lyrics_source, "folder": p.folder, "coverQuery": p.cover_query, "limitCover": p.limit_cover,
                           "delta": p.delta, "mode": p.org_mode, "template": p.template, "base": p.org_base,
                           **{"tag." + key: var for key, var in p.field_vars.items()}}
         self.texts = {"lyrics": p.lyrics_box, "sidecar": p.sidecar_box}
@@ -285,9 +291,9 @@ class NativeTags:
         for key, src, title in (("metadata", "metadata_candidates", "标签候选"), ("lyric", "lyrics_candidates", "歌词候选")):
             specs += [row(label(title), button("accept." + key, "采用所选候选")),
                       row(table(key, title, (("分数", 60), ("歌名", 160), ("艺人", 120),
-                                             ("专辑", 150), ("时长", 70))), height=94)]
+                                             ("来源" if key == "lyric" else "专辑", 150), ("时长", 70))), height=94)]
             data[key] = [{"id": str(i), "values": [f"{item['score']:.0%}", item["title"], item["artist"],
-                                                   item.get("album", ""), f"{item.get('duration', 0):.1f}s"]}
+                                                   item.get("provider" if key == "lyric" else "album", ""), f"{item.get('duration', 0):.1f}s"]}
                          for i, item in enumerate(match.get(src, ()))]
         specs.append(row(button("close", "完成")))
         self.open_sheet("candidates", "确认标签／歌词候选", specs,
@@ -296,11 +302,13 @@ class NativeTags:
 
     def online(self, items, selection, *, covers):
         preview = control("image" if covers else "readText", "preview", "预览", flex=1)
-        specs = [row(table("online", "搜索结果", (("标题", 280), ("艺人", 160))), height=145),
+        specs = [row(table("online", "搜索结果", (("标题", 180), ("艺人", 120)) + (() if covers else (("来源", 105), ("时长", 65)))), height=145),
                  row(preview, height=165), row(control("label", "note", "", flex=1),
                  button("accept", "应用到所选曲目" if covers else "载入编辑稿"), button("close", "取消"))]
         rows = [{"id": str(i), "values": [(v.get("collectionName") or v.get("trackName") or "") if covers else v["title"],
-                                         v.get("artistName", "") if covers else v["artist"]]} for i, v in enumerate(items)]
+                                         v.get("artistName", "") if covers else v["artist"]]
+                                       + ([] if covers else [v.get("provider", ""), f"{v.get('duration', 0):.0f} 秒"])}
+                for i, v in enumerate(items)]
         self.open_sheet("online", "Apple Music 封面" if covers else "在线歌词", specs, {},
                         rows={"online": rows}, selections={"online": ["0"]})
         self.sheet.update(items=items, selection=selection, covers=covers)
@@ -507,6 +515,26 @@ def verify_native_tags(app, report):
                     press("close", sheet=True)
                 press("tabs", "edit", 2)
                 wait(lambda: "本地 LRC" in native.snapshot()["values"].get("sidecar", ""), "local sidecar text")
+                assert all(native.snapshot()["shown"][key] for key in
+                           ("pickLyrics", "resetLyrics", "matchFolder", "batchLRC"))
+                extra = base / "独立歌词"
+                extra.mkdir()
+                external = extra / file.with_suffix(".lrc").name
+                external.write_text("[00:03.00] 独立目录", encoding="utf-8")
+                with patch("music_tags_ui.filedialog.askdirectory", return_value=str(extra)):
+                    press("pickLyrics")
+                    wait(lambda: not p.busy and "独立目录" in native.snapshot()["values"].get("sidecar", ""),
+                         "native separate lyric directory")
+                external.write_text("[00:04.00] 重新读取", encoding="utf-8")
+                press("matchFolder")
+                wait(lambda: not p.busy and "重新读取" in native.snapshot()["values"].get("sidecar", ""),
+                     "native lyric rescan")
+                press("resetLyrics")
+                wait(lambda: p.lyrics_root is None and "本地 LRC" in native.snapshot()["values"].get("sidecar", ""),
+                     "native reset lyric directory")
+                press("batchLRC")
+                wait(lambda: "已跳过 1 首" in p.status.get(), "native skip existing embedded lyrics")
+                assert FLAC(file).get("lyrics") == ["[00:01.00] 编辑稿"]
                 press("lyrics", "edit", "[00:01.00] 已编辑")
                 press("later")
                 wait(lambda: "[00:01.50] 已编辑" in native.snapshot()["values"]["lyrics"], "lyrics shifted")
@@ -552,6 +580,7 @@ def verify_native_tags(app, report):
                 else:
                     raise AssertionError("MusicTag page screenshot is blank")
                 return {"controls":before["classes"], "track_table":before["tables"]["tracks"],
+                        "separate_lyrics_controls":True, "batch_skip_existing":True,
                         "selected_field_saved":True, "lyrics_offset_and_save":True, "cover_thumbnail":True,
                         "cover_pixels":cover["image_pixels"]["art"], "cover_source_pixels":[640, 640],
                         "online_cover_pixels":[640, 640], "cover_export_matches_source":True,

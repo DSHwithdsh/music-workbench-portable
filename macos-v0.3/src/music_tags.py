@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import base64
+from collections import defaultdict
+from dataclasses import dataclass
 from contextlib import contextmanager
 from datetime import datetime
 import hashlib
@@ -176,11 +178,90 @@ def extract_cover_bytes(path) -> tuple[bytes, str] | None:
 
 
 def read_lrc(path):
-    data = Path(path).read_bytes()
+    return decode_lrc(Path(path).read_bytes())
+
+
+def decode_lrc(data):
+    if data.startswith((b"\xff\xfe", b"\xfe\xff")):
+        return data.decode("utf-16", errors="replace")
     try:
         return data.decode("utf-8-sig")
     except UnicodeDecodeError:
         return data.decode("gb18030", errors="replace")
+
+
+@dataclass(frozen=True)
+class FolderLyric:
+    path: Path | None = None
+    text: str = ""
+    digest: str = ""
+    error: str = ""
+
+    def verify(self):
+        if self.error:
+            raise ValueError(self.error)
+        if self.path.is_symlink() or self.path.resolve() != self.path or file_hash(self.path) != self.digest:
+            raise ValueError("歌词文件已变化，请重新匹配")
+
+
+def match_lrc_folder(tracks, music_root, lyrics_root, stop):
+    """Prefer mirrored folders, then an unambiguous filename in the whole tree."""
+    root = Path(lyrics_root).resolve(strict=True)
+    if not root.is_dir():
+        raise ValueError("歌词文件夹不可用")
+    base = Path(music_root).resolve() if music_root else None
+    names = defaultdict(list)
+    audio_dirs = defaultdict(set)
+    for track in tracks:
+        audio = Path(track["path"])
+        audio_dirs[path_spelling_key(audio.stem).casefold()].add(audio.parent)
+
+    def abort(error):
+        raise error  # Partial indexes cannot establish uniqueness.
+
+    for current, dirs, files in os.walk(root, onerror=abort):
+        if stop.is_set():
+            raise ValueError("已停止匹配歌词")
+        parent = Path(current)
+        dirs[:] = [d for d in dirs if not d.startswith(".") and not (parent / d).is_symlink()]
+        for name in files:
+            path = parent / name
+            if (not name.startswith(".") and path.suffix.lower() == ".lrc"
+                    and path_spelling_key(path.stem).casefold() in audio_dirs and not path.is_symlink() and path.is_file()):
+                names[path_spelling_key(path.stem).casefold()].append(path)
+
+    matches, cache = {}, {}
+    for track in tracks:
+        if stop.is_set():
+            raise ValueError("已停止匹配歌词")
+        audio = Path(track["path"])
+        key = path_spelling_key(audio.stem).casefold()
+        candidates = names[key]
+        if base and audio.is_relative_to(base):
+            nearby = root / audio.parent.relative_to(base)
+            candidates = [p for p in candidates if path_spelling_key(p.parent) == path_spelling_key(nearby)] or candidates
+            mirrored = len(candidates) == 1 and path_spelling_key(candidates[0].parent) == path_spelling_key(nearby)
+        else:
+            mirrored = False
+        if not candidates:
+            match = FolderLyric(error="缺少同名 LRC")
+        elif len(candidates) != 1 or (not mirrored and len(audio_dirs[key]) > 1):
+            match = FolderLyric(error="同名冲突")
+        else:
+            path = candidates[0]
+            if path not in cache:
+                try:
+                    with path.open("rb") as stream:
+                        data = stream.read(2 * 1024 * 1024 + 1)
+                    if len(data) > 2 * 1024 * 1024:
+                        raise ValueError("歌词文件过大")
+                    text = decode_lrc(data)
+                    cache[path] = FolderLyric(path, text, hashlib.sha256(data).hexdigest(), lrc_text_error(text))
+                except (OSError, ValueError) as exc:
+                    cache[path] = FolderLyric(error=str(exc))
+            match = cache[path]
+        matches[track["path"]] = match
+    return matches
 
 
 def read_track(path, fingerprint=True):
@@ -194,6 +275,9 @@ def read_track(path, fingerprint=True):
     sidecars = sidecar_signature(path)
     audio = _open_audio(path)
     fields = read_audio_fields(audio)
+    has_lyrics = bool(fields["lyrics"])
+    if isinstance(audio, (MP3, WAVE)) and audio.tags:
+        has_lyrics |= any(frame.text for kind in ("USLT", "SYLT") for frame in audio.tags.getall(kind))
     if isinstance(audio, WAVE):
         # WAVs commonly store these fields in RIFF INFO even when ID3 is absent.
         # Preserve their exact underlying chunks: reading a display value prevents
@@ -218,7 +302,7 @@ def read_track(path, fingerprint=True):
     lrc = path.with_suffix(".lrc")
     result = dict(fields, path=str(path), duration=float(audio.info.length), cover=bool(data), has_cover=bool(data),
                   cover_mime=mime, cover_width=width, cover_height=height, cover_size_bytes=len(data or b""),
-                  identity=identity, sidecars=sidecars,
+                  identity=identity, sidecars=sidecars, has_lyrics=has_lyrics,
                   sidecar_lyrics=read_lrc(lrc) if lrc.is_file() else "", tag_title=fields["title"])
     result["title"] = fields["title"] or re.sub(r"^\s*\d+[.\-_ ]+", "", path.stem)
     for alias, field in ALIASES.items():
@@ -287,9 +371,10 @@ def _set_fields(audio, changes):
             frame = {"comment": COMM, "lyrics": USLT}.get(field) or ID3_CLASSES[legacy]
             if frame in (COMM, USLT):
                 # Described frames may contain translations, iTunNORM or gapless playback metadata.
-                for item in tags.getall(frame.__name__):
-                    if not item.desc and (not value or item.lang == "und"):
-                        del tags[item.HashKey]
+                frames = [f for f in tags.getall(frame.__name__) if not f.desc]
+                if not value and frames:
+                    shown = next((f for f in frames if f.lang == "und"), frames[0])
+                    del tags[shown.HashKey]
                 if value:
                     tags.add(frame(encoding=3, desc="", lang="und", text=value if frame is USLT else [value]))
             else:
@@ -351,9 +436,22 @@ def set_tags(path, fields, lyrics="", cover=None):
         _set_cover(audio, cover)
         changed = True
     if changed:
+        # Clearing the displayed language may reveal a different one on reopen.
+        preserved = {}
+        if isinstance(audio, (MP3, WAVE)):
+            for key, frame in (("lyrics", "USLT"), ("comment", "COMM")):
+                if changes.get(key) == "":
+                    preserved[key] = (frame, {f.HashKey: f.text for f in audio.tags.getall(frame)})
         audio.save()
-        saved = read_audio_fields(_open_audio(path))
+        reopened = _open_audio(path)
+        saved = read_audio_fields(reopened)
         for field, value in changes.items():
+            if field in preserved:
+                frame, expected = preserved[field]
+                remaining = reopened.tags.getall(frame) if reopened.tags else []
+                if {f.HashKey: f.text for f in remaining} != expected:
+                    raise ValueError("清空字段时其他语言标签发生变化：" + field)
+                continue
             if saved[field] != value:
                 raise ValueError("该格式无法保存此字段的值：" + field)
 
@@ -408,9 +506,9 @@ class TagWriter:
                         try:
                             data = json.loads(receipt.read_text(encoding="utf-8"))
                             source = data.get("source", {}).get("path")
-                            if source:
+                            if source and Path(source).is_absolute():
                                 self._receipt_sources.setdefault(path_spelling_key(Path(source).resolve()), set()).add(receipt)
-                        except (ValueError, OSError, TypeError):
+                        except (ValueError, OSError, TypeError, AttributeError, RuntimeError):
                             continue
         candidates.update(self._receipt_sources.get(path_spelling_key(path), set()))
         updates = {}
@@ -435,7 +533,7 @@ class TagWriter:
                 if changed:
                     updates[receipt] = (json.dumps(data, ensure_ascii=False, indent=2).encode("utf-8"),
                                         hashlib.sha256(raw).hexdigest())
-            except (ValueError, OSError, TypeError):
+            except (ValueError, OSError, TypeError, AttributeError, RuntimeError):
                 continue
         return updates
 
@@ -443,6 +541,8 @@ class TagWriter:
         path = Path(track["path"]).resolve()
         before = track["identity"]
         with track_lock(path):
+            if track.get("external_lrc"):
+                track["external_lrc"].verify()
             if not before or source_identity(path) != before or sidecar_signature(path) != track["sidecars"]:
                 raise ValueError("文件或歌词在预览后发生变化，请重新扫描和匹配")
             return self._write(track, fields, lyrics, kind, cover, replace_lyrics, providers)
@@ -462,7 +562,7 @@ class TagWriter:
             info = self.pipeline.probe(path)
             audio_hash = self.pipeline.pcm_hash(path)
             shutil.copy2(path, stage)
-            tag_lyric = lyrics if replace_lyrics or not track.get("lyrics") else ""
+            tag_lyric = lyrics if replace_lyrics or not (track.get("has_lyrics") or track.get("lyrics")) else ""
             if fields or tag_lyric and tag_lyric != track.get("lyrics") or cover:
                 set_tags(stage, fields, tag_lyric, cover)
             self.pipeline.validate_audio(stage)
@@ -489,6 +589,8 @@ class TagWriter:
                     temp.write_bytes(data)
                     temporary.append(temp)
                     changes.append((target, temp))
+            if track.get("external_lrc"):
+                track["external_lrc"].verify()
             if source_identity(path) != before or sidecar_signature(path) != track["sidecars"]:
                 raise ValueError("校验期间源文件或歌词变化，结果未提交")
             result = {"fields": list(fields), "lyrics": kind if lyrics else "", "cover": bool(cover),
@@ -508,7 +610,7 @@ class TagWriter:
         originals, expected, applied = {}, {}, []
         try:
             for index, (target, temp) in enumerate(changes):
-                if target.is_symlink():
+                if _redirected(target):
                     raise ValueError("目标是符号链接，请选择原始文件")
                 previous = _existing_hash(target)
                 if previous != prior[target]:
@@ -521,7 +623,7 @@ class TagWriter:
                 originals[str(target)] = {"sha256": previous, "backup": str(saved) if previous else None}
                 expected[str(target)] = file_hash(temp) if temp else None
             for target, temp in changes:
-                if _existing_hash(target) != originals[str(target)]["sha256"]:
+                if _redirected(target) or _existing_hash(target) != originals[str(target)]["sha256"]:
                     raise ValueError("待写入文件被其他程序修改，已停止")
                 if temp:
                     if originals[str(target)]["sha256"] is None:
@@ -537,7 +639,7 @@ class TagWriter:
             return result
         except Exception:
             for target in reversed(applied):
-                if _existing_hash(target) != expected[str(target)]:
+                if _redirected(target) or _existing_hash(target) != expected[str(target)]:
                     raise RuntimeError("回滚时发现外部修改，请从标签备份手工恢复：" + str(backup))
                 saved = originals[str(target)]["backup"]
                 if saved:
@@ -550,6 +652,8 @@ class TagWriter:
 
     def restore(self, track_path, manifest_path):
         path = Path(track_path).resolve()
+        if Path(track_path).is_symlink() or Path(manifest_path).is_symlink():
+            raise ValueError("请使用原始音频和备份文件")
         manifest = Path(manifest_path).resolve()
         if manifest.name != "manifest.json" or not manifest.is_relative_to(self.backup_root.parent.resolve()):
             raise ValueError("请选择 tag-backups 中的 manifest.json")
@@ -567,7 +671,7 @@ class TagWriter:
             try:
                 for name, original in record["originals"].items():
                     target = Path(name)
-                    if target.is_symlink() or not target.is_absolute():
+                    if not target.is_absolute() or _redirected(target):
                         raise ValueError("备份目标路径无效")
                     target = target.resolve()
                     own_receipt = path.with_name(path.name + ".amdl.json")
@@ -575,7 +679,10 @@ class TagWriter:
                         if not target.name.endswith(".amdl.json") or not target.is_file():
                             raise ValueError("备份目标无效")
                         receipt = json.loads(target.read_text(encoding="utf-8"))
-                        if not same_path_spelling(Path(receipt.get("source", {}).get("path", "")).resolve(), path):
+                        source = receipt.get("source") if isinstance(receipt, dict) else None
+                        ref = source.get("path") if isinstance(source, dict) else None
+                        if (not isinstance(ref, str) or not Path(ref).is_absolute()
+                                or not same_path_spelling(Path(ref).resolve(), path)):
                             raise ValueError("备份收据与所选音频无关")
                     if _existing_hash(target) != record["after_sha256"][name]:
                         raise ValueError("备份后文件已修改，请重新选择备份")
@@ -583,12 +690,17 @@ class TagWriter:
                         raise ValueError("备份缺少原始音频")
                     temp = None
                     if original["backup"]:
-                        saved = Path(original["backup"]).resolve()
+                        saved = Path(original["backup"])
+                        if not saved.is_absolute() or saved.is_symlink():
+                            raise ValueError("备份文件路径无效")
+                        saved = saved.resolve()
                         if not same_path_spelling(saved.parent, manifest.parent) or file_hash(saved) != original["sha256"]:
                             raise ValueError("备份内容校验失败")
                         temp = target.with_name(".tag-restore-" + uuid.uuid4().hex + target.suffix)
                         temporary.append(temp)
                         shutil.copy2(saved, temp)
+                        if file_hash(temp) != original["sha256"]:
+                            raise ValueError("备份内容在复制期间变化")
                         if target == path:
                             self.pipeline.validate_audio(temp)
                             if self.pipeline.pcm_hash(temp) != pcm or self.pipeline.probe(temp) != self.pipeline.probe(path):
@@ -600,6 +712,12 @@ class TagWriter:
             finally:
                 for temp in temporary:
                     temp.unlink(missing_ok=True)
+
+
+def _redirected(path):
+    # Commit targets were canonicalized at preview time. Recheck parent links
+    # before publication and rollback, allowing equivalent APFS spellings.
+    return path.is_symlink() or not same_path_spelling(path.parent.resolve(strict=True), path.parent)
 
 
 def _existing_hash(path):
@@ -706,8 +824,29 @@ def shift_lrc_timestamps(text: str, delta_ms: int) -> str:
     return _TIMESTAMP.sub(shift, text)
 
 
+def lrc_skip_reason(track, external=None):
+    """Classify a scanned pair without touching files or using online matches."""
+    if track.get("has_lyrics") or track.get("lyrics"):
+        return "已有内嵌歌词"
+    if external is not None:
+        return external.error
+    if not track["sidecars"][".lrc"]:
+        return "缺少同名 LRC"
+    return lrc_text_error(track["sidecar_lyrics"])
+
+
+def lrc_text_error(text):
+    if not text.strip():
+        return "LRC 为空"
+    if "\ufffd" in text or re.search(r"[\x00-\x08\x0b\x0c\x0e-\x1f]", text):
+        return "LRC 编码异常"
+    if not re.sub(r"\[[^\]\r\n]*\]", "", text).strip():
+        return "LRC 无歌词正文"
+    return ""
+
+
 def embed_lrc_file(track_path, lrc_path=None, writer=None):
-    track = read_track(track_path)
+    track = track_path if isinstance(track_path, dict) else read_track(track_path)
     text = read_lrc(lrc_path) if lrc_path else track["sidecar_lyrics"]
     if not text.strip():
         raise ValueError("LRC 文件缺失或为空")

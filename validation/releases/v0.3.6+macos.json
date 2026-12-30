@@ -1,0 +1,24 @@
+{
+  "tag": "v0.3.6+macos",
+  "source": "2566a02f35066961935a5a5e8afcc9ad7d68e8d2",
+  "release": "https://github.com/DSHwithdsh/music-workbench-portable/releases/tag/v0.3.6%2Bmacos",
+  "latest": false,
+  "verified_public_assets": [
+    {
+      "name": "MusicWorkbench-0.3.6-arm64.dmg",
+      "bytes": 140134511,
+      "sha256": "e5ffc21fee5e692f346dbfdb06c4587cb4c072ee0bb9d957de73ebd87f39129e",
+      "url": "https://github.com/DSHwithdsh/music-workbench-portable/releases/download/v0.3.6%2Bmacos/MusicWorkbench-0.3.6-arm64.dmg"
+    },
+    {
+      "name": "MusicWorkbench-0.3.6-arm64.dmg.sha256",
+      "bytes": 97,
+      "sha256": "8854d97ea7203636b396102dd47e13500fd91f4c72619fa2156e5b001f074270",
+      "url": "https://github.com/DSHwithdsh/music-workbench-portable/releases/download/v0.3.6%2Bmacos/MusicWorkbench-0.3.6-arm64.dmg.sha256"
+    }
+  ],
+  "builds": {
+    "macos": 49018457886
+  },
+  "validation_run": 49018457886
+}

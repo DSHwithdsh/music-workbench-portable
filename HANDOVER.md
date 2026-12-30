@@ -26,6 +26,19 @@
 - [公开版复验](https://github.com/DSHwithdsh/music-workbench-portable/actions/runs/50501524540)使用 0.4.0 原版更新器在 exFAT 上升级并重启。原设置、音乐、备份、扩展连接及暂停队列保留。新组件安装后需重新启用，必要时由用户确认钥匙串授权。
 - 后续开发从 [dev/macos-0.4.1](https://github.com/DSHwithdsh/music-workbench-portable/tree/dev/macos-0.4.1) 接手。[使用说明](https://github.com/DSHwithdsh/music-workbench-portable/blob/964782ae665806cb0dba174110fcabdf634b3483/macos-v0.3/Mac使用说明.txt) · [服务器助手](https://github.com/DSHwithdsh/music-workbench-portable/blob/964782ae665806cb0dba174110fcabdf634b3483/macos-v0.3/tools/navidrome_assistant/README.md) · [Windows 复验清单](https://github.com/DSHwithdsh/music-workbench-portable/blob/964782ae665806cb0dba174110fcabdf634b3483/validation/macos-v0.4.1/WINDOWS-FOLLOWUP.md)
 
+- `macos-v0.3/src/extension_host.py` 固定扩展摘要。组件变更须先复核并计算新摘要，再构建主程序。`extension_tools_ui.py` 负责本机部署、歌单、同步、回收和配对界面。升级到新组件时不沿用旧权限，需重新启用，连接、队列及原自动目标保留。
+- 更新后，若系统需要重新授权，扩展中心会显示「授权钥匙串」。用户确认前保留原连接和队列，暂停自动入库。请保留原 Mac 用户、钥匙串和工作台数据目录。
+- `macos-v0.3/extensions/navidrome` 下的 `nd_release`、`nd_deploy`、`nd_service` 管理 Apple Silicon 版官方服务和当前用户的 LaunchAgent。`nd_manage` 处理歌单等曲库操作，`nd_sync`、`nd_trees`、`nd_sftp` 处理双向同步，`nd_remote` 连接独立助手。助手由 `build_assistant.py` 单独打包。不要把安装包、助手或用户运行记录放进 DMG。
+
+## macOS 0.4.0 已发布
+
+- 共同主线为 `7587ffb`。沿用 Mac 0.3.6 交接点 `20accba` 及其已验收的 Apple Silicon 包，逐项核对 Windows 0.3.6 至 `v0.4.0+windows` 的通用改动。Windows 根目录代码、工作流和发布均保持原样。
+- 应用为 0.4.0，构建号 400.1。对应的可选扩展为 Navidrome 1.0.0。只连接已有服务器，默认不安装、不启用、不发送音乐。未移植更高版本的功能。
+- 应用代码在 `macos-v0.3/src`。扩展实现在 `macos-v0.3/extensions/navidrome`，随包只提供宿主。Mac 钥匙串保存本机密钥。队列按连接隔离，自动目标在下载开始时确定。变更扩展源码后先核对差异，再用 `build_extension.py --output build/extension --refresh-pin` 更新宿主中的摘要。常规构建遇到摘要不符会停止。
+- 运行 `build-macos-v02.yml` 时，完整验收选择 `macos-15`，下游在 macOS 27 安装同一 DMG。界面、播放、磁盘和服务测试全部使用临时运行器与合成数据。验收过程见 [Mac 0.4.0 记录](validation/macos-v0.4.0/README.md)。
+- Windows 0.4.0 与 0.4.1 的两个相关模块各自在两个标签间保持相同。Mac 增加了混合文字曲名检索和验证目录时的有限重试，详细复现及移植范围见 [Windows 复验说明](validation/macos-v0.4.0/WINDOWS-FOLLOWUP.md)。本分支未改动 Windows 源码。
+- [v0.4.0+macos 正式版](https://github.com/DSHwithdsh/music-workbench-portable/releases/tag/v0.4.0%2Bmacos) 来自构建提交 `cf75efc`。开发分支 `dev/macos-0.4.0` 另存[四个附件及校验记录](validation/releases/v0.4.0+macos.json)。[发布后复验](https://github.com/DSHwithdsh/music-workbench-portable/actions/runs/50411041908)已用 0.3.6 客户端的更新代码和正式版更新器从公开发布页升级到 0.4.0。Windows 附件和全局 Latest 保持不变。
+
 ## Windows x64 0.4.1 已发布
 
 [正式发布页](https://github.com/DSHwithdsh/music-workbench-portable/releases/tag/v0.4.1%2Bwindows) · [更新日志](CHANGELOG-v0.4.1.md) · [8 个公开附件及 SHA-256](validation/releases/v0.4.1+windows.json) · [验收记录与待测项](validation/windows/v0.4.1-release.json)

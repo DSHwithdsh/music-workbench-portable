@@ -168,12 +168,24 @@ TASK_FOLDER = re.compile(r"\d{8}-\d{6}-[a-fA-F0-9]+")
 FORMAT_FOLDERS = {"alac", "aac", "mp3", "opus"} | {p.folder.casefold() for p in BUILTIN_PROFILES.values()}
 
 
-def layout_tags(source):
+def transcode_name(title, source, extension):
+    """Keep numeric song titles intact. Only infer track prefixes on untagged files."""
+    text = (title or "").strip()
+    if not text:
+        stem = source.stem.strip()
+        text = re.sub(r"^(?:\d{1,3}\s*[-–—.)、_]\s*|0\d{1,2}\s+)(?=\S)", "", stem)
+    # Leave enough bytes for a duplicate number, extension and the temporary
+    # .amdl.json receipt on volumes with a 255-byte component limit.
+    name = _safe_name(text[:150].encode("utf-8")[:180].decode("utf-8", "ignore"))
+    return ("_" if name.startswith(".") else "") + name + extension
+
+
+def layout_tags(source, *, fallback=True):
     audio = mutagen.File(source)
     if audio is None:
         raise ValueError(f"无法读取音频标签：{source}")
     track = read_audio_fields(audio)
-    track["title"] = track.get("title") or source.stem
+    track["title"] = track.get("title") or (source.stem if fallback else "")
     track["codec"] = getattr(audio.info, "codec", "")
     return track
 

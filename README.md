@@ -32,6 +32,16 @@ Navidrome 用户请在「扩展中心」安装或更新[组件 1.2.0](https://gi
 
 [更新内容](CHANGELOG-v0.4.1.md#apple-silicon-mac) · [Mac 安装说明](https://github.com/DSHwithdsh/music-workbench-portable/blob/964782ae665806cb0dba174110fcabdf634b3483/macos-v0.3/Mac安装说明.txt) · [使用说明](https://github.com/DSHwithdsh/music-workbench-portable/blob/964782ae665806cb0dba174110fcabdf634b3483/macos-v0.3/Mac使用说明.txt) · [助手配对](https://github.com/DSHwithdsh/music-workbench-portable/blob/964782ae665806cb0dba174110fcabdf634b3483/macos-v0.3/tools/navidrome_assistant/README.md) · [验收结果](https://github.com/DSHwithdsh/music-workbench-portable/blob/08fa5300a438a01220f88de4fda6853ea8fb7452/validation/macos-v0.4.1/README.md) · [详细数据](validation/macos-v0.4.1/release.json)
 
+## macOS 0.4.0 历史版本
+
+[下载 Apple Silicon DMG](https://github.com/DSHwithdsh/music-workbench-portable/releases/download/v0.4.0%2Bmacos/MusicWorkbench-0.4.0-arm64.dmg) · [Mac 发布页](https://github.com/DSHwithdsh/music-workbench-portable/releases/tag/v0.4.0%2Bmacos) · [文件大小与 SHA-256](validation/releases/v0.4.0+macos.json)
+
+- 从 0.3.6 升级，在「设置」里检查更新。系统盘和外置盘都可以在原位置升级。更早的版本请手动下载并替换应用。
+- 拖入音乐或 CUE 预览，按歌名转码，支持单独的歌词目录和批量内嵌 LRC。
+- 普通使用只需 DMG。要连接已有的 Navidrome 服务器，请在「扩展中心」下载并启用组件，也可选择[配套的 ZIP](https://github.com/DSHwithdsh/music-workbench-portable/releases/download/v0.4.0%2Bmacos/mw-ext-navidrome-1.0.0-macos-arm64.zip)。自动发送 FLAC 默认关闭。
+
+[Mac 更新内容](CHANGELOG-v0.4.0.md#apple-silicon-mac) · [安装说明](https://github.com/DSHwithdsh/music-workbench-portable/blob/cf75efc8c2ad00f9d109e027a859b8a2ef5e58b2/macos-v0.3/Mac安装说明.txt) · [使用说明](https://github.com/DSHwithdsh/music-workbench-portable/blob/cf75efc8c2ad00f9d109e027a859b8a2ef5e58b2/macos-v0.3/Mac使用说明.txt) · [版本对照与验收](validation/macos-v0.4.0/README.md)
+
 ## 工作台功能
 
 - **本地转码**支持批量转换、整轨 CUE 分轨、编码预设，以及采样率、位深和响度设置。

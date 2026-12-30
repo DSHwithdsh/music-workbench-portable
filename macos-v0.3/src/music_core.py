@@ -173,22 +173,19 @@ class Settings:
         if not CONFIG.exists():
             return cls()
         data = json.loads(CONFIG.read_text(encoding="utf-8"))
-        # Older releases saved the bundled encoder as an absolute path inside the app.
-        saved_encoder = Path(data.get("freac") or "")
-        if (getattr(sys, "frozen", False) and
-                saved_encoder.parts[-6:] == ("Contents", "Helpers", "freac.app", "Contents", "MacOS", "freaccmd")
-                and (not saved_encoder.is_file() or saved_encoder.parents[5].name == "MusicWorkbench.app")):
-            data.pop("freac", None)
-        for key in ("amdl_root", "freac", "output", "musictag"):
+        # Tool locations are internal. Never follow paths from old settings.
+        data.pop("freac", None)
+        data.pop("amdl_root", None)
+        for key in ("output", "musictag", "transcode_output"):
             if data.get(key) and not Path(data[key]).is_absolute():
                 data[key] = str(ROOT / data[key])
         return cls(**{f.name: data[f.name] for f in dataclasses.fields(cls) if f.name in data})
 
     def save(self):
         data = dataclasses.asdict(self)
-        if getattr(sys, "frozen", False) and Path(self.freac) == freac():
-            data.pop("freac")
-        for key in ("amdl_root", "freac", "output", "musictag", "transcode_output"):
+        data.pop("freac", None)
+        data.pop("amdl_root", None)
+        for key in ("output", "musictag", "transcode_output"):
             if not data.get(key):
                 continue
             path = Path(data[key]).resolve()
@@ -324,12 +321,12 @@ def rename_new(source, destination):
     return identity
 
 
-def atomic_json(path: Path, data):
+def atomic_json(path: Path, data, *, exclusive=False):
     path.parent.mkdir(parents=True, exist_ok=True)
     temp = path.with_name(path.name + "." + uuid.uuid4().hex + ".tmp")
     try:
         temp.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
-        os.replace(temp, path)
+        (rename_new if exclusive else os.replace)(temp, path)
     finally:
         temp.unlink(missing_ok=True)
 
@@ -537,9 +534,11 @@ class Pipeline:
         self.results = []
         self.downloads = []
         self.active_download = None
+        self.on_archived = None
         self.stream_rows = {}
         self.stream_key = None
         self.lock = threading.Lock()
+        self.output_owners = {}
         self.id = datetime.now().strftime("%Y%m%d-%H%M%S") + "-" + uuid.uuid4().hex[:6]
         self.log_dir = ROOT / "logs"
         self.log_dir.mkdir(exist_ok=True)
@@ -567,9 +566,13 @@ class Pipeline:
                 row.update(update)
                 self.emit("queue_item", dict(row))
         if line:
-            with self.lock:
-                with self.log_path.open("a", encoding="utf-8") as handle:
+            try:
+                with self.lock, self.log_path.open("a", encoding="utf-8") as handle:
                     handle.write(f"[{datetime.now():%H:%M:%S}] {line}\n")
+            except OSError:
+                if not getattr(self, "log_write_failed", False):
+                    self.log_write_failed = True
+                    self.emit("log", "日志文件写入失败，任务将继续运行。")
             self.emit("log", line)
 
     @staticmethod
@@ -692,15 +695,64 @@ class Pipeline:
         self.validate_audio(source)
         return info, identity
 
+    @staticmethod
+    def _receipt_owner(path):
+        receipt = path.with_name(path.name + ".amdl.json")
+        with suppress(OSError, ValueError, KeyError, TypeError, IndexError):
+            if (not path.is_symlink() and path.is_file() and not receipt.is_symlink()
+                    and receipt.is_file() and receipt.stat().st_size <= 1024 * 1024):
+                record = json.loads(receipt.read_text(encoding="utf-8"))
+                spec = record["spec"]
+                return Path(record["source"]["path"]), spec["interval"][0] if "interval" in spec else None
+        return None
+
+    def title_target(self, target, source, segment):
+        # Concurrent tracks and repeated CUE titles must never share an output.
+        owner = (Path(source).resolve(), segment.start_sec if segment else None)
+        def belongs_to_input(other):
+            return other is not None and owner[1] == other[1] and same_path_spelling(owner[0], other[0])
+
+        with self.lock:
+            # 0.3.6 used the original file stem or a numbered CUE title. Only
+            # reuse the old path for this input. encode still validates the
+            # complete source identity, settings, file hash and decodability.
+            if not os.path.lexists(target):
+                legacy = Path(source).stem
+                if segment:
+                    title = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_", segment.title)[:150].rstrip(". ")
+                    legacy = f"{segment.number:02} - {title or 'Track'}"
+                previous = target.with_name(legacy + target.suffix)
+                if previous != target and belongs_to_input(self._receipt_owner(previous)):
+                    target = previous
+            candidate = target
+            number = 1
+            while True:
+                key = unicodedata.normalize("NFC", str(candidate)).casefold()
+                other = self.output_owners.get(key) or self._receipt_owner(candidate)
+                if other is None or belongs_to_input(other):
+                    self.output_owners[key] = owner
+                    return candidate
+                number += 1
+                candidate = target.with_name(f"{target.stem} ({number}){target.suffix}")
+
     def encode(self, source, target, profile, dsp, prepared, *, segment=None, metadata=None, cue_spec=None,
                result_id=None, source_pcm=None):
         """Verify an existing receipt or publish a fully decoded, tagged staging file."""
         info, identity = prepared
         preset = result_id or profile.id
+        target = self.title_target(target, source, segment)
         receipt = target.with_name(target.name + ".amdl.json")
+        if target.is_symlink() or receipt.is_symlink() or (receipt.exists() and not target.exists()):
+            raise FileExistsError(f"目标或校验记录存在冲突，未覆盖：{target}")
         spec = {"version": 2, "encoder": profile.format, "bitrate": profile.bitrate,
                 "compression": profile.compression, "vbr_quality": profile.vbr_quality, "dsp": dataclasses.asdict(dsp)}
         if profile.format == "aac":
+            # AAC-LC allows 6144 bits per channel per 1024 samples. FFmpeg
+            # silently caps higher requests at our error-only log level.
+            rate = info.rate if dsp.sample_rate == "original" else int(dsp.sample_rate)
+            channels = 1 if info.layout in ("mono", "1 channels") else 2
+            if profile.bitrate * 1000 > 6 * min(rate, 96000) * channels:
+                raise ValueError(f"{rate} Hz、{channels} 声道无法达到 AAC {profile.bitrate} kb/s，请降低码率或提高输出采样率")
             spec["aac_encoder"] = self.settings.aac_encoder
         if segment:
             spec.update(interval=[segment.start_sec, segment.end_sec], cue=cue_spec)
@@ -757,9 +809,11 @@ class Pipeline:
                       "sha256": file_hash(staged), "created": datetime.now().isoformat()}
             published = rename_new(staged, target)
             try:
-                atomic_json(receipt, record)
-            except OSError:
-                _unlink_if_owned(target, published)
+                atomic_json(receipt, record, exclusive=True)
+            except Exception:
+                # A competing writer may have edited the same inode in place.
+                if not target.is_symlink() and target.is_file() and file_hash(target) == record["sha256"]:
+                    _unlink_if_owned(target, published)
                 raise
             if not segment:
                 for suffix in (".lrc", ".txt"):
@@ -805,7 +859,14 @@ class Pipeline:
                              and options.loudness != "ebu_r128")
                 if unchanged and pcm is None:
                     pcm = self.pcm_hash(source)
-                target = (download_stage or self.settings.effective_transcode_output) / profile.folder / relative.with_suffix(profile.extension)
+                if download_stage is None:
+                    from music_organizer import transcode_name
+                    title = next(iter(metadata[0].get("title") or []), "")
+                    name = transcode_name(title, source, profile.extension)
+                    target = self.settings.effective_transcode_output / profile.folder / relative.parent / name
+                else:
+                    # Retain unique source names until post-download tagging finishes.
+                    target = download_stage / profile.folder / relative.with_suffix(profile.extension)
                 result = self.encode(source, target, profile, options, prepared, metadata=metadata,
                                      result_id=label, source_pcm=pcm if unchanged else None)
             except Exception as exc:
@@ -882,10 +943,20 @@ class Pipeline:
                 return []
             try:
                 for record in json.loads(report.read_text(encoding="utf-8")).get("downloads", []):
-                    if record.get("url") in wanted and record.get("verified") and record["status"] == "完成":
+                    if record.get("url") in wanted and record.get("verified") and record.get("status") == "完成":
                         receipts.setdefault(record["url"], record["verified"])
             except (ValueError, OSError, AttributeError, TypeError):
                 continue
+        def verified_output(entry):
+            raw = Path(entry["path"])
+            if not raw.is_absolute() or raw.is_symlink():
+                return False
+            path = raw.resolve(strict=True)
+            return (path.is_relative_to(library)
+                    and not any(part.startswith(".") for part in path.relative_to(library).parts)
+                    and path.suffix.lower() in AUDIO_EXTENSIONS and path.is_file()
+                    and file_hash(path, cancel=self.stop) == entry["sha256"])
+
         for item in items:
             url = item["url"]
             verified = []
@@ -894,10 +965,9 @@ class Pipeline:
             if not item.get("retry"):
                 try:
                     receipt = receipts.get(url, [])
-                    if receipt and all(Path(r["path"]).resolve().is_relative_to(library)
-                                       and file_hash(r["path"], cancel=self.stop) == r["sha256"] for r in receipt):
+                    if isinstance(receipt, list) and receipt and all(map(verified_output, receipt)):
                         verified = [r["path"] for r in receipt]
-                except (KeyError, TypeError, OSError):
+                except (KeyError, TypeError, OSError, ValueError):
                     pass
                 if not verified:
                     for path in candidates.get(url, []):
@@ -1013,6 +1083,7 @@ class Pipeline:
                     record['status'] = '已取消'
                 record["alerts"].append(redact(str(exc)))
                 self.log(f"下载任务{record['status']}：{url} · {record['alerts'][-1]}")
+            self.notify_archived(record)
             row = dict(self.stream_rows.get(url, item), status=record["status"], detail="；".join(record["alerts"]))
             if record["status"] in ("完成", "已跳过"):
                 row["progress"] = 100
@@ -1064,9 +1135,23 @@ class Pipeline:
             with suppress(OSError):
                 directory.rmdir()
 
+    def notify_archived(self, record):
+        """Only completed downloads can publish. An extension failure never fails local work."""
+        if self.stop.is_set() or not self.on_archived or record.get("status") != "完成" or not record.get("verified"):
+            return
+        try:
+            detail = self.on_archived([dict(row) for row in record["verified"]])
+        except Exception:
+            detail = "本地成品已保留。扩展未能记录归档，请在音乐库手动发送。"
+        if detail:
+            try:
+                self.log(detail)
+            except OSError:
+                pass
+
     def after_download(self, results, folder, presets):
-        from music_organizer import layout_relative, layout_tags, publish_download
-        from music_tags import TagWriter, proposed_changes, read_track
+        from music_organizer import layout_relative, layout_tags, publish_download, transcode_name
+        from music_tags import TagWriter, proposed_changes, read_track, lrc_text_error
         from music_matching import Matcher
         from music_catalog import artwork_png
         settings = self.settings
@@ -1084,10 +1169,15 @@ class Pipeline:
                     if settings.auto_tag_after_download:
                         candidates = matcher.metadata(track)
                         match["metadata"] = next(iter(candidates), None)
-                    if settings.auto_embed_lyrics_after_download and not (track["lyrics"] or track["sidecar_lyrics"]):
-                        match["lyric"] = next(iter(matcher.lyrics(track)), None)
+                    if settings.auto_embed_lyrics_after_download and not (track.get("has_lyrics") or track["lyrics"] or track["sidecar_lyrics"]):
+                        try:
+                            rows = matcher.lyrics(track, candidates if settings.auto_tag_after_download else None)
+                            match["lyric"] = next(iter(rows), None)
+                        except RuntimeError as exc:
+                            self.log(f"已跳过歌词：{exc}")
                     fields, lyrics, kind = proposed_changes(track, match, overwrite=False)
-                    if not settings.auto_embed_lyrics_after_download:
+                    if (not settings.auto_embed_lyrics_after_download or track.get("has_lyrics")
+                            or track["lyrics"] or (track["sidecar_lyrics"] and lrc_text_error(track["sidecar_lyrics"]))):
                         lyrics = ""
                     meta = match.get("metadata")
                     cover = None
@@ -1096,10 +1186,12 @@ class Pipeline:
                     if fields or cover or lyrics:
                         writer.write(track, fields, lyrics, kind, cover)
                     self.log(f"自动标签：{path.name} · 修改 {len(fields)} 个字段 · 封面 {bool(cover)} · 歌词 {bool(lyrics)}")
-                track = layout_tags(path)
+                track = layout_tags(path, fallback=not presets)
                 relative = layout_relative(path, track, settings.folder_layout,
                     legacy_relative=Path(folder.parent.name) / Path(result.source).relative_to(folder).with_suffix(path.suffix),
                     template=settings.organize_template if settings.auto_organize_after_download else None)
+                if presets:
+                    relative = relative.with_name(transcode_name(track["title"], path, path.suffix))
                 if settings.folder_layout == "legacy_task":
                     relative = Path(self.id) / relative
                 if len(presets) > 1 or settings.folder_layout == "legacy_task":

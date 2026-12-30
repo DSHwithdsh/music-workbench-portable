@@ -64,14 +64,14 @@ def doctor(report):
 
 
 OFFLINE_TESTS = (
-    "test_ui_ctrl034", "test_native_bridge034", "test_app_updater", "test_music_catalog",
+    "test_mac_update", "test_ui_ctrl034", "test_native_bridge034", "test_app_updater", "test_music_catalog",
     "test_pipeline.ProcessLifetimeTests", "test_v030_workflows.QueueTests",
     "test_pipeline.UnicodeFilesystemTests", "test_pipeline.PublicationTests",
     "test_freac_engine.ProfileTests", "test_mac_exit.ExitSessionTests",
-    "test_music_tags.ReceiptScanTests",
+    "test_music_tags.ReceiptScanTests", "test_music_tags.LyricsSourcesTests",
     "test_mac_port.MacPortTests.test_frozen_tools_cannot_fall_back_to_build_host_installations",
     "test_mac_port.MacPortTests.test_settings_defaults_legacy_and_boolean_roundtrip",
-    "test_mac_port.MacPortTests.test_relocate_bundled_encoder_and_preserve_custom_paths",
+    "test_mac_port.MacPortTests.test_ignore_legacy_tools_and_preserve_library_and_transcode_paths",
 )
 
 
@@ -99,6 +99,7 @@ def main():
     modes.add_argument("--self-test", type=Path)
     modes.add_argument("--offline-self-test", type=Path, help="运行不打开窗口、不调用音频工具的回归测试")
     modes.add_argument("--gui-smoke", type=Path)
+    modes.add_argument("--extension-worker", action="store_true", help=argparse.SUPPRESS)
     modes.add_argument("--service", action="store_true")
     modes.add_argument("--prepare-download-env", action="store_true", help="准备本机 Docker 并启动下载服务")
     parser.add_argument("--docker-dmg", type=Path, help="使用已有的 Docker Desktop 安装包")
@@ -111,6 +112,14 @@ def main():
         return
     if remaining:
         parser.error("unknown arguments: " + " ".join(remaining))
+    if options.extension_worker:
+        # Keep runtime errors and all request data out of the GUI startup log.
+        try:
+            from extension_host import run_worker
+            run_worker()
+        except Exception:
+            raise SystemExit(1) from None
+        return
     if options.prepare_download_env:
         from mac_docker_setup import prepare_docker
         from mac_service import ports, start
@@ -136,6 +145,7 @@ def main():
         import test_pipeline
         import test_mac_port
         import test_mac_docker_setup
+        import test_mac_update
         import test_app_updater
         import test_freac_engine
         import test_music_library
@@ -147,7 +157,7 @@ def main():
         import test_release_notice
         import test_ui_ctrl034
         import test_native_bridge034
-        modules = (test_ui_ctrl034, test_native_bridge034, test_music_catalog, test_music_tags, test_pipeline, test_mac_port, test_mac_docker_setup,
+        modules = (test_mac_update, test_ui_ctrl034, test_native_bridge034, test_music_catalog, test_music_tags, test_pipeline, test_mac_port, test_mac_docker_setup,
                    test_app_updater, test_freac_engine, test_music_library, test_music_organizer,
                    test_v030_workflows, test_mac_ui_v030, test_mac_service_input, test_mac_exit, test_release_notice)
         suite = unittest.TestSuite(unittest.defaultTestLoader.loadTestsFromModule(m) for m in modules)

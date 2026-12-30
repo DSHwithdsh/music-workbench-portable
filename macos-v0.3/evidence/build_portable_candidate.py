@@ -51,7 +51,8 @@ def main(archive, digest):
     with tempfile.TemporaryDirectory(dir='/private/tmp', prefix='mwb-portable-') as tmp:
         work = Path(tmp).resolve()
         (work / 'build').mkdir()
-        shutil.copyfile(BASE / 'launcher.m', work / 'launcher.m')
+        for name in ('launcher.m', 'native_update.m'):
+            shutil.copyfile(BASE / name, work / name)
         stage = work / 'stage'
         stage.mkdir()
         run('ditto', '-x', '-k', archive, work / 'source')
@@ -68,7 +69,7 @@ def main(archive, digest):
         finally:
             build.BASE = BASE
         (stage / 'Applications').symlink_to('/Applications')
-        docs = {'更新日志.md': build.CHANGELOG, **{n: BASE / n for n in ('Mac安装说明.txt','Mac使用说明.txt')}}
+        docs = {'更新日志.md': build.mac_changelog(), **{n: BASE / n for n in ('Mac安装说明.txt','Mac使用说明.txt')}}
         for name, source in docs.items():
             shutil.copyfile(source, stage / name)
         disk = work / f'MusicWorkbench-{build.VERSION}-local-portable-arm64.dmg'

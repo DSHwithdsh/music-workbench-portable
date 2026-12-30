@@ -13,6 +13,7 @@ from tkinter import filedialog, messagebox, scrolledtext, simpledialog, ttk
 import release_notice
 from release_notice import ReleaseNotice
 import app_updater
+import mac_update_ui
 import mac_glass
 import mac_theme
 from mac_page_symbols import SymbolButton
@@ -195,7 +196,7 @@ class AppleMusicApp(MusicApp):
         mac_glass.install(self)
         if interactive:
             self.root.after(500, self.load_recent)
-            self.root.after(1200, self.check_updates)
+            self.root.after(1200, self.startup_update_check)
 
     def _widget_styles(self):
         mac_theme.install_styles(self)
@@ -221,7 +222,8 @@ class AppleMusicApp(MusicApp):
         groups = (
             ("探索", (("discover", "⌕", "搜索发现"),)),
             ("资料库", (("library", "♫", "我的音乐库"), ("tags", "✎", "标签与歌词"))),
-            ("工作台", (("queue", "↓", "下载与任务"), ("convert", "⇄", "本地转码"), ("settings", "⚙", "设置"))),
+            ("工作台", (("queue", "↓", "下载与任务"), ("convert", "⇄", "本地转码"),
+                      ("extensions", "⊞", "扩展中心"), ("settings", "⚙", "设置"))),
         )
         for group, items in groups:
             tk.Label(sidebar, text=group, bg=SIDE, fg=SECONDARY, font=(FONT, 9)).pack(anchor="w", padx=px(22), pady=px(9, 3))
@@ -265,7 +267,7 @@ class AppleMusicApp(MusicApp):
         self.update_badge = Pill(sidebar, SIDE, SELECTED, SELECTED, px)
         self.release_button = tk.Button(self.update_badge, text="发现新版本 ↗", relief="flat", bg=SELECTED,
                                         fg="#ad1733", activebackground=SELECTED, borderwidth=0, cursor="hand2",
-                                        command=lambda: webbrowser.open(self.release_url) if self.release_url else None)
+                                        command=self.open_update)
         self.release_button.pack(padx=px(10), pady=px(2))
         main = ttk.Frame(shell)
         main.pack(side="left", fill="both", expand=True)
@@ -361,6 +363,8 @@ class AppleMusicApp(MusicApp):
         self.build_queue(self.pages["queue"])
         self.build_convert(self.pages["convert"])
         self.build_settings(self.pages["settings"])
+        from extension_ui import ExtensionCenter
+        self.extensions = ExtensionCenter(self.pages["extensions"], self)
         self.build_library(self.pages["library"])
         from music_tags_ui import TagPanel
         self.tag_panel = TagPanel(self.pages["tags"], self)
@@ -908,7 +912,7 @@ class AppleMusicApp(MusicApp):
 
         self.cue_sheet = None
         self.cue_panel = ttk.Frame(page)
-        self.cue_label = ttk.Label(self.cue_panel, text="选择包含 INDEX 01 的单文件 CUE。", style="Muted.TLabel")
+        self.cue_label = ttk.Label(self.cue_panel, text="选择或拖入包含 INDEX 01 的单文件 CUE。", style="Muted.TLabel")
         self.cue_label.pack(fill="x", pady=px(0, 4))
         frame = ttk.Frame(self.cue_panel)
         frame.pack(fill="both", expand=True)
@@ -946,9 +950,10 @@ class AppleMusicApp(MusicApp):
     def update_source_view(self):
         if self.source_mode.get() == "files":
             self.source_entry.pack_forget()
-            self.selection_label.configure(text=f"已选 {len(self.file_selection)} 个文件")
+            label = self.file_selection[0].name if len(self.file_selection) == 1 else f"{len(self.file_selection)} 个文件"
+            self.selection_label.configure(text=f"已选 {label} · 可拖入新文件替换")
         else:
-            self.selection_label.configure(text="输入文件夹（包含子目录）")
+            self.selection_label.configure(text="可直接拖入音频文件或一个文件夹（包含子目录）")
             self.source_entry.pack(fill="x", pady=self.px(4))
 
     def switch_studio_mode(self):
@@ -961,6 +966,9 @@ class AppleMusicApp(MusicApp):
 
     def choose_cue(self):
         value = filedialog.askopenfilename(parent=self.root, title="选择整轨 CUE", filetypes=[("CUE", "*.cue")])
+        self.load_cue(value)
+
+    def load_cue(self, value):
         if not value:
             return
         try:
@@ -975,6 +983,8 @@ class AppleMusicApp(MusicApp):
                 sheet = parse_cue(value, probe, audio)
             self.cue_tree.delete(*self.cue_tree.get_children())
             self.cue_sheet = sheet
+            self.studio_mode.set("cue")
+            self.switch_studio_mode()
             self.cue_label.configure(text=f"{sheet.title} · {len(sheet.tracks)} 轨 · {sheet.audio.name}")
             def stamp(seconds):
                 minutes, rest = divmod(round(seconds * 1000), 60000)
@@ -1076,7 +1086,7 @@ class AppleMusicApp(MusicApp):
         self.settings_fallback = page = ttk.Frame(page)
         page.pack(fill="both", expand=True)
         px = self.px
-        self.heading(page, "设置", "管理下载、转码工具与音乐库位置。")
+        self.heading(page, "设置", "管理音乐库位置、下载选项和软件更新。")
         canvas = tk.Canvas(page, bg="white", highlightthickness=0, yscrollincrement=px(20))
         scroll = ttk.Scrollbar(page, command=canvas.yview)
         scroll.pack(side="right", fill="y")
@@ -1100,20 +1110,19 @@ class AppleMusicApp(MusicApp):
                 body.pack(fill="x")
             return body
 
-        grid = section("路径与工具")
+        grid = section("存储位置")
         grid.columnconfigure(0, minsize=px(116))
         grid.columnconfigure(1, weight=1)
-        for index, (name, key) in enumerate((("AMDL 安装目录", "amdl_root"), ("freaccmd", "freac"), ("音乐库位置", "output"))):
-            tk.Label(grid, text=name, bg=CARD, fg=SECONDARY, font=(FONT, 10)).grid(row=index, column=0, sticky="w", padx=px(0, 6))
-            ttk.Entry(grid, textvariable=self.vars[key], width=1).grid(row=index, column=1, sticky="ew", pady=px(1))
-            ttk.Button(grid, text="浏览…", command=lambda k=key: self.browse_setting(k)).grid(row=index, column=2, padx=px(6, 0))
-        ttk.Button(grid, text="打开所在文件夹", command=self.open_output).grid(row=2, column=3, padx=px(6, 0))
+        tk.Label(grid, text="音乐库位置", bg=CARD, fg=SECONDARY, font=(FONT, 10)).grid(row=0, column=0, sticky="w", padx=px(0, 6))
+        ttk.Entry(grid, textvariable=self.vars["output"], width=1).grid(row=0, column=1, sticky="ew", pady=px(1))
+        ttk.Button(grid, text="浏览…", command=self.browse_library).grid(row=0, column=2, padx=px(6, 0))
+        ttk.Button(grid, text="打开所在文件夹", command=self.open_output).grid(row=0, column=3, padx=px(6, 0))
         row = section("下载与地区", inline=True)
         tk.Label(row, bg=CARD, fg=SECONDARY, font=(FONT, 10), text="并行曲目数").pack(side="left")
         ttk.Spinbox(row, from_=1, to=10, width=4, textvariable=self.vars["workers"]).pack(side="left", padx=px(10, 24))
         tk.Label(row, bg=CARD, fg=SECONDARY, font=(FONT, 10), text="AMDL 商店地区").pack(side="left")
         ttk.Entry(row, width=5, textvariable=self.vars["storefront"]).pack(side="left", padx=px(10))
-        self.save_button = ttk.Button(row, text="保存并检查路径", command=self.save_settings, style="Accent.TButton")
+        self.save_button = ttk.Button(row, text="保存设置", command=self.save_settings, style="Accent.TButton")
         self.save_button.pack(side="right")
         automation = section("解密服务自动化")
         self.service_options(automation, card=True).pack(anchor="w")
@@ -1203,9 +1212,20 @@ class AppleMusicApp(MusicApp):
         return dataclasses.replace(super().read_settings(), folder_layout=tuple(FOLDER_LAYOUT_LABELS)[self.layout_box.current()],
                                    **{k: v.get() for k, v in self.automation_vars.items()})
 
-    def check_updates(self):
+    def startup_update_check(self):
+        if not (ROOT / ".release-notices" / "no-auto-check").exists():
+            self.check_updates(automatic=True)
+
+    def open_update(self):
+        if self.update_result.get("entry"):
+            mac_update_ui.offer(self, self.update_result)
+        elif self.release_url:
+            webbrowser.open(self.release_url)
+
+    def check_updates(self, automatic=False):
         if self.closing or not self.interactive or self.updating:
             return
+        self.automatic_check = automatic
         self.updating = True
         release_notice.set_update_result(self, {})
         self.release_url = None
@@ -1225,11 +1245,18 @@ class AppleMusicApp(MusicApp):
         self.check_button.configure(state="normal")
         status = result["status"]
         if status == "update_available":
+            if (result.get("entry") and self.automatic_check
+                    and not mac_update_ui.reminder(ROOT, result["latest"])):
+                release_notice.set_update_result(self, {})
+                self.update_note.set("已按偏好暂缓提醒，可手动检查更新")
+                return
             self.release_url = result["url"]
             label = result["latest"] + (" 预览版" if result.get("prerelease") else "")
             self.update_note.set("有可用更新 · " + label)
             self.release_button.configure(text=label + " ↗")
             self.update_badge.pack(side="bottom", padx=self.px(10), pady=self.px(3))
+            if result.get("entry"):
+                self.open_update()
         elif status == "no_mac_release":
             self.release_url = None
             self.update_badge.pack_forget()
@@ -1260,7 +1287,7 @@ class AppleMusicApp(MusicApp):
     def show_page(self, key):
         self.current_page = key
         self.root.title(f"{self.nav_buttons[key]['text']} · Music 工作台 v{app_updater.APP_VERSION}")
-        if key in ("tags", "library", "settings"):
+        if key in ("tags", "library", "settings", "extensions"):
             self.workflow_footer.pack_forget()
             self.footer_separator.pack_forget()
         elif not self.workflow_footer.winfo_manager():
@@ -1278,7 +1305,7 @@ class AppleMusicApp(MusicApp):
 
     def sync_task_strip(self):
         # Pages without the workflow footer still expose the running task and a way back.
-        visible = self.current_page in ("tags", "library", "settings") and (self.busy or self.preparing_download)
+        visible = self.current_page in ("tags", "library", "settings", "extensions") and (self.busy or self.preparing_download)
         if visible:
             text, state = (str(self.stop_button.cget(key)) for key in ("text", "state"))
             if (text, state) != tuple(str(self.task_strip_stop.cget(key)) for key in ("text", "state")):
@@ -1698,7 +1725,38 @@ class AppleMusicApp(MusicApp):
             self.switch_studio_mode()
             self.show_page("convert")
 
+    def handle_drop(self, page, names):
+        from music_core import AUDIO_EXTENSIONS
+        from music_tags import SUPPORTED
+        from mac_drop import selection
+        if (page not in ("convert", "tags") or self.current_page != page or self.closing
+                or self.root.grab_current() is not None or getattr(getattr(self.tag_panel, "native", None), "sheet", None)):
+            return
+        status = self.tag_panel.status if page == "tags" else self.phase
+        if self.activity_busy():
+            status.set("任务进行中，请完成后再拖入文件。")
+            return
+        if page == "convert" and len(names) == 1 and Path(names[0]).suffix.lower() == ".cue" and Path(names[0]).is_file() and not Path(names[0]).is_symlink():
+            self.load_cue(names[0])
+            return
+        try:
+            mode, paths = selection(names, SUPPORTED if page == "tags" else AUDIO_EXTENSIONS)
+        except (OSError, ValueError) as exc:
+            status.set(str(exc))
+            return
+        if page == "tags":
+            self.tag_panel.load_drop(paths, mode == "folder")
+        elif mode == "folder":
+            self.studio_mode.set("batch")
+            self.source_folder.set(str(paths[0]))
+            self.source_mode.set("folder")
+            self.switch_studio_mode()
+        else:
+            self.convert_local_files(paths)
+
     def cancel_page_work(self):
+        if getattr(self, "update_cancel", None):
+            self.update_cancel.set()
         if self.preparation_pipe is not None:
             self.preparation_pipe.force_stop()
             self.preparation_pipe = None
@@ -1831,8 +1889,13 @@ class AppleMusicApp(MusicApp):
 
 def main():
     root = tk.Tk()
-    AppleMusicApp(root)
+    app = AppleMusicApp(root)
+    mac_update_ui.acknowledge(root)
     root.mainloop()
+    helper = getattr(app, "update_helper", None)
+    if helper and app.closing:
+        helper.stdin.write(b"Y")
+        helper.stdin.close()
 
 
 if __name__ == "__main__":

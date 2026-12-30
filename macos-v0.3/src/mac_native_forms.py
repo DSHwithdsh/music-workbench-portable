@@ -31,15 +31,12 @@ def primary(key, title, symbol):
 
 
 def settings_rows():
-    rows = [heading("settingsHeading", "设置", "gearshape"), section("路径与工具")]
-    for key, title in (("amdl_root", "AMDL 安装目录"), ("freac", "freaccmd"), ("output", "音乐库位置")):
-        items = [control("label", "", title, width=104), field(key, title), button("browse."+key, "浏览…")]
-        if key == "output":
-            items.append(button("openOutput", "打开所在文件夹"))
-        rows.append(row(*items))
+    rows = [heading("settingsHeading", "设置", "gearshape"), section("存储位置"),
+            row(control("label", "", "音乐库位置", width=104), field("output", "音乐库位置"),
+                button("browse.output", "浏览…"), button("openOutput", "打开所在文件夹"))]
     rows.extend([section("下载与地区"), row(label("并行曲目数"), control("field","workers","并行曲目数",width=45),
                  control("stepper","workersStep","调整并行曲目数"), label("AMDL 商店地区"),
-                 control("field","storefront","商店地区",width=62), primary("save","保存并检查路径","checkmark")),
+                 control("field","storefront","商店地区",width=62), primary("save","保存设置","checkmark")),
                  row(value_label("fieldError", "")), section("解密服务自动化")])
     for key, title in SERVICE_OPTIONS.items():
         if key != "auto_open_service_on_startup":
@@ -72,7 +69,7 @@ def convert_rows(app):
                  primary("startBatch","开始批量转码","play.fill"),tab=0),
              row(value_label("selection","输入文件夹"),tab=0),row(field("source","输入文件夹（包含子目录）"),tab=0),
              row(button("cue","选择 CUE 文件…"),primary("startCue","开始分轨并转码","play.fill"),tab=1),
-             row(value_label("cueHint","选择包含 INDEX 01 的单文件 CUE。"),tab=1),
+             row(value_label("cueHint","选择或拖入包含 INDEX 01 的单文件 CUE。"),tab=1),
              row(table("cueTracks","CUE 音轨",[("音轨",55),("曲名",190),("艺人",130),("起始",82),("时长",82)]),height=162,tab=1)]
     return rows
 
@@ -262,8 +259,8 @@ class NativeForms:
         if event.get("type")=="edit":
             self.edit(page,key,event.get("value"))
         elif event.get("type")=="action":
-            if key.startswith("browse.") and key[7:] in ("amdl_root","freac","output"):
-                a.browse_setting(key[7:])
+            if key == "browse.output":
+                a.browse_library()
             elif page == "convert" and key == "commitPreset":
                 self.commit_preset(event.get("value"))
             elif page == "settings" and key in UPDATE_ACTIONS:
@@ -324,7 +321,8 @@ def verify_native_forms(app,report):
     try:
         settings = visit("settings")
         assert settings["classes"]["workersStep"] == "NSStepper"
-        assert settings["classes"]["amdl_root"] == "NSTextField"
+        assert settings["classes"]["output"] == "NSTextField"
+        assert not {"freac", "amdl_root"}.intersection(settings["classes"])
         assert settings["classes"]["layout"] == "NSPopUpButton"
         assert settings["classes"][automation] == "NSButton"
         assert native.press("settings","workersStep","edit",7)
@@ -333,10 +331,10 @@ def verify_native_forms(app,report):
         wait_for(root,lambda:app.vars["storefront"].get()=="gb","Storefront did not update the model")
         assert native.press("settings",automation,"edit",not enabled)
         wait_for(root,lambda:app.automation_vars[automation].get()!=enabled,"Native automation checkbox failed")
-        with patch.object(app,"browse_setting") as choose:
+        with patch.object(app,"browse_library") as choose:
             assert native.press("settings","browse.output")
             wait_for(root,lambda:choose.called,"Browse did not reach the directory chooser")
-            choose.assert_called_once_with("output")
+            choose.assert_called_once_with()
         for theme in ("light","dark"):
             capture("settings",theme)
 

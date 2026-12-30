@@ -402,12 +402,118 @@ class IntegrationTests(unittest.TestCase):
             suffix += 1
         return Pipeline(dataclasses.replace(self.settings, output=str(output)))
 
+    def test_staging_receipt_does_not_skip_a_download(self):
+        from music_core import file_hash
+        pipe = self.pipeline("staging-history")
+        url = "https://music.apple.com/cn/song/test/190035"
+        path = Path(pipe.settings.output) / ".staging" / "pending.m4a"
+        path.parent.mkdir(parents=True)
+        shutil.copy2(self.track, path)
+        old = {"url": url, "verified": [{"path": str(path), "sha256": file_hash(path)}]}
+        pipe.report_path.write_text(json.dumps({"downloads": [dict(old, status="完成"), old]}), encoding="utf8")
+        self.assertEqual([i["url"] for i in pipe.prepare_downloads([url])], [url])
+        self.assertFalse(pipe.downloads)
+
+    def test_legacy_mono_aac_is_not_a_256k_receipt(self):
+        pipe = self.pipeline("legacy")
+        mono = self.base / "单声道.wav"
+        self.ff("-f", "lavfi", "-i", "sine=frequency=720:duration=2", "-ac", "1", mono)
+        # Check recognition without depending on encoder support for 256k mono.
+        from music_core import source_identity, file_hash
+        import freac_engine as engine
+        target = self.base / "legacy.m4a"
+        target.write_bytes(b"unchanged")
+        receipt = target.with_name(target.name + ".amdl.json")
+        identity = source_identity(mono)
+        receipt.write_text(json.dumps({"source": identity, "sha256": file_hash(target),
+                            "spec": {"version": 1, "encoder": "aac", "profile": "AAC-LC 128kbps/channel"}}))
+        with self.assertRaises(FileExistsError):
+            pipe.encode(mono, target, engine.resolve_profile("aac"), engine.DspOptions(),
+                        (pipe.probe(mono), identity), result_id="aac")
+        self.assertEqual(target.read_bytes(), b"unchanged")
+
+    def test_coreaudio_mono_256_uses_supported_encoder_without_downrating(self):
+        from music_tags import mutagen
+        pipe = self.pipeline("mono-coreaudio")
+        pipe.settings.aac_encoder = "coreaudio"
+        mono = self.base / "单声道 CoreAudio.wav"
+        self.ff("-f", "lavfi", "-i", "anoisesrc=seed=421:r=48000:d=4:a=0.12", "-ac", "1", mono)
+        with patch.object(pipe, "run_process", wraps=pipe.run_process) as run:
+            result = pipe.transcode(mono, "aac_256")
+        self.assertEqual(result.status, "完成", result.detail)
+        self.assertTrue(any("256k" in call.args[0] and call.args[0][0] == pipe.settings.ffmpeg
+                            for call in run.call_args_list))
+        out = Path(result.output)
+        info = pipe.probe(out)
+        self.assertIn(info.layout, ("mono", "1 channels"))
+        self.assertEqual((info.codec, info.profile, info.rate), ("aac", "LC", 48000))
+        self.assertGreater(mutagen.File(out).info.bitrate, 200000)
+
+    def test_mono_aac_does_not_publish_clamped_320k_as_requested(self):
+        pipe = self.pipeline("mono-limit")
+        mono = self.base / "单声道 48k.wav"
+        self.ff("-f", "lavfi", "-i", "sine=sample_rate=48000:duration=1", "-ac", "1", mono)
+        result = pipe.transcode(mono, "aac_320")
+        self.assertIn("无法达到 AAC 320", result.detail)
+        self.assertFalse(list(Path(pipe.settings.output).rglob("*.m4a*")))
+
+    def test_silent_child_times_out_and_next_command_runs(self):
+        pipe = self.pipeline("deadline")
+        pipe.process_timeout = 1
+        from music_core import ProcessInterrupted
+        with self.assertRaisesRegex(ProcessInterrupted, "超时"):
+            pipe.run_process([pipe.settings.ffmpeg, "-nostdin", "-v", "error", "-re", "-f", "lavfi",
+                              "-i", "anullsrc", "-t", "15", "-f", "null", "-"], stream=True)
+        pipe.process_timeout = 30
+        self.assertEqual(pipe.run_process([pipe.settings.ffmpeg, "-version"])[0], 0)
+
+    def test_orphan_receipt_and_exclusive_publication(self):
+        import music_core
+        pipe = self.pipeline("receipt race")
+        dest = Path(pipe.settings.output) / "FLAC" / "测试标题.flac"
+        dest.parent.mkdir(parents=True)
+        receipt = dest.with_name(dest.name + ".amdl.json")
+        receipt.write_bytes(b"external")
+        self.assertEqual(pipe.transcode(self.track, "flac").status, "失败")
+        self.assertEqual(receipt.read_bytes(), b"external")
+        self.assertFalse(dest.exists())
+        receipt.unlink()
+        publish = music_core.rename_new
+        def competing_write(source, target):
+            if target == receipt:
+                receipt.write_bytes(b"other writer")
+            return publish(source, target)
+        with patch("music_core.rename_new", side_effect=competing_write):
+            self.assertEqual(pipe.transcode(self.track, "flac").status, "失败")
+        self.assertFalse(dest.exists())
+        self.assertEqual(receipt.read_bytes(), b"other writer")
+        receipt.unlink()
+        def edit_in_place(source, target):
+            if target == receipt:
+                dest.write_bytes(b"external replacement")
+                raise FileExistsError("conflict")
+            return publish(source, target)
+        with patch("music_core.rename_new", side_effect=edit_in_place):
+            self.assertEqual(pipe.transcode(self.track, "flac").status, "失败")
+        self.assertEqual(dest.read_bytes(), b"external replacement")
+
+    def test_scan_skips_hidden_staging_and_preserves_special_names(self):
+        tmp = self.base / "中文 & [卷] #"
+        tmp.mkdir()
+        visible = tmp / "题目 & [01] #.flac"
+        visible.touch()
+        (tmp / "._bad.flac").touch()
+        (tmp / ".cache").mkdir()
+        (tmp / ".cache/test.flac").touch()
+        self.assertEqual(scan_folder(tmp, self.base / "out"), [visible])
+
     def test_real_alac_to_flac_and_aac_metadata_and_resume(self):
         pipe = self.pipeline("roundtrip")
         pipe.convert([self.track], self.source.parent.parent, ("flac", "aac"))
         self.assertEqual([r.status for r in pipe.results], ["完成", "完成"], [r.detail for r in pipe.results])
         for result in pipe.results:
             output = Path(result.output)
+            self.assertEqual(output.stem, "测试标题")
             self.assertTrue(output.with_suffix(".lrc").is_file())
             _, info = pipe.run_process([pipe.settings.ffmpeg, "-hide_banner", "-i", output])
             for text in ("测试标题", "测试艺人", "测试专辑", "测试歌词", "attached pic"):
@@ -475,6 +581,55 @@ class IntegrationTests(unittest.TestCase):
         pipe.convert([broken], self.source, ("flac",))
         self.assertEqual(pipe.results[-1].status, "失败")
 
+    def test_shared_title_keeps_both_tracks(self):
+        first = self.base / "01. 前奏.m4a"
+        second = self.base / "02. 前奏.m4a"
+        for path in (first, second):
+            shutil.copyfile(self.track, path)
+        pipe = self.pipeline("shared-title")
+        pipe.convert([first, second], self.base, ("flac",))
+        self.assertEqual({Path(r.output).name for r in pipe.results}, {"测试标题.flac", "测试标题 (2).flac"})
+        again = Pipeline(pipe.settings)
+        again.convert([second, first], self.base, ("flac",))
+        self.assertEqual([r.status for r in again.results], ["已验证并跳过"] * 2)
+
+    def test_036_filename_is_reused_only_with_a_matching_verified_receipt(self):
+        pipe = self.pipeline("legacy-names")
+        result = pipe.transcode(self.track, "flac")
+        self.assertEqual(result.status, "完成", result.detail)
+        current = Path(result.output)
+        old = current.with_name(self.track.with_suffix(".flac").name)
+        current.rename(old)
+        current.with_name(current.name+".amdl.json").rename(old.with_name(old.name+".amdl.json"))
+        repeat = Pipeline(pipe.settings).transcode(self.track, "flac")
+        self.assertEqual((repeat.status, Path(repeat.output)), ("已验证并跳过", old))
+        self.assertFalse(current.exists())
+        old.write_bytes(b"changed")
+        self.assertEqual(Pipeline(pipe.settings).transcode(self.track, "flac").status, "失败")
+        self.assertEqual(old.read_bytes(), b"changed")
+        self.assertFalse(current.exists())
+        another = self.base / self.track.name
+        shutil.copyfile(self.track, another)
+        other = Pipeline(pipe.settings).transcode(another, "flac")
+        self.assertEqual((other.status, Path(other.output)), ("完成", current))
+        self.assertEqual(old.read_bytes(), b"changed")
+
+    def test_long_unicode_title_and_receipt_fit_on_disk(self):
+        from mutagen.mp4 import MP4
+        path = self.base / "长标题.m4a"
+        shutil.copyfile(self.track, path)
+        original = "钢琴🎹" * 70
+        track = MP4(path)
+        track["©nam"] = [original]
+        track.save()
+        pipe = self.pipeline("long-title")
+        result = pipe.transcode(path, "flac")
+        self.assertEqual(result.status, "完成", result.detail)
+        target = Path(result.output)
+        self.assertTrue(target.stem and original.startswith(target.stem))
+        self.assertTrue(target.with_name(target.name+".amdl.json").is_file())
+        self.assertEqual(Pipeline(pipe.settings).transcode(path, "flac").status, "已验证并跳过")
+
     def test_collision_detected_before_encoding(self):
         other = self.track.with_suffix(".flac")
         shutil.copyfile(self.track, other)
@@ -541,7 +696,7 @@ class IntegrationTests(unittest.TestCase):
                         base = root / profile if layout == "legacy_task" or len(presets) > 1 else root
                         album = {"artist_album": Path("测试艺人/测试专辑"), "flat_album": Path("测试艺人 - 测试专辑"),
                                  "flat": Path(), "legacy_task": Path(pipe.id, "001", "Disc 1")}[layout]
-                        name = self.track.with_suffix(".flac" if result.preset == "flac" else ".m4a").name
+                        name = "测试标题" + Path(result.output).suffix if presets else self.track.name
                         target = base / album / name
                         self.assertEqual(Path(result.output), target)
                         self.assertTrue(target.is_file())

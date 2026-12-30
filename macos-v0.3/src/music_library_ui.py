@@ -92,6 +92,7 @@ class LibraryBrowser(ttk.Frame):
             ("播放 / 暂停试听", self.preview_selected),
             ("打开所在文件夹（定位文件）", self.reveal_selected), None,
             ("在「标签与歌词」中编辑", lambda: app.edit_local_files(self.selected_paths())),
+            ("发送到 Navidrome…", lambda: app.extensions.send_tracks(self.selected_paths())),
             ("发送到「本地转码」", lambda: app.convert_local_files(self.selected_paths())), None,
             ("复制完整文件路径", lambda: app.copy_lines(self.selected_paths())),
             ("复制所在文件夹路径", lambda: app.copy_folders(self.selected_paths())),
@@ -102,6 +103,7 @@ class LibraryBrowser(ttk.Frame):
             ("复制专辑文件夹路径", lambda: app.copy_folders(self.selected_paths())),
             ("复制完整文件路径", lambda: app.copy_lines(self.selected_paths())),
             ("在「标签与歌词」中批量编辑整专", lambda: app.edit_local_files(self.selected_paths())),
+            ("发送到 Navidrome…", lambda: app.extensions.send_tracks(self.selected_paths())),
             ("发送到「本地转码」", lambda: app.convert_local_files(self.selected_paths()))], select=self.select_card)
         for var in (self.query, self.artist, self.fmt):
             var.trace_add("write", lambda *_: self.schedule_render())
