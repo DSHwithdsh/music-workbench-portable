@@ -160,6 +160,11 @@ def prepare(app, pkg, cancel, progress):
             check(cancel)
             validate(stage / "MusicWorkbench.app", pkg.version)
             check(cancel)
+            try:
+                run(app / "Contents/MacOS/UpdateHelper", "--check", app, stage)
+            except (OSError, subprocess.SubprocessError) as error:
+                raise ValueError("无法核对应用文件。请保留原件，检查应用包内是否有额外文件。") from error
+            check(cancel)
             return stage
         except BaseException:
             shutil.rmtree(stage, ignore_errors=True)

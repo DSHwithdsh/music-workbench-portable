@@ -1,6 +1,7 @@
 // The exFAT-friendly outer app holds a signed runtime on a read-only disk image.
 #import <AppKit/AppKit.h>
 #import <Security/Security.h>
+#import "native_update_record.h"
 #include <fcntl.h>
 #include <limits.h>
 #include <spawn.h>
@@ -224,6 +225,56 @@ static void startMonitor(NSString *launcher, NSString *state, NSString *identity
     if (status) fail(@"无法启动工作台磁盘映像管理进程。");
 }
 
+// Before touching the runtime image, gate a normal launch on any unfinished
+// update. A GUI started by the live installer is the sole exception.
+static void recoverIfNeeded(NSString *launcher, BOOL interactive) {
+    NSString *bundle=launcher.stringByDeletingLastPathComponent.stringByDeletingLastPathComponent.stringByDeletingLastPathComponent;
+    NSString *root=NSProcessInfo.processInfo.environment[@"MUSIC_WORKBENCH_ROOT"] ?:
+        [NSHomeDirectory() stringByAppendingPathComponent:@"Library/Application Support/MusicWorkbenchMac-v0.2"];
+    root=root.stringByExpandingTildeInPath;
+    char resolved[PATH_MAX];
+    if (realpath(bundle.fileSystemRepresentation,resolved))
+        bundle=[NSFileManager.defaultManager stringWithFileSystemRepresentation:resolved length:strlen(resolved)];
+    NSString *app=recoveryTarget(bundle,root);
+    if (!app) return;
+    NSString *key=updateKey(app,root);
+    NSDictionary *record=readPending([key stringByAppendingString:@".pending"]);
+    if (![record[@"app"] isEqual:app]) fail(@"更新记录损坏。请保留应用和备份，暂时不要覆盖安装。");
+    int check=updateLock(key);
+    if (check<0) {
+        if (errno==EWOULDBLOCK && [app isEqual:bundle] &&
+            [record[@"token"] isEqual:NSProcessInfo.processInfo.environment[@"MUSIC_WORKBENCH_RESTART_TOKEN"]]) return;
+        fail(@"更新正在进行或无法锁定更新记录，请稍后重试。");
+    }
+    close(check);
+    if (!interactive) fail(@"上次更新未完成。请从访达打开工作台并确认恢复。");
+    for (NSRunningApplication *other in [NSRunningApplication runningApplicationsWithBundleIdentifier:
+                                          @"io.github.dshwithdsh.musicworkbench"]) {
+        if (other.processIdentifier!=getpid() && [other.bundleURL.URLByResolvingSymlinksInPath.path isEqual:app])
+            fail(@"请先退出正在运行的工作台，再重新打开以恢复更新。");
+    }
+    [NSApplication sharedApplication];
+    NSAlert *alert=[NSAlert new];
+    alert.messageText=@"恢复未完成的更新";
+    alert.informativeText=@"上次更新意外中断。要核对应用和备份，恢复并打开旧版吗？配置和音乐库会保留。选择取消将退出，稍后可以再试。";
+    [alert addButtonWithTitle:@"恢复并打开"];
+    [alert addButtonWithTitle:@"取消"];
+    if ([alert runModal]!=NSAlertFirstButtonReturn) exit(0);
+    NSTask *task=[NSTask new];
+    task.executableURL=[NSURL fileURLWithPath:[launcher.stringByDeletingLastPathComponent stringByAppendingPathComponent:@"UpdateHelper"]];
+    task.arguments=@[@"--recover",app,root];
+    if (![task launchAndReturnError:NULL]) fail(@"无法启动恢复助手，请保留应用和备份。");
+    [task waitUntilExit];
+    if (task.terminationStatus!=0)
+        fail(@"应用或备份无法核对，或文件仍被占用。请保留文件，关闭占用程序后再试。");
+    NSString *entry=[app stringByAppendingPathComponent:@"Contents/MacOS/MusicWorkbench"];
+    unsetenv("MUSIC_WORKBENCH_RESTART_TOKEN");
+    setenv("MUSIC_WORKBENCH_UPDATE_FAILED","1",1);
+    execl(entry.fileSystemRepresentation,entry.fileSystemRepresentation,(char *)NULL);
+    fail(@"旧版已恢复，请重新打开工作台。");
+}
+
+
 int main(int argc, char **argv) {
     @autoreleasepool {
         @try {
@@ -233,6 +284,8 @@ int main(int argc, char **argv) {
             }
             NSBundle *outer = NSBundle.mainBundle;
             NSString *launcher = outer.executableURL.URLByResolvingSymlinksInPath.path;
+            BOOL openWindow = argc == 1 || (argc == 2 && strncmp(argv[1], "-psn_", 5) == 0);
+            if (launcher) recoverIfNeeded(launcher,openWindow);
             NSString *image = [[outer.resourceURL URLByAppendingPathComponent:@"WorkbenchRuntime.dmg"] path];
             NSString *uuid = outer.infoDictionary[@"MusicWorkbenchRuntimeID"];
             NSString *cdhash = outer.infoDictionary[@"MusicWorkbenchRuntimeCDHash"];
@@ -258,7 +311,6 @@ int main(int argc, char **argv) {
             NSString *identity = mountIdentity(mount);
             BOOL fresh = !identity;
             unsetenv("MUSIC_WORKBENCH_REOPEN_FD");
-            BOOL openWindow = argc == 1 || (argc == 2 && strncmp(argv[1], "-psn_", 5) == 0);
             BOOL testWindow = argc > 1 && strcmp(argv[1], "--gui-smoke") == 0;
             @try {
                 if (fresh) {

@@ -31,7 +31,7 @@ def exercise(folder, fail):
         for bundle, script in ((app, 'touch "$MUSIC_WORKBENCH_ROOT/old-started"'),
                                (new, 'exit 1' if fail else
                                 'touch "$MUSIC_WORKBENCH_ROOT/.ready-$MUSIC_WORKBENCH_RESTART_TOKEN"\nsleep 1')):
-            (bundle / exe).parent.mkdir(parents=True)
+            fixture_bundle(bundle, 1 if bundle == app else 2)
             (bundle / exe).write_text("#!/bin/sh\n" + script + "\n")
             (bundle / exe).chmod(0o755)
         original = (app / exe).read_bytes()
@@ -41,6 +41,7 @@ def exercise(folder, fail):
         ret = subprocess.run([sys.argv[1],app,stage,root,str(parent.pid)], input=b"Y",
                              env=dict(os.environ,MUSIC_WORKBENCH_ROOT=temp),timeout=35)
         assert ret.returncode == (12 if fail else 0), ret
+        assert not list(root.glob(".mwb-update-*.pending"))
         assert (app / exe).read_bytes() == (original if fail else replacement)
         assert (root / "settings.json").read_text() == "fixture"
         if fail:
@@ -52,7 +53,7 @@ def exercise(folder, fail):
         print("rollback" if fail else "install", folder, "passed", flush=True)
 
 
-def bundle(path, generation):
+def fixture_bundle(path, generation):
     mac = path / "Contents/MacOS"
     mac.mkdir(parents=True)
     for relative in ["Info.plist", "Resources/WorkbenchRuntime.dmg", "MacOS/UpdateHelper", "_CodeSignature/CodeResources"]:
@@ -68,14 +69,14 @@ def retention(folder):
     with sandbox(folder) as temp:
         root = Path(temp)
         app = root / "工作 台.app"
-        bundle(app, 1)
+        fixture_bundle(app, 1)
         before = root / ".mwb-update-other"
         before.mkdir()
         foreign = before / "unrelated.txt"
         foreign.write_text("keep")
         def advance(version):
             stage = root / f".mwb-update-{version}"
-            bundle(stage / "MusicWorkbench.app", version)
+            fixture_bundle(stage / "MusicWorkbench.app", version)
             parent = subprocess.Popen(["/usr/bin/true"])
             parent.wait()
             args = [sys.argv[1], app, stage, root, str(parent.pid)]

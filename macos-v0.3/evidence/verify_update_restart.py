@@ -51,6 +51,53 @@ def close_restarted_fixture(app):
     raise AssertionError("Updated test instance did not release the runtime image")
 
 
+def check_new_helper(root, previous, candidate):
+    """Separate rehearsal for updates initiated by 0.4.3, on real signed bundles."""
+    state = root / "recovery-state"
+    state.mkdir()
+    (state / ".release-notices").mkdir()
+    (state / ".release-notices/no-auto-check").touch()
+    (state / "settings.json").write_text('{"output":"recover-this"}')
+    temp = Path(tempfile.mkdtemp(dir=candidate.parent, prefix="恢复升级 # ")).resolve()
+    app, stage = temp / "MusicWorkbench.app", temp / ".mwb-update-candidate"
+    stage.mkdir()
+    new = stage / "MusicWorkbench.app"
+    for source, target in ((previous, app), (candidate, new)):
+        subprocess.run(["ditto", source, target], check=True)
+    env = dict(os.environ, MUSIC_WORKBENCH_ROOT=str(state))
+    helper = candidate / "Contents/MacOS/UpdateHelper"
+    subprocess.run([helper, "--check", app, stage], check=True, env=env)
+    fixture = state / "stop-after-swap"
+    subprocess.run(["xcrun", "clang", "-arch", "arm64", "-fobjc-arc", "-O2", "-DMW_UPDATE_TEST",
+                    Path(__file__).resolve().parents[1] / "native_update.m", "-framework", "Foundation",
+                    "-o", fixture], check=True)
+    parent = subprocess.Popen(["/usr/bin/true"])
+    parent.wait()
+    args = [app, stage, state, str(parent.pid)]
+    interrupted = subprocess.run([fixture, *args], input=b"Y", env=dict(env, MW_STOP_AT="installed"), timeout=90)
+    assert interrupted.returncode == 77
+    pending, = state.glob(".mwb-update-*.pending")
+    initial = pending.read_bytes()
+    report = state / "unexpected.json"
+    blocked = subprocess.run([app / "Contents/MacOS/MusicWorkbench", "--offline-self-test", report],
+                             env=env, capture_output=True, timeout=35)
+    assert blocked.returncode == 1 and "上次更新未完成" in blocked.stderr.decode(errors="replace"), blocked.returncode
+    assert not report.exists() and pending.read_bytes() == initial
+    # The stop hook exists solely in the throwaway fixture. From here on, run the DMG binaries.
+    subprocess.run([helper, "--recover", app, state], check=True, env=env, timeout=90)
+    assert not pending.exists()
+    mac_update.validate(app, "0.4.1")
+    mac_update.validate(new, "0.4.3")
+    subprocess.run([helper, *args], input=b"Y", env=env, check=True, timeout=150,
+                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    mac_update.validate(app, "0.4.3")
+    assert not pending.exists() and len(list(state.glob(".mwb-update-*.plist"))) == 1
+    assert json.loads((state / "settings.json").read_text())["output"] == "recover-this"
+    close_restarted_fixture(app)
+    print("Mac 0.4.3 packaged launcher gate, verified recovery, same-version retry and GUI acknowledgement passed")
+
+
+
 def main(stack):
     assert os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted"
     root = Path(tempfile.mkdtemp(prefix="更新 演练 # ", dir=os.environ["RUNNER_TEMP"])).resolve()
@@ -140,6 +187,7 @@ def main(stack):
     if migration:
         verify_extension_upgrade.after(migration)
     print("Mac 0.4.1 to 0.4.3 via previous updater, GUI acknowledgement, settings and music verified")
+    check_new_helper(root, backup, app)
 
 
 if __name__ == "__main__":

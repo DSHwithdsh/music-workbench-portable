@@ -51,7 +51,7 @@ def main(archive, digest):
     with tempfile.TemporaryDirectory(dir='/private/tmp', prefix='mwb-portable-') as tmp:
         work = Path(tmp).resolve()
         (work / 'build').mkdir()
-        for name in ('launcher.m', 'native_update.m'):
+        for name in ('launcher.m', 'native_update.m', 'native_update_record.h'):
             shutil.copyfile(BASE / name, work / name)
         stage = work / 'stage'
         stage.mkdir()

@@ -4,7 +4,7 @@
 #include <signal.h>
 #include <fcntl.h>
 #include <sys/file.h>
-#import <CommonCrypto/CommonDigest.h>
+#import "native_update_record.h"
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -27,22 +27,6 @@ static BOOL moveNew(NSString *a, NSString *b) {
     perror("reserved move");
     if (same(b,placeholder)) rmdir(dst);
     return NO;
-}
-
-static NSString *hexDigest(CC_SHA256_CTX *hash) {
-    unsigned char bytes[CC_SHA256_DIGEST_LENGTH];
-    CC_SHA256_Final(bytes,hash);
-    NSMutableString *hex = [NSMutableString new];
-    for (size_t i=0;i<sizeof(bytes);++i) [hex appendFormat:@"%02x",bytes[i]];
-    return hex;
-}
-
-static NSString *installID(NSString *app) {
-    NSData *path = [app.precomposedStringWithCanonicalMapping.lowercaseString dataUsingEncoding:NSUTF8StringEncoding];
-    CC_SHA256_CTX hash;
-    CC_SHA256_Init(&hash);
-    CC_SHA256_Update(&hash,path.bytes,(CC_LONG)path.length);
-    return hexDigest(&hash);
 }
 
 // Only the small, signed outer bundle belongs to the updater. Never descend
@@ -167,51 +151,147 @@ static NSTask *launch(NSString *app, NSString *token) {
     if (token) env[@"MUSIC_WORKBENCH_RESTART_TOKEN"] = token;
     else env[@"MUSIC_WORKBENCH_UPDATE_FAILED"] = @"1";
     task.environment = env;
-    return [task launchAndReturnError:nil] ? task : nil;
+    return [task launchAndReturnError:NULL] ? task : nil;
+}
+
+// The lock is held until the new GUI acknowledges startup or a verified
+// rollback finishes. No path is replaced before its recovery record exists.
+static BOOL beginPending(NSString *path, NSDictionary *record) {
+    NSData *body=serializeRecord(record);
+    if (!body || !absent(path)) return NO;
+    NSData *data=serializeRecord(@{@"body":body,@"sha256":digestData(body)});
+    NSString *tmp=[path stringByAppendingFormat:@".%@", NSUUID.UUID.UUIDString];
+    int fd=open(tmp.fileSystemRepresentation,O_WRONLY|O_CREAT|O_EXCL|O_NOFOLLOW|O_CLOEXEC,0600);
+    if (fd<0) return NO;
+    BOOL ok=data && data.length<=32768 && write(fd,data.bytes,data.length)==(ssize_t)data.length && !fsync(fd);
+    close(fd);
+    if (ok && renamex_np(tmp.fileSystemRepresentation,path.fileSystemRepresentation,RENAME_EXCL)) {
+        // Some exFAT drivers lack exclusive rename. Never overwrite another record.
+        ok=(errno==ENOTSUP || errno==EINVAL || errno==ENOSYS) &&
+            [data writeToFile:path options:NSDataWritingWithoutOverwriting error:NULL];
+    }
+    unlink(tmp.fileSystemRepresentation);
+    return ok && [readPending(path) isEqual:record];
+}
+
+static BOOL finishPending(NSString *path, NSDictionary *record) {
+    return [readPending(path) isEqual:record] && !unlink(path.fileSystemRepresentation);
+}
+
+#ifdef MW_UPDATE_TEST
+static void checkpoint(const char *point) {
+    const char *stop=getenv("MW_STOP_AT");
+    if (stop && !strcmp(point,stop)) _exit(77);
+}
+#define TRY_SWAP (!getenv("MW_TWO_MOVES"))
+#else
+#define checkpoint(point) ((void)0)
+#define TRY_SWAP YES
+#endif
+
+// Recovery consumes only an exact previous bundle. At the non-atomic exFAT
+// gap both copies live in the private staging folder. Neither is discarded.
+static BOOL restore(NSString *app, NSString *pending, NSDictionary *record) {
+    if (!record || ![record[@"app"] isEqual:app] || ![readPending(pending) isEqual:record]) return NO;
+    NSDictionary *before=record[@"before"], *after=record[@"after"];
+    NSDictionary *current=inventory(app);
+    if (![current isEqual:before]) {
+        NSString *stage=[app.stringByDeletingLastPathComponent stringByAppendingPathComponent:record[@"stage"]];
+        NSString *next=[stage stringByAppendingPathComponent:@"MusicWorkbench.app"];
+        NSString *old=[stage stringByAppendingPathComponent:@"previous.app"];
+        struct stat d;
+        if (lstat(stage.fileSystemRepresentation,&d) || !S_ISDIR(d.st_mode) || d.st_uid!=geteuid()) return NO;
+        BOOL swapped=absent(old);
+        if (swapped) old=next;
+        if (![inventory(old) isEqual:before] || !same(stage,d)) return NO;
+        if (absent(app)) {
+            if (swapped || ![inventory(next) isEqual:after] || !moveNew(old,app)) return NO;
+        } else {
+            if (![current isEqual:after]) return NO;
+            if (swapped) {
+                if (renamex_np(app.fileSystemRepresentation,old.fileSystemRepresentation,RENAME_SWAP)) return NO;
+            } else {
+                if (!moveNew(app,next)) return NO;
+                checkpoint("rollback-gap");
+                if (!same(stage,d) || !moveNew(old,app)) return NO;
+            }
+        }
+        checkpoint("restored");
+        if (![inventory(app) isEqual:before]) return NO;
+    }
+    return finishPending(pending,record);
 }
 
 int main(int argc, char **argv) {
     @autoreleasepool {
-        if (argc != 5) return 2;
-        NSString *app = @(argv[1]), *stage = @(argv[2]), *root = @(argv[3]);
-        pid_t parent = atoi(argv[4]);
-        NSString *next = [stage stringByAppendingPathComponent:@"MusicWorkbench.app"];
-        NSString *old = [stage stringByAppendingPathComponent:@"previous.app"];
+#ifdef MW_UPDATE_TEST
+        if (argc==4 && !strcmp(argv[1],"--target")) {
+            NSString *target=recoveryTarget(@(argv[2]),@(argv[3]));
+            if (!target) return 1;
+            puts(target.UTF8String);
+            return 0;
+        }
+#endif
+        if (argc==4 && !strcmp(argv[1],"--check")) {
+            NSString *app=@(argv[2]), *stage=@(argv[3]);
+            return inventory(app) && inventory([stage stringByAppendingPathComponent:@"MusicWorkbench.app"]) ? 0 : 15;
+        }
+        BOOL recovery=argc==4 && !strcmp(argv[1],"--recover");
+        if (!recovery && argc!=5) return 2;
+        NSString *app=@(argv[recovery ? 2 : 1]), *root=@(argv[3]);
+        if (![app.pathExtension isEqual:@"app"] || !app.isAbsolutePath || !root.isAbsolutePath) return 3;
+        NSString *key=updateKey(app,root);
+        NSString *pending=[key stringByAppendingString:@".pending"];
+        int lock=updateLock(key);
+        if (lock<0) return 13;
+        if (recovery) return restore(app,pending,readPending(pending)) ? 0 : 14;
+        // A second update must never replace an unresolved transaction.
+        if (!absent(pending)) return 14;
+        NSString *stage=@(argv[2]);
+        pid_t parent=atoi(argv[4]);
+        NSString *next=[stage stringByAppendingPathComponent:@"MusicWorkbench.app"];
+        NSString *old=[stage stringByAppendingPathComponent:@"previous.app"];
         struct stat a,b,d;
-        if (parent <= 1 || ![app.pathExtension isEqual:@"app"] ||
-            ![stage.stringByDeletingLastPathComponent isEqual:app.stringByDeletingLastPathComponent] ||
-            ![stage.lastPathComponent hasPrefix:@".mwb-update-"] ||
-            !app.isAbsolutePath || !root.isAbsolutePath || !stage.isAbsolutePath ||
-            lstat(stage.fileSystemRepresentation,&d) || !S_ISDIR(d.st_mode) ||
+        if (parent<=1 || ![stage.stringByDeletingLastPathComponent isEqual:app.stringByDeletingLastPathComponent] ||
+            !validStageName(stage.lastPathComponent) || !absent(old) ||
+            lstat(stage.fileSystemRepresentation,&d) || !S_ISDIR(d.st_mode) || d.st_uid!=geteuid() ||
             lstat(app.fileSystemRepresentation,&a) || !S_ISDIR(a.st_mode) ||
             lstat(next.fileSystemRepresentation,&b) || !S_ISDIR(b.st_mode) || a.st_dev!=b.st_dev) return 3;
-        NSString *key=[root stringByAppendingPathComponent:[@".mwb-update-" stringByAppendingString:installID(app)]];
-        int lock=open([key stringByAppendingString:@".lock"].fileSystemRepresentation,
-                      O_RDWR|O_CREAT|O_NOFOLLOW|O_CLOEXEC,0600);
-        if (lock<0 || flock(lock,LOCK_EX|LOCK_NB)) return 13;
-        // The GUI sends permission only after safe shutdown has completed.
-        if (getchar() != 'Y') return 4;
-        for (int i=0; i<600 && kill(parent,0)==0; ++i) usleep(100000);
-        if (kill(parent,0)==0 || !same(app,a) || !same(next,b)) return 5;
-        NSDictionary *before=inventory(app);
-        BOOL swapped = renamex_np(app.fileSystemRepresentation,next.fileSystemRepresentation,RENAME_SWAP)==0;
-        if (swapped) old = next;
+        if (getchar()!='Y') return 4;
+        for (int i=0;i<600 && kill(parent,0)==0;++i) usleep(100000);
+        if (kill(parent,0)==0 || !same(app,a) || !same(stage,d) || !same(next,b)) return 5;
+        NSDictionary *before=inventory(app), *after=inventory(next);
+        NSString *token=NSUUID.UUID.UUIDString;
+        if (!before || !after || !same(stage,d) || !same(app,a) || !same(next,b)) return 15;
+        NSDictionary *record=@{@"schema":@1,@"app":app,@"stage":stage.lastPathComponent,
+                               @"before":before,@"after":after,@"token":token};
+        if (!beginPending(pending,record)) return 15;
+        checkpoint("prepared");
+        BOOL swapped=TRY_SWAP && !renamex_np(app.fileSystemRepresentation,next.fileSystemRepresentation,RENAME_SWAP);
+        if (swapped) old=next;
         else {
-            if (!moveNew(app,old)) { launch(app,nil); return 6; }
+            if (!moveNew(app,old)) {
+                if (restore(app,pending,record)) launch(app,nil);
+                return 6;
+            }
+            checkpoint("install-gap");
             if (!moveNew(next,app)) {
-                if (same(old,a) && moveNew(old,app)) launch(app,nil);
+                if (restore(app,pending,record)) launch(app,nil);
                 return 7;
             }
         }
-        NSString *token = NSUUID.UUID.UUIDString;
-        NSString *marker = [root stringByAppendingPathComponent:[@".ready-" stringByAppendingString:token]];
-        NSFileManager *fm = NSFileManager.defaultManager;
-        NSTask *child = launch(app,token);
-        for (int i=0; i<900 && child.running; ++i) {
-            if ([fm fileExistsAtPath:marker]) {
-                [fm removeItemAtPath:marker error:nil];
-                if (same(old,a) && same(stage,d))
-                    retainPrevious(app,stage,old,[key stringByAppendingString:@".plist"],before);
+        checkpoint("installed");
+        if (!same(stage,d) || ![inventory(app) isEqual:after]) return 9;
+        NSString *marker=[root stringByAppendingPathComponent:[@".ready-" stringByAppendingString:token]];
+        NSTask *child=launch(app,token);
+        for (int i=0;i<900 && child.running;++i) {
+            if (!absent(marker)) {
+                struct stat ready;
+                if (lstat(marker.fileSystemRepresentation,&ready) || !S_ISREG(ready.st_mode) ||
+                    ready.st_nlink!=1 || ready.st_uid!=geteuid() || ready.st_size) return 9;
+                unlink(marker.fileSystemRepresentation);
+                if (!same(stage,d) || ![inventory(app) isEqual:after] || !finishPending(pending,record)) return 9;
+                retainPrevious(app,stage,old,[key stringByAppendingString:@".plist"],before);
                 return 0;
             }
             usleep(100000);
@@ -221,10 +301,7 @@ int main(int argc, char **argv) {
             for (int i=0;i<50 && child.running;++i) usleep(100000);
             if (child.running) return 8;
         }
-        if (!same(old,a) || !same(app,b)) return 9;
-        if (swapped) {
-            if (renamex_np(app.fileSystemRepresentation,old.fileSystemRepresentation,RENAME_SWAP)) return 10;
-        } else if (!moveNew(app,next) || !moveNew(old,app)) return 11;
+        if (!same(stage,d) || !restore(app,pending,record)) return 9;
         launch(app,nil);
         return 12;
     }
