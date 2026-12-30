@@ -59,7 +59,7 @@ def main():
                 time.sleep(.05)
             assert store.base.exists() == bool(args.disabled_package)
             assert not store.active() and not store.on_archive(app)
-            assert not any(name in sys.modules for name in ("nd_api","nd_files","nd_engine","nd_worker"))
+            assert not any(name in sys.modules for name in ("nd_api","nd_files","nd_engine","nd_worker","nd_mix","nd_ai"))
         finally:
             root.destroy()
         assert not any(events.values()) and not errors, (events, errors)

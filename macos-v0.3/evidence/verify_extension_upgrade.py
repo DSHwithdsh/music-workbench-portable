@@ -1,4 +1,4 @@
-"""Upgrade the real 1.0.0 installation in place and check the new grant boundary.
+"""Upgrade the real 1.1.0 installation in place and check the new grant boundary.
 
 The old and new desktop workers come from the DMGs used in verify_update_restart.
 Only an isolated loopback server, disposable Keychain and synthetic FLAC are used.
@@ -26,7 +26,7 @@ def approved_fixture(root, previous, candidate, store):
     from contextlib import ExitStack
     with ExitStack() as mounts:
         trusted = []
-        for version,app in (("0.4.0",previous), ("0.4.1",candidate)):
+        for version,app in (("0.4.1",previous), ("0.4.3",candidate)):
             mac_update.validate(app, version)
             directory = root/("runtime-"+version)
             directory.mkdir()
@@ -40,7 +40,7 @@ def before(stack, legacy, root, state, app, release, binary):
     # Load the prior host before the shared client fixture adds today's source path.
     import extension_host as previous
     assert Path(previous.__file__).parent == legacy
-    assert previous.NAVIDROME["version"] == "1.0.0"
+    assert previous.NAVIDROME["version"] == "1.1.0"
     from verify_navidrome import Client, Server, encode, digest
     server = stack.enter_context(Server(binary, root/"previous-server"))
     item, = [a for a in release["verified_public_assets"] if a["name"] == previous.NAME]
@@ -87,7 +87,7 @@ def before(stack, legacy, root, state, app, release, binary):
              if f.is_file() and f.name != "worker.lock"}
     assert any(name.endswith("connection.json") for name in files)
     assert any(name.endswith(".sqlite") for name in files)
-    print("PASS released 0.4.0 worker with 1.0.0, encrypted connection and paused FLAC", flush=True)
+    print("PASS released 0.4.1 worker with 1.1.0, encrypted connection and paused FLAC", flush=True)
     return dict(control=str(control), protected=protected, old=item["sha256"], files=files, key=key, job=waiting["id"], song=digest(song),
                 state=str(state), app=str(app), music=str(server.music))
 
@@ -101,8 +101,8 @@ def after(context):
 def verify(data):
     from verify_navidrome import Client, digest
     import extension_host as current
-    assert current.NAVIDROME["version"] == "1.1.0"
-    assert current.app_updater.APP_VERSION == "0.4.1"
+    assert current.NAVIDROME["version"] == "1.2.0"
+    assert current.app_updater.APP_VERSION == "0.4.3"
     state = Path(data["state"])
     store = current.Store(state)
     package = (Path("dist")/current.NAME).read_bytes()
@@ -171,6 +171,7 @@ def verify(data):
         assert not client.call("assistant", action="local", profile=key)["paired"]
         assert not client.call("sync", action="status", profile=key)["bound"]
         assert not client.call("deploy", action="probe")["owned"]
+        assert not client.call("mix", profile=key, action="info")["configured"]
         assert not list(Path(data["music"]).rglob("*.flac"))
         client.call("pause", profile=key, value=False)
         row, = client.wait(key, "done")
@@ -182,16 +183,16 @@ def verify(data):
     finally:
         client.close()
     report = dict(app_volume="exFAT" if os.getenv("MW_UPDATE_VOLUME") else "APFS",
-                  from_app="0.4.0", to_app="0.4.1", from_extension="1.0.0", to_extension="1.1.0",
+                  from_app="0.4.1", to_app="0.4.3", from_extension="1.1.0", to_extension="1.2.0",
                   previous=data["old"], current=hashlib.sha256(package).hexdigest(),
                   released_worker=True, candidate_worker=True, old_grant_inactive=True, rollback=True,
                   reauthorization=True, encrypted_state_preserved=True, credential_reuse=True,
                   deny_without_authorization=True, unattended_archive_blocked=True, synthetic_grant="two exact verified runtimes",
                   manual_approval_dialog="not exercised",
                   target_kept=True, paused_queue_kept=True, resumed_once=True, sha256_verified=True,
-                  no_implicit_pairing_or_sync=True, new_management_commands=True)
+                  no_implicit_pairing_or_sync=True, new_management_commands=True, smart_ai_off=True)
     Path("build/reports/extension-upgrade.json").write_text(json.dumps(report, indent=2)+"\n")
-    print("PASS frozen 0.4.1 with 1.1.0, retained credentials, route, queue, resume and new commands")
+    print("PASS frozen 0.4.3 with 1.2.0, retained credentials, route, queue, resume and new commands")
 
 
 if __name__ == "__main__":

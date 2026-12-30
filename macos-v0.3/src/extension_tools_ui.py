@@ -1,12 +1,44 @@
 """Explicit user actions for the optional Mac Navidrome component."""
 
+from ipaddress import IPv4Address, IPv4Network
 from pathlib import Path
+import queue
+import re
+import subprocess
+import threading
 import tkinter as tk
 from tkinter import ttk, messagebox, simpledialog, filedialog
 from urllib.parse import urlsplit
 import webbrowser
 
 from extension_ui import button, table
+
+
+_LAN_RANGES = tuple(map(IPv4Network, ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16")))
+
+
+def lan_addresses(port):
+    """Inspect active local interfaces without contacting a network or changing the listener."""
+    if type(port) is not int or not 1024 <= port <= 65535:
+        raise ValueError("端口无效")
+    info = subprocess.run(["/sbin/ifconfig", "-a"], check=True, capture_output=True, timeout=5)
+    urls = []
+    for record in re.split(r"(?m)(?=^[a-zA-Z][\w.-]*:)", info.stdout.decode("ascii", "ignore")):
+        if not re.match(r"^(?:en|bridge|bond|vlan)\d+:", record):
+            continue
+        flags = re.search(r"<([^>]+)>", record.splitlines()[0])
+        if not flags or not {"UP", "RUNNING"} <= set(flags[1].split(",")):
+            continue
+        if re.search(r"\bstatus:\s*(?!active\b)\S+", record):
+            continue
+        for host in re.findall(r"(?m)^\s+inet\s+(\S+)", record):
+            try:
+                ip = IPv4Address(host)
+            except ValueError:
+                continue
+            if any(ip in network for network in _LAN_RANGES):
+                urls.append(f"http://{ip}:{port}")
+    return list(dict.fromkeys(urls))
 
 
 class Tools:
@@ -47,6 +79,10 @@ class Tools:
                 page = ttk.Frame(self.tabs, padding=self.px(4, 10))
                 self.tabs.add(page, text=label)
                 build(page)
+            from smart_playlist_ui import SmartPage
+            page = ttk.Frame(self.tabs, padding=self.px(4, 10))
+            self.tabs.add(page, text="智能歌单")
+            self.smart = SmartPage(self, page)
             self.status(self.profile["library_name"] + "    ·    " + self.profile["url"])
         top.grab_set()
 
@@ -126,7 +162,7 @@ class Tools:
         else:
             self.correspond(data.get("detail", "正在处理…"), True)
 
-    def request(self, op, callback=None, *, can_cancel=False, **params):
+    def request(self, op, callback=None, *, can_cancel=False, on_failure=None, **params):
         if self.busy:
             return
         self.busy = True
@@ -151,6 +187,8 @@ class Tools:
             if not self.closed:
                 finish()
                 self.status(error, True)
+                if on_failure:
+                    on_failure(error)
 
         succeeded.failure = failed
         if not self.center.call(op, succeeded, **params):
@@ -169,6 +207,13 @@ class Tools:
             self.fields,
             "选择独立的音乐文件夹。可用官方 Apple Silicon 版 tar.gz，留空则自动下载并校验。首次仅本机可访问。",
         )
+        self.address_row = ttk.Frame(page)
+        ttk.Label(self.address_row, text="局域网地址").pack(side="left")
+        self.address = ttk.Combobox(self.address_row, state="disabled", width=22)
+        self.address.pack(side="left", expand=True, fill="x", padx=self.px(10))
+        self.address.bind("<<ComboboxSelected>>", self.select_address)
+        self.copy_address = button(self.address_row, "复制地址", self.copy_lan)
+        self.switch_address = button(self.address_row, "切换地址…", lambda: self.deploy("lan"), pad=self.px(6))
         self.detail = ttk.Label(page, style="Muted.TLabel", justify="left", wraplength=self.px(800))
         self.detail.pack(anchor="w", pady=self.px(6, 10))
         self.meter = ttk.Progressbar(page, maximum=100)
@@ -198,7 +243,10 @@ class Tools:
         if action == "upgrade":
             args["version"] = self.server["offer"]
         if action == "lan":
-            addr = simpledialog.askstring("允许局域网访问", "填写这台 Mac 的局域网 IPv4 地址。仅在可信网络使用。", parent=self.top)
+            chosen = self.address.get()
+            addr = urlsplit(chosen).hostname if chosen in self.lan_urls else None
+            if not addr:
+                addr = simpledialog.askstring("允许局域网访问", "填写这台 Mac 的局域网 IPv4 地址。仅在可信网络使用。", parent=self.top)
             if not addr:
                 return
             args["address"] = addr.strip()
@@ -222,8 +270,80 @@ class Tools:
         self.meter["value"] = 0
         self.request("deploy", self.show_server, can_cancel=action in ("install", "upgrade"), **args)
 
+    def select_address(self, event=None):
+        data = self.server
+        url = self.address.get()
+        selected = url in self.lan_urls and data.get("running") and data.get("owned")
+        active = selected and data["lan"] and url == data["url"]
+        self.copy_address.configure(state="normal" if active else "disabled")
+        switch = selected and data["lan"] and not active
+        self.switch_address.configure(state="normal" if switch else "disabled")
+        if event and selected and not active:
+            self.status("选中的地址尚未启用。确认切换后才会改变监听地址。")
+
+    def copy_lan(self):
+        data, url = self.server, self.address.get()
+        if (self.busy or not data.get("owned") or not data.get("lan") or not data.get("running")
+                or url != data["url"] or url not in self.lan_urls):
+            return
+        try:
+            self.top.clipboard_clear()
+            self.top.clipboard_append(url)
+        except tk.TclError:
+            self.status("无法访问剪贴板，请重试。", True)
+        else:
+            self.status("已复制局域网地址。请仅在可信的局域网内分享。")
+
+    def show_addresses(self, data):
+        self.address_row.pack_forget()
+        self.address.configure(state="disabled", values=())
+        self.address.set("")
+        self.lan_urls = ()
+        self.select_address()
+        if not data["owned"]:
+            return
+        self.address_row.pack(fill="x", before=self.detail, pady=self.px(4))
+        if not data.get("running"):
+            self.address.set("服务已停止，请先启动。")
+            return
+        self.address.set("正在读取本机网络地址…")
+        results = queue.SimpleQueue()
+
+        def read():
+            try:
+                results.put(lan_addresses(data["port"]))
+            except (OSError, subprocess.SubprocessError, KeyError, ValueError):
+                results.put(None)
+
+        def display():
+            if self.closed or self.server is not data:
+                return
+            try:
+                urls = results.get_nowait()
+            except queue.Empty:
+                self.top.after(100, display)
+                return
+            if urls is None:
+                self.address.set("读取失败，请刷新状态。")
+            elif not urls:
+                self.address.set("未找到可用的私网 IPv4 地址，请检查网络后刷新状态。")
+            else:
+                self.lan_urls = tuple(urls)
+                self.address.configure(values=urls, state="readonly")
+                if not data["lan"]:
+                    self.address.set("仅本机访问。选择地址后可点「允许局域网」。")
+                elif data["url"] not in urls:
+                    self.address.set("原地址已失效，请选择新地址后点「切换地址」。")
+                else:
+                    self.address.current(urls.index(data["url"]))
+                self.select_address()
+
+        threading.Thread(target=read, daemon=True).start()
+        self.top.after(100, display)
+
     def show_server(self, data):
         self.server = data
+        self.show_addresses(data)
         self.meter["value"] = 0
         for box in (self.primary, self.secondary):
             for w in box.winfo_children():
@@ -232,8 +352,8 @@ class Tools:
         if owned:
             self.fields.pack_forget()
             self.subtitle.configure(
-                text=f"本机部署   ·   v{data['version']}   ·   {data['url']}   ·   "
-                + ("允许局域网" if data["lan"] else "仅本机")
+                text=f"本机部署   ·   v{data['version']}   ·   "
+                + ("当前监听地址 " if data["lan"] else "本机地址 ") + data["url"]
                 + ("   ·   运行中" if data.get("running") else "   ·   已停止"),
                 style="Success.Muted.TLabel" if data.get("running") else "Muted.TLabel",
             )
@@ -335,7 +455,9 @@ class Tools:
             ("删除歌单", lambda: self.edit_list("delete")),
         ):
             button(lists, label, action, pad=self.px(4))
-        self.hint(page, "统计和搜索按当前曲库查询，歌单属于当前服务器账号。列表最多显示 1000 首。")
+        note = self.line(page, 4)
+        button(note, "选作参考", lambda: self.track_action("seed"), side="right")
+        ttk.Label(note, style="Muted.TLabel", text="歌单属于当前账号。结果最多显示 1000 首，可选中歌曲用于智能歌单。").pack(side="left")
         bar = self.line(page, 6, True)
         for label, action in (
             ("试听", "play"),
@@ -487,6 +609,9 @@ class Tools:
             self.status("请先选择曲目。", True)
             return
         row = self.view["songs"][int(self.tracks.selection()[0])]
+        if action == "seed":
+            self.smart.seed_from_library(row)
+            return
         if action == "play":
             self.request("play", song=row["id"])
             return

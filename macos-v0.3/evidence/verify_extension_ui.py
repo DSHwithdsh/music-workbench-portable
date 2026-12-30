@@ -179,6 +179,25 @@ def exercise(work, server, package, output):
                            for w in widgets(tools.top) if isinstance(w, ttk.Button))
             assert not tools.fields.winfo_manager() and not tools.meter.winfo_manager()
             screenshot("server")
+            # No network changes. Exercise the actual controls with the server state
+            # and interface list supplied by a local fixture, and no system clipboard.
+            assert not tools.address_row.winfo_ismapped()
+            lan_urls = ["http://192.168.5.4:5933", "http://10.1.2.3:5933"]
+            owned = dict(owned=True, running=True, lan=True, port=5933, url=lan_urls[1],
+                         music="合成曲库", program="Navidrome", data="测试数据", backups="备份",
+                         version="0.65.0", deployment="fixture")
+            with patch("extension_tools_ui.lan_addresses", return_value=lan_urls), \
+                 patch.object(tools.top, "clipboard_clear"), patch.object(tools.top, "clipboard_append") as copied:
+                tools.show_server(owned)
+                wait("lan controls", lambda: tools.copy_address.instate(["!disabled"]))
+                click(tools.top, "复制地址")
+                copied.assert_called_once_with(lan_urls[1])
+                tools.address.current(0)
+                tools.address.event_generate("<<ComboboxSelected>>")
+                wait("inactive address", lambda: tools.copy_address.instate(["disabled"]))
+                assert tools.switch_address.instate(["!disabled"])
+                tools.show_server(dict(owned, running=False))
+                assert tools.copy_address.instate(["disabled"])
             tools.close()
             click(c.panel, "曲库管理与同步")
             tools = c.tools_window
@@ -194,6 +213,54 @@ def exercise(work, server, package, output):
                 click(tools.top, "新建")
             wait("create list", lambda: not tools.busy and len(tools.playlists)==1)
             assert tools.playlists[0]["name"] == "合成歌单"
+            assert len(tools.tabs.tabs()) == 6
+            tools.tracks.selection_set("0")
+            click(tools.top, "选作参考")
+            smart = tools.smart
+            wait("smart catalog", lambda: not tools.busy and smart.catalog and smart.visible)
+            assert smart.seeds and not smart.config["configured"] and not smart.use_ai.get()
+            assert tools.tabs.select() == str(smart.page) and smart.visible[0]["title"] == "发送预览"
+            screenshot("smart")
+            click(smart.page, "AI 设置…")
+            def child():
+                return not tools.busy and root.grab_current() not in (None, tools.top)
+            wait("smart preferences", child)
+            settings = root.grab_current()
+            secret, = [w for w in widgets(settings) if isinstance(w, ttk.Entry) and w.cget("show") == "●"]
+            secret.insert(0, "synthetic-placeholder-only")
+            next(w for w in widgets(settings) if isinstance(w, ttk.Checkbutton)).invoke()
+            with patch("smart_playlist_ui.messagebox.askyesno", return_value=False) as confirm:
+                click(settings, "测试接口…")
+                confirm.assert_called_once()
+                assert not tools.busy
+            click(settings, "保存设置")
+            wait("encrypted opt-in config", lambda: not tools.busy and root.grab_current() == tools.top)
+            assert smart.config["web"] and smart.config["provider"] == "deepseek" and "secret" not in smart.config
+            smart.tree.selection_set("0")
+            smart.identify()
+            wait("metadata consent", child)
+            consent = root.grab_current()
+            assert any("2 次请求" in str(w.cget("text")) for w in widgets(consent) if isinstance(w, ttk.Label))
+            click(consent, "取消")
+            assert root.grab_current() == tools.top and not tools.busy and not smart.use_ai.get()
+            smart.set_seeds([])
+            smart.prompt.insert(0, "-现场")
+            click(smart.page, "生成预览")
+            wait("local recommendation", lambda: not tools.busy and smart.plan)
+            assert len(smart.visible) == 1
+            screenshot("smart-preview")
+            smart.tree.selection_set("0")
+            smart.inspect()
+            wait("smart detail", child)
+            click(root.grab_current(), "关闭")
+            with patch("smart_playlist_ui.simpledialog.askstring", return_value="界面预览"):
+                with patch("smart_playlist_ui.messagebox.askyesno", return_value=False):
+                    smart.save()
+                    assert not tools.busy and smart.plan
+                smart.save()
+                wait("create ordinary playlist", lambda: not tools.busy and smart.plan is None)
+                assert "已创建" in tools.message.cget("text")
+            assert digest(target) == original
             for index in range(5):
                 tools.tabs.select(index)
                 root.update()
@@ -303,6 +370,8 @@ def exercise(work, server, package, output):
     return dict(button_contrast=contrast, install_enable=True, verified_login=True, track_cancel=True, album_send=True,
                 confirmed_search=True, automatic_off_by_default=True, paused_queue_restored=True,
                 external_instance_not_managed=True, library_and_playlists=True, preview_without_copy=True,
+                lan_address_selection_and_copy=True, smart_playlist=True, cost_confirmation_cancelled=True,
+                smart_audio_unchanged=True, smart_ai_default_off=True,
                 stale_zip_reauthorization=True, keychain_recovery_ui=True, command_multi_select=True, recycle_sftp_assistant_tabs=True, native_album=native_album, worker_exit=True, picker_and_confirmation_prompts="mocked")
 
 

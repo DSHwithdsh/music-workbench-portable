@@ -172,6 +172,7 @@ class Assistant:
                 raise Access("仅可发送手动选择的 FLAC 原名文件")
             verify_audio(path, d.ffmpeg, stop)
             sha = file_hash(path, cancel=stop)
+            check_stop(stop)
             result = request(
                 d, config, "upload", upload=(path, relative, sha), stop=stop, progress=self.engine.progress
             )

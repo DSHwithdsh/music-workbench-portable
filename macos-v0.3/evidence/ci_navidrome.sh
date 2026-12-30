@@ -22,6 +22,8 @@ unset key
 if [[ $1 == features ]]; then
   export MUSIC_WORKBENCH_FFMPEG="$(python -c 'import imageio_ffmpeg; print(imageio_ffmpeg.get_ffmpeg_exe())')"
   python evidence/check_assistant.py
+  python -u evidence/check_smart_playlist.py --server "$work/navidrome" --package build/extension/mw-ext-*.zip \
+    --output build/reports/smart-playlist.json
   python evidence/check_navidrome_features.py "$work/navidrome" "$MUSIC_WORKBENCH_FFMPEG"
   python evidence/check_navidrome_features.py "$work/navidrome" "$MUSIC_WORKBENCH_FFMPEG" --ssh
 elif [[ $1 == packaged ]]; then
@@ -53,7 +55,7 @@ elif [[ $1 == share ]]; then
   test -x "$smbd"
   set -- --smbd "$smbd" --server "$work/navidrome" --package build/extension/mw-ext-*.zip
   if [[ -d build/qa-artifact/dist ]]; then
-    disk=MusicWorkbench-0.4.1-arm64.dmg
+    disk=MusicWorkbench-0.4.3-arm64.dmg
     (cd build/qa-artifact/dist && shasum -a 256 -c "$disk.sha256")
     cmp build/extension/mw-ext-*.zip build/qa-artifact/dist/mw-ext-*.zip
     mkdir "$work/disk"
@@ -79,6 +81,8 @@ elif [[ $1 == full ]]; then
   export MUSIC_WORKBENCH_MP4BOX="$(command -v MP4Box)"
   .venv/bin/python evidence/verify_navidrome.py --server "$work/navidrome" --package dist/mw-ext-*.zip \
     --executable dist/MusicWorkbench.app/Contents/MacOS/MusicWorkbench --output build/reports/navidrome.json
+  .venv/bin/python -u evidence/check_smart_playlist.py --server "$work/navidrome" --package dist/mw-ext-*.zip \
+    --executable dist/MusicWorkbench.app/Contents/MacOS/MusicWorkbench --output build/reports/smart-playlist.json
   .venv/bin/python evidence/verify_extension_ui.py --server "$work/navidrome" --package dist/mw-ext-*.zip \
     --output build/reports/extension-ui.json
 else

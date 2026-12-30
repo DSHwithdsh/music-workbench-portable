@@ -17,7 +17,7 @@ import mac_update
 
 
 def exercise(work, args):
-    mac_update.validate(args.app, "0.4.1")
+    mac_update.validate(args.app, "0.4.3")
     assert digest(args.component) == NAVIDROME_SHA256
     exe = args.app/"Contents/MacOS/MusicWorkbench"
     admin = work/"管理员工作台"
@@ -63,7 +63,7 @@ def exercise(work, args):
     finally:
         client.close()
     print("PASS same-build Mac DMG + component ZIP + assistant ZIP, backup and uninstall preserve audio and database")
-    return dict(desktop="0.4.1", extension="1.1.0", extension_sha256=NAVIDROME_SHA256,
+    return dict(desktop="0.4.3", extension="1.2.0", extension_sha256=NAVIDROME_SHA256,
                 server="0.65.0", helper="1.0.0", packaged_worker=True, packaged_helper=True,
                 loopback=True, install=True, survives_exit=True, pairing=pairing,
                 local_backup=True, removal=True, data_preserved=True)

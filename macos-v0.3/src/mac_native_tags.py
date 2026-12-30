@@ -7,7 +7,7 @@ from tkinter import filedialog
 
 from music_catalog import fetch_artwork
 from music_matching import lyric_text
-from music_tags import resize_image
+from music_tags import FolderLyric, read_folder_lyric, resize_image
 from music_tags_ui import KEEP, LABELS, TEMPLATES
 from mac_page_symbols import ACTION_SYMBOLS, TAB_SYMBOLS
 
@@ -78,7 +78,8 @@ def page_rows():
         row(control("label", "lyricsSource", "跟随歌曲所在目录", flex=1),
             button("pickLyrics", "选择歌词文件夹…"), button("matchFolder", "重新匹配"),
             button("resetLyrics", "恢复同目录"), tab=2),
-        row(control("label", "", "内嵌歌词 · 编辑稿", flex=1), control("label", "", "匹配的 LRC", flex=1), tab=2),
+        row(control("label", "", "内嵌歌词 · 编辑稿", flex=1), control("label", "", "匹配的 LRC", flex=1),
+            button("resolveLRC", "处理同名冲突…"), tab=2),
         row(control("text", "lyrics", "内嵌歌词", flex=1), control("readText", "sidecar", "匹配的 LRC", flex=1),
             height=140, tab=2),
         row(button("loadLRC", "加载 LRC"), button("findLyrics", "在线搜索歌词"),
@@ -143,6 +144,7 @@ class NativeTags:
             "saveCover": p.save_cover, "loadLRC": p.load_lrc, "findLyrics": p.find_lyrics,
             "pickLyrics": p.pick_lyrics_folder, "matchFolder": p.match_folder,
             "resetLyrics": p.reset_lyrics_folder, "batchLRC": p.embed_selected_lrc,
+            "resolveLRC": p.resolve_lrc_conflicts,
             "saveLyrics": p.save_lyrics, "exportLRC": p.export_lrc, "earlier": lambda: p.shift_lyrics(-500),
             "later": lambda: p.shift_lyrics(500), "shift": p.shift_lyrics, "plan": p.queue_plan,
             "apply": p.apply_plan, "browse": self.browse, "play": p.play_selected, "remove": p.remove_selected,
@@ -300,6 +302,52 @@ class NativeTags:
                         {"details": p.match_details(p.rows[iid])}, rows=data)
         self.sheet.update(iid=iid, match=match, selected={})
 
+    def lrc_choices(self, conflicts, matches, choices):
+        index = len(choices)
+        _, track, match = conflicts[index]
+        paths = match.candidates
+        root = self.panel.lyrics_root
+        rows = [{"id": str(i), "values": [str(i + 1), str(path.relative_to(root) if path.is_relative_to(root) else path)]}
+                for i, path in enumerate(paths)]
+        specs = [row(control("readText", "trackPath", "当前曲目", flex=1), height=48),
+                 row(table("lrcFiles", "同名歌词", (("序号", 55), ("歌词文件", 580))), height=122),
+                 row(control("readText", "preview", "歌词预览", flex=1), height=170),
+                 row(button("close", "取消全部"), control("label", "note", "", flex=1),
+                     button("skip", "跳过"), button("accept", "采用所选"))]
+        self.open_sheet("lrc", f"选择同名歌词 · {index + 1} / {len(conflicts)}", specs,
+                        {"trackPath": str(track["path"]), "preview": "选择上方文件以预览歌词。",
+                         "note": "批量内嵌时才会写入", "enabled.accept": False}, rows={"lrcFiles": rows})
+        self.sheet.update(conflicts=conflicts, matches=matches, choices=choices, paths=paths,
+                          target=track["path"], choice=None)
+
+    def lrc_event(self, session, key, typ, value):
+        if typ == "selection" and key == "lrcFiles":
+            request = object()
+            session.update(request=request, choice=None)
+            self.update_sheet(preview="", **{"enabled.accept": False})
+            if not value or len(value) != 1:
+                return
+            path = session["paths"][int(value[0])]
+            self.update_sheet(preview=f"{path}\n\n正在读取…")
+            def display(match):
+                if self.handle and self.sheet is session and session["request"] is request:
+                    session["choice"] = None if match.error else match
+                    self.update_sheet(preview=f"{path}\n\n{match.error or match.text}",
+                                      **{"enabled.accept": not match.error})
+            self.panel.background(lambda: read_folder_lyric(path), display, passive=True,
+                                  on_error=lambda error: display(FolderLyric(error=error)))
+        elif typ == "action" and key in ("skip", "accept"):
+            choice = FolderLyric(error="已跳过") if key == "skip" else session["choice"]
+            if not choice:
+                return
+            choices, conflicts = session["choices"], session["conflicts"]
+            choices[session["target"]] = choice
+            self.close_sheet()
+            if len(choices) == len(conflicts):
+                self.panel.finish_lrc_review(conflicts, session["matches"], choices)
+            else:
+                self.lrc_choices(conflicts, session["matches"], choices)
+
     def online(self, items, selection, *, covers):
         preview = control("image" if covers else "readText", "preview", "预览", flex=1)
         specs = [row(table("online", "搜索结果", (("标题", 180), ("艺人", 120)) + (() if covers else (("来源", 105), ("时长", 65)))), height=145),
@@ -355,6 +403,8 @@ class NativeTags:
         key, typ, value = event["key"], event["type"], event.get("value")
         if key == "close":
             self.close_sheet()
+        elif session["kind"] == "lrc":
+            self.lrc_event(session, key, typ, value)
         elif session["kind"] == "options":
             if typ == "edit" and key in (*OPTIONS, "query"):
                 getattr(p, key).set(value)
@@ -516,7 +566,7 @@ def verify_native_tags(app, report):
                 press("tabs", "edit", 2)
                 wait(lambda: "本地 LRC" in native.snapshot()["values"].get("sidecar", ""), "local sidecar text")
                 assert all(native.snapshot()["shown"][key] for key in
-                           ("pickLyrics", "resetLyrics", "matchFolder", "batchLRC"))
+                           ("pickLyrics", "resetLyrics", "matchFolder", "batchLRC", "resolveLRC"))
                 extra = base / "独立歌词"
                 extra.mkdir()
                 external = extra / file.with_suffix(".lrc").name
@@ -529,6 +579,25 @@ def verify_native_tags(app, report):
                 press("matchFolder")
                 wait(lambda: not p.busy and "重新读取" in native.snapshot()["values"].get("sidecar", ""),
                      "native lyric rescan")
+                # Resolve a real ambiguous title with the AppKit sheet, without writing anything.
+                original_hash = hashlib.sha256(second.read_bytes()).digest()
+                for variant in ("A", "B"):
+                    (extra / variant).mkdir()
+                    (extra / variant / second.with_suffix(".lrc").name).write_text(
+                        f"[00:01.00] 歌词版本 {variant}", encoding="utf-8")
+                press("tracks", "selection", [ids[1]])
+                press("matchFolder")
+                wait(lambda: not p.busy and bool(list(p.lrc_conflicts())), "native lyric conflicts")
+                press("resolveLRC")
+                wait(lambda: native.sheet and native.sheet["kind"] == "lrc", "native lyric choices")
+                press("lrcFiles", "selection", ["1"], sheet=True)
+                wait(lambda: native.sheet.get("choice") and "歌词版本 B" in
+                     native.snapshot()["sheet"]["values"]["preview"], "native lyric choice preview")
+                press("accept", sheet=True)
+                wait(lambda: not native.sheet and "歌词版本 B" in native.snapshot()["values"].get("sidecar", ""),
+                     "native chosen lyrics")
+                assert hashlib.sha256(second.read_bytes()).digest() == original_hash
+                press("tracks", "selection", [ids[0]])
                 press("resetLyrics")
                 wait(lambda: p.lyrics_root is None and "本地 LRC" in native.snapshot()["values"].get("sidecar", ""),
                      "native reset lyric directory")

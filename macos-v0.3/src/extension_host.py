@@ -26,13 +26,13 @@ from mac_vault import KeychainUnavailable, ScopedVault
 from music_core import ROOT, Settings, atomic_json
 
 
-NAVIDROME_SHA256 = "918e77a72152c21e3b09dd9f319da2d9e88120e601f35e645bf39730cc15bf2e"
-NAVIDROME = dict(id="navidrome", version="1.1.0", platform="macos-arm64", api=1,
+NAVIDROME_SHA256 = "118c79cdf304d8ea1ac0415e299451d82a0976bf19d158b3917b64d1a0908e24"
+NAVIDROME = dict(id="navidrome", version="1.2.0", platform="macos-arm64", api=1,
                   modules=["nd_api", "nd_files", "nd_release", "nd_service", "nd_deploy", "nd_manage",
-                           "nd_trees", "nd_sftp", "nd_remote", "nd_sync", "nd_engine", "nd_worker"],
+                           "nd_trees", "nd_sftp", "nd_remote", "nd_sync", "nd_ai", "nd_mix", "nd_engine", "nd_worker"],
                   permissions=["archive:flac", "vault:profile", "library:read",
                                "target:create", "navidrome:connect", "playlist:write", "sync:confirm",
-                               "server:user-launchagent", "assistant:pair"])
+                               "server:user-launchagent", "assistant:pair", "ai:metadata-opt-in"])
 MAX_PACKAGE = 512 * 1024
 MAX_FRAME = 4 * 1024 * 1024
 NAME = "mw-ext-{id}-{version}-{platform}.zip".format(**NAVIDROME)

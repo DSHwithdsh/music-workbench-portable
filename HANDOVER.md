@@ -1,5 +1,11 @@
 # Music 工作台维护交接
 
+## macOS 0.4.3 开发中
+
+- 分支 `dev/macos-0.4.3` 从主线 `b153968` 和上一版 Mac 交接 `08fa530` 合并。Mac 0.4.1 直接升级到 0.4.3。版本号 0.4.3，构建号 403.1，Navidrome 1.2.0，服务器助手仍为 1.0.0。
+- 对照 Windows 发布源码 `7f6f172`。复用智能歌单、按操作取消、同步和传歌逻辑。Mac 保留钥匙串、单地址监听、外置盘和 AppKit 适配。仅使用 Mac 工作流，Windows 代码与正式标签保持原样。
+- [更新内容](CHANGELOG-v0.4.3.md#apple-silicon-mac) · [使用说明](macos-v0.3/Mac使用说明.txt)。分支打包时固定扩展 SHA-256，测试请用合成数据和隔离的临时钥匙串。正式发布前不要把开发包当作在线更新源。
+
 ## Windows x64 0.4.3 已发布
 
 [Windows 正式版](https://github.com/DSHwithdsh/music-workbench-portable/releases/tag/v0.4.3%2Bwindows) · [源码 7f6f172](https://github.com/DSHwithdsh/music-workbench-portable/tree/7f6f172872cb794e7b132b0cdf08f2689b1fd51c) · [更新说明](CHANGELOG-v0.4.3.md) · [八个附件与校验值](validation/releases/v0.4.3+windows.json) · [验收记录](validation/windows/v0.4.3-release.json)

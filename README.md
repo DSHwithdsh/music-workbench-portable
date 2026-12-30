@@ -2,6 +2,12 @@
 
 Music 工作台把 AMDL 下载、fre:ac 本地转码、标签与歌词编辑放在同一个中文桌面应用中。本版提供 Windows x64 和 Apple Silicon Mac 两个平台的成品。
 
+## macOS 0.4.3 开发分支
+
+本分支整合了 Windows 0.4.2 和 0.4.3 的适用改动。Mac 候选版配套 Navidrome 1.2.0，独立助手维持 1.0.0。开发包需手动选择配套扩展 ZIP，核对新权限后重新启用。正式版下载仍见下方。
+
+[Mac 更新内容](CHANGELOG-v0.4.3.md#apple-silicon-mac) · [使用指南](macos-v0.3/Mac使用说明.txt) · [安装说明](macos-v0.3/Mac安装说明.txt)
+
 ## 最新正式版下载 · Windows 0.4.3 / macOS 0.4.1
 
 **旧版检测不到更新，或仍提示「已是最新版本」？请直接下载下方对应的最新版安装，无需逐个版本升级。**

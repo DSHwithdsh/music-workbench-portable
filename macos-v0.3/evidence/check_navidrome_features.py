@@ -181,8 +181,8 @@ def check_sync(e, key, tmp, server, song, ffmpeg, remote=None):
             f.rename(hold / f.name)
     try:
         apply(safe_before_drop, "safe")
-    except Access:
-        pass
+    except Access as exc:
+        assert "消失" in str(exc)
     else:
         raise AssertionError("unsafe changes after comparison were missed")
     assert not (dest.parent / addition.name).exists() and not list(local.rglob("*恢复*.flac"))

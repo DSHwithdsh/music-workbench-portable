@@ -124,6 +124,9 @@ def suite(tmp):
         result = remote.handle(d, "upload", file=str(song), relative=filename)
         assert result["sha256"] == server.hash_file(song) == server.hash_file(root/filename)
         assert result["scan"] == "ok"
+        assert result["bytes"] == song.stat().st_size == (root/filename).stat().st_size
+        denied(lambda: remote.handle(d, "upload", file=str(song), relative=filename))
+        assert not list(root.rglob("*.part"))
         print("PASS user-level upload through FLAC validation, cancellable hashing and scan")
         assert remote.handle(d, "forget")["revoked"]
         denied(lambda: nd_remote.request(d, config, "status"))
