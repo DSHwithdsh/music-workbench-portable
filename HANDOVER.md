@@ -4,7 +4,9 @@
 
 - 分支 `dev/macos-0.4.3` 从主线 `b153968` 和上一版 Mac 交接 `08fa530` 合并。Mac 0.4.1 直接升级到 0.4.3。版本号 0.4.3，构建号 403.1，Navidrome 1.2.0，服务器助手仍为 1.0.0。
 - 对照 Windows 发布源码 `7f6f172`。复用智能歌单、按操作取消、同步和传歌逻辑。Mac 保留钥匙串、单地址监听、外置盘和 AppKit 适配。仅使用 Mac 工作流，Windows 代码与正式标签保持原样。
-- [本地验收](validation/macos-v0.4.3/LOCAL.md) · [更新内容](CHANGELOG-v0.4.3.md#apple-silicon-mac) · [使用说明](macos-v0.3/Mac使用说明.txt)。分支打包时固定扩展 SHA-256，测试请用合成数据和隔离的临时钥匙串。正式发布前不要把开发包当作在线更新源。
+- [候选版验收及截图](validation/macos-v0.4.3/README.md) · [文件摘要及运行编号](validation/macos-v0.4.3/candidate.json) · [更新内容](CHANGELOG-v0.4.3.md#apple-silicon-mac) · [使用说明](macos-v0.3/Mac使用说明.txt)。
+- [构建 52789958699](https://github.com/DSHwithdsh/music-workbench-portable/actions/runs/52789958699) 使用提交 `18a29d6`。从同一轮构建取 DMG、两个 ZIP 和三个校验文件。助手在扩展验收产物的 `assistant` 目录中。[同批联测](https://github.com/DSHwithdsh/music-workbench-portable/actions/runs/52806418664)已核对配对传歌、备份、移除和外置盘升级。带本地标记的[早期构建](validation/macos-v0.4.3/LOCAL.md)仅供对照。
+- 发布时按[平台发布交接](docs/releasing.md)复核公开源。当前模拟更新列表已覆盖 0.3.5、0.3.6、0.4.0、0.4.1 及本版。测试使用合成数据和临时钥匙串，正式发布前不要把开发包当作在线更新源。
 - 0.4.1 升级到 0.4.3 仍使用旧版助手。新助手会在更新前保存两版文件摘要，恢复说明见[Mac 安装说明](macos-v0.3/Mac安装说明.txt)。未获发布指令前保持现有标签和正式附件不变。
 
 ## Windows x64 0.4.3 已发布

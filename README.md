@@ -4,9 +4,11 @@ Music 工作台把 AMDL 下载、fre:ac 本地转码、标签与歌词编辑放�
 
 ## macOS 0.4.3 开发分支
 
-本分支整合了 Windows 0.4.2 和 0.4.3 的适用改动。Mac 候选版配套 Navidrome 1.2.0，独立助手维持 1.0.0。开发包需手动选择配套扩展 ZIP，核对新权限后重新启用。正式版下载仍见下方。
+Mac 候选版已跟进 Windows 0.4.2 和 0.4.3。可以用曲库标签生成智能歌单、选择局域网地址，遇到同名歌词时也能逐首预览。同步前会再次检查曲库，更新中断后可恢复旧版再试。
 
-[本地候选验收](validation/macos-v0.4.3/LOCAL.md) · [Mac 更新内容](CHANGELOG-v0.4.3.md#apple-silicon-mac) · [使用指南](macos-v0.3/Mac使用说明.txt) · [安装说明](macos-v0.3/Mac安装说明.txt)
+**0.4.3 尚未正式发布。** 试用智能歌单时，请在「扩展中心」从本地安装配套的 Navidrome 1.2.0，确认新权限后启用。AI 默认关闭，服务器助手仍为 1.0.0。
+
+[验收结果与校验值](validation/macos-v0.4.3/README.md) · [智能歌单截图](validation/macos-v0.4.3/extension-tools-smart.png) · [Mac 更新内容](CHANGELOG-v0.4.3.md#apple-silicon-mac) · [使用指南](macos-v0.3/Mac使用说明.txt) · [安装说明](macos-v0.3/Mac安装说明.txt)
 
 ## 最新正式版下载 · Windows 0.4.3 / macOS 0.4.1
 

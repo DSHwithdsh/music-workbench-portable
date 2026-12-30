@@ -1,0 +1,1041 @@
+{
+  "commit": "18a29d6dc88749b8758222a0b7eba38eb72fd10e",
+  "arm64": true,
+  "version": "0.4.3",
+  "build": "403.1",
+  "status": "candidate",
+  "published": false,
+  "run": "https://github.com/DSHwithdsh/music-workbench-portable/actions/runs/52789958699",
+  "artifacts": [
+    {
+      "name": "MusicWorkbench-0.4.3-macOS-arm64",
+      "id": 18263791574,
+      "source": "18a29d6dc88749b8758222a0b7eba38eb72fd10e",
+      "sha256": "1a38a35ce2eab957e38a6f9840ada62ce5d385fe927de9f978f09e61c4e7e538"
+    },
+    {
+      "name": "Navidrome-1.2.0-Mac-features",
+      "id": 18261548633,
+      "source": "18a29d6dc88749b8758222a0b7eba38eb72fd10e",
+      "sha256": "b0e0e0da0a7669c06344b8fcb3bd8a5f533375aa1dc6961c2f5629d37f847965"
+    }
+  ],
+  "assets": [
+    {
+      "name": "MusicWorkbench-0.4.3-arm64.dmg",
+      "bytes": 145600881,
+      "sha256": "73b0e69a6ed1d81dbd1e7977d5c63607fbe19fba0d743e78f149431797abc4a3"
+    },
+    {
+      "name": "mw-ext-navidrome-1.2.0-macos-arm64.zip",
+      "bytes": 199909,
+      "sha256": "118c79cdf304d8ea1ac0415e299451d82a0976bf19d158b3917b64d1a0908e24"
+    },
+    {
+      "name": "mw-nd-assistant-1.0.0-macos-arm64.zip",
+      "bytes": 14737316,
+      "sha256": "27125f0256afb1f542886321565d3ed2093b8deea6d4d090f18ac52bedb4e50b"
+    }
+  ],
+  "source": {
+    "tests": 315,
+    "skipped": 0,
+    "offline": false,
+    "host": "macOS-15.8.3-arm64-arm-64bit-Mach-O",
+    "lyric_conflicts_and_retention": true
+  },
+  "frozen": {
+    "tests": 315,
+    "skipped": 0,
+    "offline": false,
+    "host": "macOS-15.8.3-arm64-arm-64bit-Mach-O",
+    "lyric_conflicts_and_retention": true
+  },
+  "offline": {
+    "tests": 153,
+    "skipped": 0,
+    "offline": true,
+    "host": "macOS-15.8.3-arm64-arm-64bit-Mach-O"
+  },
+  "packaged_ui": {
+    "host": "macOS-15.8.3-arm64-arm-64bit-Mach-O",
+    "status": "fallback",
+    "pages": [
+      "discover",
+      "library",
+      "tags",
+      "queue",
+      "convert",
+      "extensions",
+      "settings"
+    ],
+    "normal_quit": true,
+    "callback_errors": 0,
+    "service_operations": 0
+  },
+  "dmg_ui": {
+    "host": "macOS-15.8.3-arm64-arm-64bit-Mach-O",
+    "status": "fallback",
+    "pages": [
+      "discover",
+      "library",
+      "tags",
+      "queue",
+      "convert",
+      "extensions",
+      "settings"
+    ],
+    "normal_quit": true,
+    "callback_errors": 0,
+    "service_operations": 0
+  },
+  "doctor": [
+    {
+      "macOS": "15.8.3",
+      "machine": "arm64",
+      "probes": [
+        "MP4Box",
+        "downloader_flags",
+        "ffmpeg",
+        "freac_fdkaac"
+      ],
+      "frozen": false
+    },
+    {
+      "macOS": "15.8.3",
+      "machine": "arm64",
+      "probes": [
+        "MP4Box",
+        "downloader_flags",
+        "ffmpeg",
+        "freac_fdkaac"
+      ],
+      "frozen": true
+    },
+    {
+      "macOS": "15.8.3",
+      "machine": "arm64",
+      "probes": [
+        "MP4Box",
+        "downloader_flags",
+        "ffmpeg",
+        "freac_fdkaac"
+      ],
+      "frozen": true
+    }
+  ],
+  "apfs_migration": {
+    "app_volume": "APFS",
+    "from_app": "0.4.1",
+    "to_app": "0.4.3",
+    "from_extension": "1.1.0",
+    "to_extension": "1.2.0",
+    "previous": "918e77a72152c21e3b09dd9f319da2d9e88120e601f35e645bf39730cc15bf2e",
+    "current": "118c79cdf304d8ea1ac0415e299451d82a0976bf19d158b3917b64d1a0908e24",
+    "released_worker": true,
+    "candidate_worker": true,
+    "old_grant_inactive": true,
+    "rollback": true,
+    "reauthorization": true,
+    "encrypted_state_preserved": true,
+    "credential_reuse": true,
+    "deny_without_authorization": true,
+    "unattended_archive_blocked": true,
+    "synthetic_grant": "two exact verified runtimes",
+    "manual_approval_dialog": "not exercised",
+    "target_kept": true,
+    "paused_queue_kept": true,
+    "resumed_once": true,
+    "sha256_verified": true,
+    "no_implicit_pairing_or_sync": true,
+    "new_management_commands": true,
+    "smart_ai_off": true
+  },
+  "component_ui": {
+    "button_contrast": {
+      "extension-tools-assistant": 226,
+      "extension-tools-assistant-dark": 137
+    },
+    "install_enable": true,
+    "verified_login": true,
+    "track_cancel": true,
+    "album_send": true,
+    "confirmed_search": true,
+    "automatic_off_by_default": true,
+    "paused_queue_restored": true,
+    "external_instance_not_managed": true,
+    "library_and_playlists": true,
+    "preview_without_copy": true,
+    "lan_address_selection_and_copy": true,
+    "smart_playlist": true,
+    "cost_confirmation_cancelled": true,
+    "smart_audio_unchanged": true,
+    "smart_ai_default_off": true,
+    "stale_zip_reauthorization": true,
+    "keychain_recovery_ui": true,
+    "command_multi_select": true,
+    "recycle_sftp_assistant_tabs": true,
+    "native_album": true,
+    "worker_exit": true,
+    "picker_and_confirmation_prompts": "mocked"
+  },
+  "packaged_smart": {
+    "packaged": true,
+    "encrypted_key_reopened": true,
+    "synthetic_songs": 7,
+    "unmodified_audio": 7,
+    "saved_and_verified": 3,
+    "key_removed": true,
+    "other_profile_isolated": true,
+    "guest": true
+  },
+  "navidrome": {
+    "host": "source",
+    "topology": "two ephemeral loopback servers",
+    "pinned_zip": true,
+    "separate_install": true,
+    "server_version": "0.65.0 (b2debbb3)",
+    "real_probe_admin_guest": true,
+    "api_key_read_only": true,
+    "unique_album_tracks": 10,
+    "receipts": 3,
+    "switched_target_retained": true,
+    "preserved_art_lyrics_track_disc": true,
+    "guest_and_admin_profiles": 2,
+    "search_play_and_stop": true,
+    "lyrics_returned": 1,
+    "server_reads_lrc": true,
+    "server_reads_ttml": true,
+    "language_suffix_only_groups": 0,
+    "real_freac_flac_aac_only_flac_sent": true,
+    "manual_preview_duplicate_conflict": true,
+    "offline_recovery_after_termination": true,
+    "no_plain_credentials_in_storage_or_replies": true,
+    "uninstall_reinstall_remove_keeps_music_and_servers": true,
+    "frozen_worker_keychain_reopen": true
+  },
+  "source_checks": {
+    "reference": "18a29d6dc88749b8758222a0b7eba38eb72fd10e",
+    "hosted_jobs": {
+      "extension": "https://github.com/DSHwithdsh/music-workbench-portable/actions/runs/52789958699/job/163439885752",
+      "navidrome": "https://github.com/DSHwithdsh/music-workbench-portable/actions/runs/52789958699/job/163439885928",
+      "filesystem": "https://github.com/DSHwithdsh/music-workbench-portable/actions/runs/52789958699/job/163439885464",
+      "service": "https://github.com/DSHwithdsh/music-workbench-portable/actions/runs/52789958699/job/163400320081"
+    },
+    "source_gui": [
+      {
+        "job": "https://github.com/DSHwithdsh/music-workbench-portable/actions/runs/52793516913/job/163412604657",
+        "commit": "6edbed17e469a87eeda3bacd382999fdac3a7e88",
+        "archive_sha256": "9bbf31215ace1da839935ce8c96c75cf11c1217b4726c32c8d68192390c46fd9",
+        "ui": {
+          "status": "passed",
+          "host": "macOS-26.7.3-arm64-arm-64bit-Mach-O",
+          "pages": [
+            "discover",
+            "library",
+            "tags",
+            "queue",
+            "convert",
+            "extensions",
+            "settings"
+          ],
+          "normal_quit": true,
+          "callback_errors": 0,
+          "native_lyric_review": true,
+          "reopen_cycles": 3,
+          "light_and_dark_buttons": true,
+          "service_operations": 0
+        },
+        "offline": {
+          "tests": 153,
+          "skipped": 0,
+          "offline": true,
+          "host": "macOS-26.7.3-arm64-arm-64bit-Mach-O"
+        },
+        "tk_lyric_conflict": true,
+        "first_launch_platform_filter": true
+      },
+      {
+        "job": "https://github.com/DSHwithdsh/music-workbench-portable/actions/runs/52788396738/job/163394990783",
+        "commit": "a3c3df6787ced5ace8b669b97945aae2a8c6ed14",
+        "archive_sha256": "29ef757647877a5e4d6f211492ee80ef96490659cfaffd79c11d3106ccafa70a",
+        "ui": {
+          "status": "passed",
+          "host": "macOS-27.0.1-arm64-arm-64bit-Mach-O",
+          "pages": [
+            "discover",
+            "library",
+            "tags",
+            "queue",
+            "convert",
+            "extensions",
+            "settings"
+          ],
+          "normal_quit": true,
+          "callback_errors": 0,
+          "native_lyric_review": true,
+          "reopen_cycles": 3,
+          "light_and_dark_buttons": true,
+          "service_operations": 0
+        },
+        "offline": {
+          "tests": 153,
+          "skipped": 0,
+          "offline": true,
+          "host": "macOS-27.0.1-arm64-arm-64bit-Mach-O"
+        },
+        "tk_lyric_conflict": true,
+        "first_launch_platform_filter": true
+      }
+    ],
+    "extension_host": "macOS 15.8.3 arm64",
+    "feature_tests": [
+      39,
+      24,
+      25,
+      7,
+      6
+    ],
+    "button_tests": 3,
+    "source_ui": {
+      "button_contrast": {
+        "extension-tools-assistant": 226,
+        "extension-tools-assistant-dark": 137
+      },
+      "install_enable": true,
+      "verified_login": true,
+      "track_cancel": true,
+      "album_send": true,
+      "confirmed_search": true,
+      "automatic_off_by_default": true,
+      "paused_queue_restored": true,
+      "external_instance_not_managed": true,
+      "library_and_playlists": true,
+      "preview_without_copy": true,
+      "lan_address_selection_and_copy": true,
+      "smart_playlist": true,
+      "cost_confirmation_cancelled": true,
+      "smart_audio_unchanged": true,
+      "smart_ai_default_off": true,
+      "stale_zip_reauthorization": true,
+      "keychain_recovery_ui": true,
+      "command_multi_select": true,
+      "recycle_sftp_assistant_tabs": true,
+      "native_album": true,
+      "worker_exit": true,
+      "picker_and_confirmation_prompts": "mocked"
+    },
+    "assistant_archive_sha256": "27125f0256afb1f542886321565d3ed2093b8deea6d4d090f18ac52bedb4e50b",
+    "managed_service": {
+      "initial": "0.64.2",
+      "final": "0.65.0",
+      "launch_agent": true,
+      "local_only": true,
+      "ownership_checks": true,
+      "admin_prerequisite": true,
+      "backup": true,
+      "rollback": true,
+      "upgrade": true,
+      "stopped_state": true,
+      "music_users_playlists_ratings_preserved": true,
+      "removal_preserves_database": true,
+      "real_lan_listener": false,
+      "assistant": {
+        "packaged": true,
+        "pair": true,
+        "reopen": true,
+        "capacity": true,
+        "logs": true,
+        "upload": true,
+        "no_replace": true,
+        "no_upgrade": true,
+        "backup": true,
+        "restart": true,
+        "revoke": true
+      }
+    },
+    "playlists": {
+      "server": "0.65.0 (b2debbb3)",
+      "synthetic_songs": 7,
+      "unmodified_audio": 7,
+      "mock_ai_calls": 12,
+      "external_calls": 0,
+      "encrypted_cache_reused": 4,
+      "identity_or_source_skipped": 2,
+      "preview_count": 3,
+      "saved_and_verified": 2,
+      "duplicate_denied": true,
+      "other_profile_isolated": true,
+      "key_removed": true,
+      "cache_cleared": true
+    },
+    "source_navidrome": {
+      "host": "source",
+      "topology": "two ephemeral loopback servers",
+      "pinned_zip": true,
+      "separate_install": true,
+      "server_version": "0.65.0 (b2debbb3)",
+      "real_probe_admin_guest": true,
+      "api_key_read_only": true,
+      "unique_album_tracks": 10,
+      "receipts": 3,
+      "switched_target_retained": true,
+      "preserved_art_lyrics_track_disc": true,
+      "guest_and_admin_profiles": 2,
+      "search_play_and_stop": true,
+      "lyrics_returned": 1,
+      "server_reads_lrc": true,
+      "server_reads_ttml": true,
+      "language_suffix_only_groups": 0,
+      "only_flac_sent": true,
+      "manual_preview_duplicate_conflict": true,
+      "offline_recovery_after_termination": true,
+      "no_plain_credentials_in_storage_or_replies": true,
+      "uninstall_reinstall_remove_keeps_music_and_servers": true
+    },
+    "exfat": {
+      "volume": "mounted exFAT image",
+      "flac_lrc": true,
+      "detached_queue": true,
+      "same_name_wrong_volume_blocked": true,
+      "original_volume_recovered": true
+    },
+    "idle": [
+      {
+        "state": "not-installed",
+        "seconds": 300.21,
+        "python_audit": {
+          "socket.connect": 0,
+          "socket.getaddrinfo": 0,
+          "subprocess.Popen": 0
+        },
+        "ui_exceptions": 0,
+        "worker_created": false,
+        "loaded_extension": false
+      },
+      {
+        "state": "disabled",
+        "seconds": 300.15,
+        "python_audit": {
+          "socket.connect": 0,
+          "socket.getaddrinfo": 0,
+          "subprocess.Popen": 0
+        },
+        "ui_exceptions": 0,
+        "worker_created": false,
+        "loaded_extension": false
+      }
+    ],
+    "arm_service": {
+      "status": "passed",
+      "host_architecture": "aarch64",
+      "docker_server": "28.0.4",
+      "account": "synthetic inputs with no network",
+      "legacy_account_mount_preserved": true,
+      "privileged": false,
+      "native_engine_help": "passed",
+      "idempotent_prepare": true
+    },
+    "updater": {
+      "tested_on": "macOS 27.0.1",
+      "fs": [
+        "APFS",
+        "exFAT image"
+      ],
+      "regular_install_and_rollback": true,
+      "interrupt_recovery_per_fs": 8,
+      "verified_backup_retention": true,
+      "unit_tests": 16,
+      "file_tests": 9,
+      "prior_download_cancel_retry_and_verification": "v0.4.1+macos"
+    },
+    "scope": "Source UI jobs succeeded. Some sibling jobs were cancelled before execution. See individual job links."
+  },
+  "macos_27": {
+    "artifact": {
+      "name": "MusicWorkbench-0.4.3-macOS27-checks",
+      "id": 18269387761,
+      "source": "18a29d6dc88749b8758222a0b7eba38eb72fd10e",
+      "sha256": "926b0dd9f6a17de18b7147222ad9db360c109f9dbbe0be32a9bc73ec50d23d42"
+    },
+    "storage": {
+      "exfat_exfat": {
+        "tests": 315,
+        "skipped": 0,
+        "offline": false,
+        "host": "macOS-27.0.1-arm64-arm-64bit-Mach-O",
+        "lyric_conflicts_and_retention": true
+      },
+      "exfat_apfs": {
+        "tests": 315,
+        "skipped": 0,
+        "offline": false,
+        "host": "macOS-27.0.1-arm64-arm-64bit-Mach-O",
+        "lyric_conflicts_and_retention": true
+      },
+      "apfs_exfat": {
+        "tests": 315,
+        "skipped": 0,
+        "offline": false,
+        "host": "macOS-27.0.1-arm64-arm-64bit-Mach-O",
+        "lyric_conflicts_and_retention": true
+      },
+      "apfs_apfs": {
+        "tests": 315,
+        "skipped": 0,
+        "offline": false,
+        "host": "macOS-27.0.1-arm64-arm-64bit-Mach-O",
+        "lyric_conflicts_and_retention": true
+      }
+    },
+    "launch": {
+      "apfs": {
+        "ui": {
+          "status": "passed",
+          "host": "macOS-27.0.1-arm64-arm-64bit-Mach-O",
+          "pages": [
+            "discover",
+            "library",
+            "tags",
+            "queue",
+            "convert",
+            "extensions",
+            "settings"
+          ],
+          "normal_quit": true,
+          "callback_errors": 0,
+          "native_lyric_review": true,
+          "reopen_cycles": 3,
+          "light_and_dark_buttons": true,
+          "service_operations": 0
+        },
+        "doctor": {
+          "macOS": "27.0.1",
+          "machine": "arm64",
+          "probes": [
+            "MP4Box",
+            "downloader_flags",
+            "ffmpeg",
+            "freac_fdkaac"
+          ],
+          "frozen": true
+        },
+        "exit_and_detach": true
+      },
+      "exfat": {
+        "ui": {
+          "status": "passed",
+          "host": "macOS-27.0.1-arm64-arm-64bit-Mach-O",
+          "pages": [
+            "discover",
+            "library",
+            "tags",
+            "queue",
+            "convert",
+            "extensions",
+            "settings"
+          ],
+          "normal_quit": true,
+          "callback_errors": 0,
+          "native_lyric_review": true,
+          "reopen_cycles": 3,
+          "light_and_dark_buttons": true,
+          "service_operations": 0
+        },
+        "doctor": {
+          "macOS": "27.0.1",
+          "machine": "arm64",
+          "probes": [
+            "MP4Box",
+            "downloader_flags",
+            "ffmpeg",
+            "freac_fdkaac"
+          ],
+          "frozen": true
+        },
+        "exit_and_detach": true
+      }
+    },
+    "docker": {
+      "official_checksum_verified": true,
+      "installed_signature_and_arm64_verified": true,
+      "frozen_helper_verified": true,
+      "system_app_frozen_helper_verified": true,
+      "desktop_open_requested": true,
+      "engine_ready": false,
+      "service_provisioned": false
+    }
+  },
+  "install": {
+    "clean": {
+      "artifact": {
+        "name": "MusicWorkbench-0.4.3-install-clean",
+        "id": 18262908982,
+        "source": "18a29d6dc88749b8758222a0b7eba38eb72fd10e",
+        "sha256": "635429853febb037736d84a1f65fef9be471949370157c5e34c149231e9704e2"
+      },
+      "macOS": "15.8.3",
+      "pkg": "QA only, inner runtime",
+      "inventory": 1061,
+      "desktop": "passed",
+      "playback": [
+        {
+          "format": ".wav",
+          "pause_resume": true,
+          "finished": true
+        },
+        {
+          "format": ".opus",
+          "pause_resume": true,
+          "finished": true
+        }
+      ]
+    },
+    "coexist": {
+      "artifact": {
+        "name": "MusicWorkbench-0.4.3-install-coexist",
+        "id": 18267038696,
+        "source": "18a29d6dc88749b8758222a0b7eba38eb72fd10e",
+        "sha256": "9607fbcdda4b891b8b285df5e41415b6b52eeb6ec766dd03d9988554753878d5"
+      },
+      "macOS": "27.0.1",
+      "pkg": "QA only, inner runtime",
+      "inventory": 1061,
+      "desktop": "passed",
+      "playback": [
+        {
+          "format": ".wav",
+          "pause_resume": true,
+          "finished": true
+        },
+        {
+          "format": ".opus",
+          "pause_resume": true,
+          "finished": true
+        }
+      ],
+      "v041_and_settings_preserved": true
+    }
+  },
+  "package_checks": {
+    "run": "https://github.com/DSHwithdsh/music-workbench-portable/actions/runs/52806418664",
+    "artifact": {
+      "name": "MusicWorkbench-0.4.3-packaged-service",
+      "id": 18264067923,
+      "source": "6edbed17e469a87eeda3bacd382999fdac3a7e88",
+      "sha256": "d3c5b2ac3241434f7bd70c7ea15e2801caaf85b09a6eeaec8eb5ba462900d15e"
+    },
+    "integration": {
+      "desktop": "0.4.3",
+      "extension": "1.2.0",
+      "extension_sha256": "118c79cdf304d8ea1ac0415e299451d82a0976bf19d158b3917b64d1a0908e24",
+      "server": "0.65.0",
+      "helper": "1.0.0",
+      "packaged_worker": true,
+      "packaged_helper": true,
+      "loopback": true,
+      "install": true,
+      "survives_exit": true,
+      "pairing": {
+        "packaged": true,
+        "pair": true,
+        "reopen": true,
+        "capacity": true,
+        "logs": true,
+        "upload": true,
+        "no_replace": true,
+        "no_upgrade": true,
+        "backup": true,
+        "restart": true,
+        "revoke": true
+      },
+      "local_backup": true,
+      "removal": true,
+      "data_preserved": true
+    },
+    "exfat_migration": {
+      "app_volume": "exFAT",
+      "from_app": "0.4.1",
+      "to_app": "0.4.3",
+      "from_extension": "1.1.0",
+      "to_extension": "1.2.0",
+      "previous": "918e77a72152c21e3b09dd9f319da2d9e88120e601f35e645bf39730cc15bf2e",
+      "current": "118c79cdf304d8ea1ac0415e299451d82a0976bf19d158b3917b64d1a0908e24",
+      "released_worker": true,
+      "candidate_worker": true,
+      "old_grant_inactive": true,
+      "rollback": true,
+      "reauthorization": true,
+      "encrypted_state_preserved": true,
+      "credential_reuse": true,
+      "deny_without_authorization": true,
+      "unattended_archive_blocked": true,
+      "synthetic_grant": "two exact verified runtimes",
+      "manual_approval_dialog": "not exercised",
+      "target_kept": true,
+      "paused_queue_kept": true,
+      "resumed_once": true,
+      "sha256_verified": true,
+      "no_implicit_pairing_or_sync": true,
+      "new_management_commands": true,
+      "smart_ai_off": true
+    }
+  },
+  "macos_26": {
+    "run": "https://github.com/DSHwithdsh/music-workbench-portable/actions/runs/52806426018",
+    "artifact": {
+      "name": "macOS26-liquid-glass-preview",
+      "id": 18267931879,
+      "source": "6edbed17e469a87eeda3bacd382999fdac3a7e88",
+      "sha256": "6a27a8e44f6edfaee1a008670808947f50b0d94bd5eb7ac4d0322ea6ebb1d3d0"
+    },
+    "offline": {
+      "tests": 153,
+      "skipped": 0,
+      "offline": true,
+      "host": "macOS-26.7.3-arm64-arm-64bit-Mach-O"
+    },
+    "frozen": {
+      "tests": 315,
+      "skipped": 0,
+      "offline": false,
+      "host": "macOS-26.7.3-arm64-arm-64bit-Mach-O",
+      "lyric_conflicts_and_retention": true
+    },
+    "ui": {
+      "status": "passed",
+      "host": "macOS-26.7.3-arm64-arm-64bit-Mach-O",
+      "pages": [
+        "discover",
+        "library",
+        "tags",
+        "queue",
+        "convert",
+        "extensions",
+        "settings"
+      ],
+      "normal_quit": true,
+      "callback_errors": 0,
+      "native_lyric_review": true,
+      "reopen_cycles": 3,
+      "light_and_dark_buttons": true,
+      "service_operations": 0
+    },
+    "source_ui": {
+      "status": "passed",
+      "host": "macOS-26.7.3-arm64-arm-64bit-Mach-O",
+      "pages": [
+        "discover",
+        "library",
+        "tags",
+        "queue",
+        "convert",
+        "extensions",
+        "settings"
+      ],
+      "normal_quit": true,
+      "callback_errors": 0,
+      "native_lyric_review": true,
+      "reopen_cycles": 3,
+      "light_and_dark_buttons": true,
+      "service_operations": 0
+    },
+    "navidrome": {
+      "artifact": {
+        "name": "Navidrome-1.2.0-macOS-acceptance",
+        "id": 18264626135,
+        "source": "6edbed17e469a87eeda3bacd382999fdac3a7e88",
+        "sha256": "4e145405fe2b1532706b799fc07f839884c574562c411dae79ff950bef943190"
+      },
+      "smart_playlists": true,
+      "lan": true,
+      "playback": true,
+      "absent_disabled_idle_seconds_each": 300
+    }
+  },
+  "smb": {
+    "run": "https://github.com/DSHwithdsh/music-workbench-portable/actions/runs/52806433181",
+    "artifact": {
+      "name": "macOS-Navidrome-SMB-acceptance",
+      "id": 18263579003,
+      "source": "6edbed17e469a87eeda3bacd382999fdac3a7e88",
+      "sha256": "5daa633490309a3d316e94a39ee7aeff7734ef2cf05765304d1ad1352f8a26d4"
+    },
+    "results": {
+      "filesystem": "smbfs",
+      "topology": "loopback",
+      "packaged": true,
+      "location_probe": true,
+      "flac_lrc": true,
+      "mixed_title": true,
+      "verified_by_server": true,
+      "conflict_preserved": true,
+      "bidirectional_sync": true,
+      "second_smb_client": true,
+      "conflict_skipped": true,
+      "unbind": true
+    }
+  },
+  "local": {
+    "device": {
+      "dmg_sha256": "73b0e69a6ed1d81dbd1e7977d5c63607fbe19fba0d743e78f149431797abc4a3",
+      "macOS": "27.2.1",
+      "machine": "arm64",
+      "build": "403.1",
+      "physical_external_volume": "exFAT",
+      "gui": false,
+      "dmg_and_frozen_notes_darwin_only": true,
+      "strict_codesign_inner_and_outer": true,
+      "APFS": {
+        "offline": 153,
+        "skipped": 0,
+        "verified_recoveries": [
+          "install-gap",
+          "installed"
+        ],
+        "tool_checks": "passed",
+        "released": true,
+        "settings_preserved": true
+      },
+      "exFAT": {
+        "offline": 153,
+        "skipped": 0,
+        "verified_recoveries": [
+          "install-gap",
+          "installed"
+        ],
+        "tool_checks": "passed",
+        "released": true,
+        "settings_preserved": true
+      }
+    },
+    "assistant": {
+      "assistant_sha256": "27125f0256afb1f542886321565d3ed2093b8deea6d4d090f18ac52bedb4e50b",
+      "from_external_exfat": true,
+      "client": "source + pinned extension",
+      "synthetic_vault": true,
+      "scope": "loopback only",
+      "tests": [
+        {
+          "volume": "APFS",
+          "auth_reopened": true,
+          "bytes": 1027689,
+          "synchronized": true,
+          "sha256_equal": true,
+          "overwrites": 0,
+          "revoked": true
+        },
+        {
+          "volume": "exFAT",
+          "auth_reopened": true,
+          "bytes": 1027689,
+          "synchronized": true,
+          "sha256_equal": true,
+          "overwrites": 0,
+          "revoked": true
+        }
+      ]
+    },
+    "feeds": {
+      "source": "simulated release list, real local candidate bytes, no network",
+      "dmg_sha256": "73b0e69a6ed1d81dbd1e7977d5c63607fbe19fba0d743e78f149431797abc4a3",
+      "tests": [
+        {
+          "version": "0.3.5",
+          "source": "0a5d8a20f62fb4ad9c815d526c7b4467c49751c3",
+          "mac_only": true,
+          "order_independent": true,
+          "status": "update_available",
+          "incomplete_draft_prerelease_ignored": true
+        },
+        {
+          "version": "0.3.6",
+          "source": "2566a02f35066961935a5a5e8afcc9ad7d68e8d2",
+          "mac_only": true,
+          "order_independent": true,
+          "status": "update_available",
+          "incomplete_draft_prerelease_ignored": true,
+          "downloaded_from_fixture": true,
+          "validated_hash": true,
+          "invalid_sidecar_rejected": true
+        },
+        {
+          "version": "0.4.0",
+          "source": "cf75efc8c2ad00f9d109e027a859b8a2ef5e58b2",
+          "mac_only": true,
+          "order_independent": true,
+          "status": "update_available",
+          "incomplete_draft_prerelease_ignored": true,
+          "downloaded_from_fixture": true,
+          "validated_hash": true,
+          "invalid_sidecar_rejected": true
+        },
+        {
+          "version": "0.4.1",
+          "source": "964782ae665806cb0dba174110fcabdf634b3483",
+          "mac_only": true,
+          "order_independent": true,
+          "status": "update_available",
+          "incomplete_draft_prerelease_ignored": true,
+          "downloaded_from_fixture": true,
+          "validated_hash": true,
+          "invalid_sidecar_rejected": true
+        },
+        {
+          "version": "0.4.3",
+          "source": "18a29d6dc88749b8758222a0b7eba38eb72fd10e",
+          "mac_only": true,
+          "order_independent": true,
+          "status": "up_to_date",
+          "incomplete_draft_prerelease_ignored": true
+        }
+      ]
+    },
+    "v041_preparation": {
+      "updater_source": "964782ae665806cb0dba174110fcabdf634b3483",
+      "macOS": "27.2.1",
+      "volume": "physical exFAT",
+      "original": "0.4.1",
+      "target": "0.4.3",
+      "sha256": "73b0e69a6ed1d81dbd1e7977d5c63607fbe19fba0d743e78f149431797abc4a3",
+      "simulated_release_and_download_transport": true,
+      "cancel_and_retry": true,
+      "old_app_unchanged": true,
+      "stage_sibling": true,
+      "signed": true,
+      "install_permission_withheld": true,
+      "gui": false
+    }
+  },
+  "windows_baseline": "7f6f172872cb794e7b132b0cdf08f2689b1fd51c",
+  "windows_changes": false,
+  "mac_from": "964782ae665806cb0dba174110fcabdf634b3483",
+  "byte_identical_modules": [
+    "nd_ai",
+    "nd_mix",
+    "nd_manage",
+    "nd_worker",
+    "nd_remote"
+  ],
+  "screenshots": {
+    "extension-tools-smart.png": "03b5f0ec3c5e685cd51d31cbbb0ea29fede4e6b7f23410f696ec00514c6a0ee9",
+    "extension-tools-smart-preview.png": "1b043680d8a565358ee49a43feb97b6eb53eb86ad48b749eed067c7a455805a6",
+    "candidate-gui-queue-dark.png": "a74148b6b6aa4d66db90d1c20d1b201afa8f349abaa154100eba6bab753538ae",
+    "candidate-gui-extensions-dark.png": "f63638fb0064412a0da1205e61b19419de52f804143d4a6ff018db4a129a1b6f",
+    "discover-window-light.png": "16a2193cc2fd1014333564f93001a2499962fe8b9e5fcd590350e2918809bd69"
+  },
+  "limits": [
+    "Not published, no live 0.4.3 release feed",
+    "Ad hoc signing, not notarized",
+    "No personal library, subscription login, paid model API, cross-machine NAS, physical power loss, or manual Keychain approval",
+    "Temporary test accounts, mocked AI, loopback servers and simulated interruptions."
+  ],
+  "workflow_runs": [
+    {
+      "run": 52789958699,
+      "attempt": 4,
+      "reference": "18a29d6dc88749b8758222a0b7eba38eb72fd10e",
+      "conclusion": "success",
+      "jobs": {
+        "service-arm64": {
+          "id": 163400320081,
+          "attempt": 1,
+          "job": "https://github.com/DSHwithdsh/music-workbench-portable/actions/runs/52789958699/job/163400320081",
+          "steps": 11
+        },
+        "filesystem-probe": {
+          "id": 163439885464,
+          "attempt": 2,
+          "job": "https://github.com/DSHwithdsh/music-workbench-portable/actions/runs/52789958699/job/163439885464",
+          "steps": 9
+        },
+        "extension-features": {
+          "id": 163439885752,
+          "attempt": 2,
+          "job": "https://github.com/DSHwithdsh/music-workbench-portable/actions/runs/52789958699/job/163439885752",
+          "steps": 13
+        },
+        "navidrome-tests": {
+          "id": 163439885928,
+          "attempt": 2,
+          "job": "https://github.com/DSHwithdsh/music-workbench-portable/actions/runs/52789958699/job/163439885928",
+          "steps": 10
+        },
+        "apple-silicon": {
+          "id": 163450229264,
+          "attempt": 3,
+          "job": "https://github.com/DSHwithdsh/music-workbench-portable/actions/runs/52789958699/job/163450229264",
+          "steps": 11
+        },
+        "verify-install (macos-15, clean)": {
+          "id": 163456430519,
+          "attempt": 3,
+          "job": "https://github.com/DSHwithdsh/music-workbench-portable/actions/runs/52789958699/job/163456430519",
+          "steps": 10
+        },
+        "verify-install (xcode-27, coexist)": {
+          "id": 163488287000,
+          "attempt": 4,
+          "job": "https://github.com/DSHwithdsh/music-workbench-portable/actions/runs/52789958699/job/163488287000",
+          "steps": 10
+        },
+        "verify-macos-27": {
+          "id": 163488287514,
+          "attempt": 4,
+          "job": "https://github.com/DSHwithdsh/music-workbench-portable/actions/runs/52789958699/job/163488287514",
+          "steps": 16
+        }
+      }
+    },
+    {
+      "run": 52806418664,
+      "attempt": 1,
+      "reference": "6edbed17e469a87eeda3bacd382999fdac3a7e88",
+      "conclusion": "success",
+      "jobs": {
+        "filesystem-probe": {
+          "id": 163456733448,
+          "attempt": 1,
+          "job": "https://github.com/DSHwithdsh/music-workbench-portable/actions/runs/52806418664/job/163456733448",
+          "steps": 16
+        }
+      }
+    },
+    {
+      "run": 52806426018,
+      "attempt": 3,
+      "reference": "6edbed17e469a87eeda3bacd382999fdac3a7e88",
+      "conclusion": "success",
+      "jobs": {
+        "navidrome-tests": {
+          "id": 163456756708,
+          "attempt": 1,
+          "job": "https://github.com/DSHwithdsh/music-workbench-portable/actions/runs/52806426018/job/163456756708",
+          "steps": 10
+        },
+        "glass-preview": {
+          "id": 163485131730,
+          "attempt": 3,
+          "job": "https://github.com/DSHwithdsh/music-workbench-portable/actions/runs/52806426018/job/163485131730",
+          "steps": 11
+        }
+      }
+    },
+    {
+      "run": 52806433181,
+      "attempt": 1,
+      "reference": "6edbed17e469a87eeda3bacd382999fdac3a7e88",
+      "conclusion": "success",
+      "jobs": {
+        "share-probe": {
+          "id": 163456776784,
+          "attempt": 1,
+          "job": "https://github.com/DSHwithdsh/music-workbench-portable/actions/runs/52806433181/job/163456776784",
+          "steps": 9
+        }
+      }
+    }
+  ],
+  "job_count": 12,
+  "verified_utc": "2026-12-30"
+}
