@@ -185,7 +185,8 @@ class TrackLockTests(unittest.TestCase):
         self.assertFalse(self.lock.exists())
 
     def test_dead_owner_is_reclaimed(self):
-        with subprocess.Popen([sys.executable, "-c", "pass"]) as child:
+        cmd = [os.environ.get("ComSpec", "cmd.exe"), "/c", "exit", "0"] if os.name == "nt" else ["/bin/sh", "-c", "exit 0"]
+        with subprocess.Popen(cmd, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)) as child:
             child.wait(timeout=10)
             self.lock.write_text(json.dumps(dict(pid=child.pid, created_at=time.time())), encoding="utf-8")
             with track_lock(self.path):
