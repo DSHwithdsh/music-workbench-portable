@@ -85,7 +85,7 @@ class AudioPreviewPlayer:
                                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
     def _decode(self):
-        self.temp = tempfile.TemporaryDirectory(prefix="music-preview-")
+        self.temp = tempfile.TemporaryDirectory(prefix=f"mw-preview-{os.getpid()}-")
         self.wave = Path(self.temp.name) / "preview.wav"
         self.decoder = subprocess.Popen(
             [str(self.ffmpeg), "-v", "error", "-nostdin", "-i", str(self.source),

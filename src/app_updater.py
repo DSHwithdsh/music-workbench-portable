@@ -3,11 +3,11 @@ import http.client
 import json
 import re
 from urllib.error import HTTPError
-from urllib.parse import quote, unquote
+from urllib.parse import quote
 from urllib.request import Request, urlopen
 
 
-APP_VERSION = "0.4.3"
+APP_VERSION = "0.4.4"
 REPOSITORY = "DSHwithdsh/music-workbench-portable"
 RELEASES = f"https://github.com/{REPOSITORY}/releases"
 API_URL = f"https://api.github.com/repos/{REPOSITORY}/releases?per_page=100"
@@ -37,6 +37,29 @@ def _release_json(url, timeout):
         return json.loads(response.read(2 * 1024 * 1024))
 
 
+def validate_windows_assets(assets, tag, version, *, legacy=False):
+    if not isinstance(assets, list):
+        return False
+    required = {f"MusicWorkbench-{version}-{suffix}" for suffix in
+                ("Setup-x64.exe", "Portable-Windows-x64.zip")}
+    if not legacy:
+        required |= {name + ".sha256" for name in required}
+    found = set()
+    for asset in assets:
+        if not isinstance(asset, dict):
+            continue
+        name = asset.get("name")
+        if not isinstance(name, str) or name not in required:
+            continue
+        if (name in found or asset.get("state", "uploaded") != "uploaded"
+                or asset.get("browser_download_url") not in (
+                    f"{RELEASES}/download/{tag}/{name}",
+                    f"{RELEASES}/download/{quote(tag, safe='')}/{name}")):
+            return False
+        found.add(name)
+    return found == required
+
+
 def _windows_release(entry):
     if not isinstance(entry, dict) or entry.get("draft"):
         return None
@@ -56,25 +79,9 @@ def _windows_release(entry):
         return None
     if entry.get("prerelease") and not legacy:
         return None
-    # Some historical API responses only have a tag. New platform releases
-    # must have both of our uploaded x64 packages, even during a partial upload.
+    # Historical releases can predate sidecars or even the assets field.
     if not legacy or "assets" in entry:
-        assets = entry.get("assets")
-        if not isinstance(assets, list):
-            return None
-        required = {f"MusicWorkbench-{version}-{suffix}" for suffix in
-                    ("Setup-x64.exe", "Portable-Windows-x64.zip")}
-        for asset in assets:
-            if not isinstance(asset, dict) or asset.get("state", "uploaded") != "uploaded":
-                continue
-            name = asset.get("name")
-            if not isinstance(name, str) or name not in required:
-                continue
-            expected = f"{RELEASES}/download/{tag}/{name}"
-            link = asset.get("browser_download_url")
-            if isinstance(link, str) and unquote(link) == expected:
-                required.discard(name)
-        if required:
+        if not validate_windows_assets(entry.get("assets"), tag, version, legacy=legacy):
             return None
     return key, tag
 

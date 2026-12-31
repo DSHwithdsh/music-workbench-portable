@@ -11,7 +11,7 @@ import subprocess
 import sys
 import tempfile
 import time
-from urllib.parse import quote, urlsplit
+from urllib.parse import urlsplit
 from urllib.request import Request, HTTPRedirectHandler, build_opener
 import zipfile
 
@@ -75,16 +75,12 @@ def download(entry, root, folder, stop, progress):
     name = f"MusicWorkbench-{target}-{suffix}"
 
     def fetch(filename, limit):
-        urls = [a for a in entry["assets"] if isinstance(a, dict) and a.get("name") == filename]
-        if len(urls) != 1:
-            raise ValueError("缺少唯一的更新文件或校验文件")
-        asset = urls[0]
+        # _windows_release already checked uniqueness and exact GitHub URLs for all four files.
+        asset = next(a for a in entry["assets"] if isinstance(a, dict) and a.get("name") == filename)
         url = asset["browser_download_url"]
-        size = asset["size"]
-        if (asset["state"] != "uploaded" or not isinstance(size, int) or not 0 < size <= limit
-                or url not in (f"{feed.RELEASES}/download/{tag}/{filename}",
-                               f"{feed.RELEASES}/download/{quote(tag, safe='')}/{filename}")):
-            raise ValueError("更新地址或文件大小无效")
+        size = asset.get("size")
+        if asset.get("state") != "uploaded" or type(size) is not int or not 0 < size <= limit:
+            raise ValueError("更新文件状态或大小无效")
         dest = folder / filename
         check_cancel(stop)
         with urlopen(Request(url, headers={"User-Agent": "MusicWorkbench"}), timeout=20) as src, dest.open("xb") as out:
@@ -603,23 +599,107 @@ def recover_on_startup(root):
     return True
 
 
-def helper(parent, root, *, recovery=False):
-    import _winapi
-    stage = Path(sys.executable).resolve().parent
-    if not stage.parent.name.startswith("mw-upgrade-") or stage.parent.parent != Path(tempfile.gettempdir()).resolve():
+def _stage_registry():
+    # Keep this per-user, outside both the installation and rollback journals.
+    return safe_path(Path(tempfile.gettempdir()).resolve(), "MusicWorkbench/updater-stages.json")
+
+
+@contextmanager
+def _stage_records():
+    from music_core import atomic_json
+    path = _stage_registry()
+    path.parent.mkdir(exist_ok=True)
+    with _locked(path.parent):
+        records = json.loads(path.read_text(encoding="utf-8")) if path.exists() else []
+        if not isinstance(records, list):
+            raise ValueError("临时目录记录格式错误")
+        yield records
+        atomic_json(path, records)
+
+
+def _stage_folder(folder):
+    temp = Path(tempfile.gettempdir()).resolve()
+    if folder.parent != temp or not re.fullmatch(r"mw-upgrade-[a-z0-9_]{8}", folder.name):
         raise ValueError("临时目录不匹配")
+    return safe_path(temp, folder.name)
+
+
+def _track_stage(stage, recovery):
+    folder = _stage_folder(stage.parent)
+    if stage != safe_path(folder, "MusicWorkbench") or not safe_path(stage, EXE).is_file():
+        raise ValueError("临时程序不匹配")
+    record = dict(path=str(folder), pid=os.getpid(), recovery=recovery, token=os.urandom(16).hex())
+    with _stage_records() as records:
+        # Bind the registration to this extraction, even if a name is later reused.
+        with safe_path(folder, ".mw-stage.json").open("x", encoding="utf-8") as marker:
+            json.dump(record, marker)
+        records.append(record)
+
+
+def _wait_for_exit(pid, timeout):
+    import _winapi
     try:
-        handle = _winapi.OpenProcess(0x100000, False, parent)
+        handle = _winapi.OpenProcess(0x100000, False, pid)
     except OSError as exc:
-        if exc.winerror != 87:
+        if exc.winerror != 87:  # Only an invalid PID establishes exit.
             raise
-    else:
-        try:
-            if _winapi.WaitForSingleObject(handle, 90000):
-                raise TimeoutError("请关闭旧工作台后重试")
-        finally:
-            _winapi.CloseHandle(handle)
+        return True
     try:
+        return _winapi.WaitForSingleObject(handle, timeout) == 0
+    finally:
+        _winapi.CloseHandle(handle)
+
+
+def _remove_stage(folder, record):
+    marker = safe_path(folder, ".mw-stage.json")
+    stage = safe_path(folder, "MusicWorkbench")
+    if (set(folder.iterdir()) != {marker, stage} or not stage.is_dir()
+            or type(record["recovery"]) is not bool or not re.fullmatch("[a-f0-9]{32}", record["token"])
+            or json.loads(marker.read_text(encoding="utf-8")) != record):
+        return False
+    # Recovery copies only the launcher and _internal. Full updates include
+    # the shipped manifest (including stock config omitted by inventory()).
+    allowed = {EXE}
+    if not record["recovery"]:
+        raw = safe_path(stage, MANIFEST).read_bytes()
+        allowed = {name for name, _ in _manifest(stage, raw).values()}
+        for line in raw.decode("utf-8-sig").splitlines():
+            sha, name = line.split("  ", 1)
+            if name not in allowed:  # Never remove user changes to mutable files.
+                path = safe_path(stage, name)
+                if path.exists() and digest(path) != sha:
+                    return False
+                allowed.add(name)
+    files, dirs = [], []
+    for path in stage.rglob("*"):
+        info = path.lstat()
+        if (info.st_file_attributes & stat.FILE_ATTRIBUTE_REPARSE_POINT
+                or path.name.casefold().startswith(".mw-previous-")):
+            return False
+        name = path.relative_to(stage).as_posix()
+        if stat.S_ISDIR(info.st_mode):
+            dirs.append(path)
+        elif name in allowed or (record["recovery"] and name.startswith("_internal/")):
+            files.append(name)
+        else:
+            return False
+    # Never recursively delete new arrivals. Keep the manifest for a retry.
+    for name in sorted(files, key=lambda item: item == MANIFEST):
+        safe_path(stage, name).unlink()
+    for path in reversed(dirs):
+        path.rmdir()
+    stage.rmdir()
+    marker.unlink()
+    folder.rmdir()
+    return True
+
+
+def helper(parent, root, *, recovery=False):
+    stage = Path(sys.executable).absolute().parent
+    _track_stage(stage, recovery)
+    try:
+        if not _wait_for_exit(parent, 90000):
+            raise TimeoutError("请关闭旧工作台后重试")
         if recovery:
             with _locked(root):
                 if not _recover_locked(root):
@@ -627,26 +707,43 @@ def helper(parent, root, *, recovery=False):
                 probe(root, version(root))
         else:
             apply(root, stage, probe)
+        subprocess.Popen([root / EXE], cwd=root, env=dict(child_env(), MW_CLEAN_STAGE=stage.parent.name))
     except Exception as exc:
         from tkinter import messagebox
         messagebox.showerror("更新失败", str(exc) + "\n请保留工作台目录中的 .mw- 开头的备份。")
         return False
-    subprocess.Popen([root / EXE], cwd=root, env=dict(child_env(), MW_CLEAN_STAGE=stage.parent.name))
     return True
 
 
-def cleanup():
-    name = os.environ.pop("MW_CLEAN_STAGE", "")
-    if re.fullmatch(r"mw-upgrade-[a-z0-9_]{8}", name):
-        folder = Path(tempfile.gettempdir()) / name
-        if folder.is_junction() or folder.is_symlink():
+def cleanup(*, handoff_only=False):
+    handoff = os.environ.pop("MW_CLEAN_STAGE", "")
+    try:
+        # Do not hold the registry lock while waiting for an exiting helper.
+        path = _stage_registry()
+        if not path.is_file():
             return
-        for _ in range(20):
-            time.sleep(1)
+        records = json.loads(path.read_text(encoding="utf-8"))
+        if not isinstance(records, list):
+            return
+        removed = []
+        for record in records:
             try:
-                shutil.rmtree(folder)
-                break
-            except FileNotFoundError:
-                break
-            except OSError:
+                folder = _stage_folder(Path(record["path"]))
+                # The cache manager owns abandoned stages and their 24-hour grace period.
+                # Retire stale registry entries once the corresponding directory is gone.
+                if handoff_only and folder.name != handoff and folder.exists():
+                    continue
+                pid = record["pid"]
+                if type(pid) is not int or not 0 < pid <= 0xffffffff:
+                    continue
+                if not _wait_for_exit(pid, 20000 if folder.name == handoff else 0):
+                    continue
+                if not folder.exists() or _remove_stage(folder, record):
+                    removed.append(record)
+            except (OSError, ValueError, KeyError, TypeError):
                 continue
+        if removed:
+            with _stage_records() as current:
+                current[:] = [item for item in current if item not in removed]
+    except (OSError, ValueError, RuntimeError):
+        pass  # Busy or damaged registry. Never guess which temp folders to delete.

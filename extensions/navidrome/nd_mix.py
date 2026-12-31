@@ -64,7 +64,7 @@ def identity(row):
 
 
 def signature(row):
-    content = [row["id"], identity(row), row["size"], row["modified"]]
+    content = [row["id"], identity(row), row["size"], row["modified"], sorted(set(map(norm, row["native"])))]
     return hashlib.sha256(json.dumps(content, sort_keys=True).encode()).hexdigest()
 
 
@@ -99,7 +99,8 @@ def catalog_row(song, library):
         native.append("混音")
     if re.search(r"\bcover\b|翻唱版", row["title"], re.IGNORECASE):
         native.append("翻唱")
-    row.update(native=list(dict.fromkeys(native)), signature=signature(row))
+    row["native"] = list(dict.fromkeys(native))
+    row["signature"] = signature(row)
     return row
 
 
@@ -158,6 +159,10 @@ def local_rules(text):
     return {"require": required, "prefer": wanted, "exclude": blocked}
 
 
+def matches_filters(keys, patterns):
+    return patterns["require"] <= keys and not keys & patterns["exclude"]
+
+
 def rank(rows, rules, seeds, count, per_artist):
     """Hard filters first. Rank by shared, human-readable traits, never by an AI-supplied ID."""
     patterns = {k: set(map(canonical, rules[k])) for k in ("require", "prefer", "exclude")}
@@ -172,7 +177,7 @@ def rank(rows, rules, seeds, count, per_artist):
             continue
         tags = tag_map(row)
         keys = set(tags)
-        if not patterns["require"] <= keys or keys & patterns["exclude"]:
+        if not matches_filters(keys, patterns):
             continue
         matched = keys & (patterns["prefer"] | patterns["require"])
         common = keys & ref.keys()
@@ -415,7 +420,10 @@ class Mix:
         selected = rank(self.rows, rules, set(seeds), count, per_artist)
         self.check()
         token = uuid.uuid4().hex
-        self.plan = (token, time.monotonic() + 1800, [row["id"] for row in selected])
+        filters = {k: set(map(canonical, rules[k])) for k in ("require", "exclude")}
+        ids = [row["id"] for row in selected]
+        fingerprints = {sid: (self.rows[sid]["signature"], set(tag_map(self.rows[sid]))) for sid in ids}
+        self.plan = (token, time.monotonic() + 1800, ids, filters, fingerprints)
         return {
             "token": token,
             "songs": selected,
@@ -429,8 +437,9 @@ class Mix:
         name = named(name)
         if not self.plan or token != self.plan[0] or time.monotonic() > self.plan[1]:
             raise Access("歌单预览已失效，请重新生成")
+        preview_ids, filters, fingerprints = self.plan[2:]
         selected = set(ids)
-        if not ids or ids != [k for k in self.plan[2] if k in selected]:
+        if not ids or ids != [k for k in preview_ids if k in selected]:
             raise Access("只能保存预览中的歌曲，请重新生成")
         d.api.ensure_folder(d.profile)
         lists = d.api.request("getPlaylists")["playlists"].get("playlist") or []
@@ -461,12 +470,15 @@ class Mix:
                 row = catalog_row(song, d.profile["library"])
                 if row:
                     seen.add(row["id"])
-                if (
-                    row
-                    and row["id"] in remaining
-                    and row["signature"] == self.rows[row["id"]]["signature"]
-                ):
-                    remaining.remove(row["id"])
+                if row and row["id"] in remaining:
+                    sid = row["id"]
+                    # Cached traits apply only to the same catalog signature.
+                    if row["signature"] == self.rows[sid]["signature"] and self.rows[sid].get("ai"):
+                        row["ai"] = self.rows[sid]["ai"]
+                    keys = set(tag_map(row))
+                    if not matches_filters(keys, filters) or (row["signature"], keys) != fingerprints[sid]:
+                        raise Access("部分歌曲已变化或无法访问，请重新读取曲库")
+                    remaining.remove(sid)
             if len(seen) == previous:
                 break
             offset += len(page)

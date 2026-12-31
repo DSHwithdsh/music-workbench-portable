@@ -35,7 +35,8 @@ class UpdateTransaction(unittest.TestCase):
             return dict(name=n, size=len(buf), state="uploaded", digest="sha256:"+hashlib.sha256(buf).hexdigest(),
                         browser_download_url=u.feed.RELEASES+"/download/v0.3.7%2Bwindows/"+n)
         assets = [asset(k,v) for k,v in blobs.items()]
-        assets.append(asset(self.name if installed else self.name.replace("Portable-Windows-x64.zip","Setup-x64.exe"), b"x"))
+        other = self.name if installed else self.name.replace("Portable-Windows-x64.zip", "Setup-x64.exe")
+        assets.extend([asset(other, b"x"), asset(other + ".sha256", b"checksum")])
         if corrupt == "missing":
             assets.pop(1)
         if corrupt == "external":

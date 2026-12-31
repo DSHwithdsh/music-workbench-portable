@@ -33,8 +33,20 @@ class OtpPromptTests(unittest.TestCase):
             with self.subTest(line=line):
                 self.assertFalse(sm.is_otp_prompt(line))
 
+    def test_non_auth_codes(self):
+        for kind in ("postal", "zip", "area", "promo", "discount", "coupon", "country", "error",
+                     "status", "exit", "return", "http", "source", "currency", "language", "invite", "referral"):
+            for line in (f"{kind} code", f"Please enter your {kind} code: "):
+                with self.subTest(line=line):
+                    self.assertFalse(sm.is_otp_prompt(line))
+        for count in (3, 11):
+            self.assertFalse(sm.is_otp_prompt(f"Please enter the {count}-digit code:"))
+
     def test_interactive_requests(self):
         for line in ("Enter 2FA code: ", "Verification code: ", "请输入 Apple 验证码：",
+                     "Enter the verification code", "Enter the verification code:",
+                     "Please enter your verification code:", "Please enter your access code:",
+                     *(f"Enter the {count}-digit code:" for count in range(4, 11)),
                      "Enter your OTP", "Two-factor authentication code>", "Security code：",
                      "One-time password:", "Please enter the code sent to your phone", "验证码：",
                      "Enter your 2FA code sent to your phone:", "\x1b[1mVerification code:\x1b[0m "):

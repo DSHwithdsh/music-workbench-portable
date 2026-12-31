@@ -23,6 +23,8 @@ from music_tags import SUPPORTED
 from music_library_ui import LibraryBrowser
 from freac_engine import DspOptions, delete_custom_preset, parse_cue, profiles, save_custom_preset
 from music_app import MusicApp, bind_context_menu, enable_windows_dpi_awareness, focused_selection
+import cache_manager
+from cache_ui import StorageCard
 from music_catalog import STOREFRONTS, artwork_png, extract_apple_music_url, item_url, lookup
 from music_core import (AUTOMATION_OPTIONS, CONFIG, FOLDER_LAYOUT_LABELS, ROOT, Pipeline, Settings,
                         download_item, failed_download_urls, parse_links, redact, status_tags, visible_result)
@@ -166,7 +168,10 @@ def resolve_download_items(urls, cached, country, retry, settings=None, *, cance
 
 
 class AppleMusicApp(MusicApp):
-    def __init__(self, root, *, interactive=True):
+    def __init__(self, root, *, interactive=True, image_cache_limit=256):
+        self.image_cache_limit = image_cache_limit
+        self.art_cache = cache_manager.ImageCache(image_cache_limit)
+        self.art_key = None
         self.preparing_download = False
         self.download_request = None
         self.queue_rows = {}
@@ -192,6 +197,7 @@ class AppleMusicApp(MusicApp):
         self.file_drop.enable(self.current_page)
         if interactive:
             self.root.after_idle(lambda: self.release_notice.show(automatic=True))
+            self.root.after(1800, self.storage.startup)
         if CONFIG.exists() and getattr(self.settings, "storefront", ""):
             self.catalog_country.set(self.settings.storefront)
         self.result_country = self.catalog_country.get()
@@ -964,6 +970,7 @@ class AppleMusicApp(MusicApp):
         self.layout_box.grid(row=1, column=1, sticky="ew")
         self.layout_box.bind("<<ComboboxSelected>>", self.save_folder_layout)
         ttk.Button(fields, text="整理已有杂乱目录", command=self.flatten_legacy).grid(row=1, column=2, padx=px(6, 0))
+        self.storage = StorageCard(self, section("缓存与存储管理"), ROOT, FONT, SECONDARY)
         update = section("软件更新", inline=True)
         self.update_note = tk.StringVar(value=f"当前版本 {app_updater.APP_VERSION}")
         self.check_button = ttk.Button(update, text="检查更新", command=self.check_updates)
@@ -1175,6 +1182,8 @@ class AppleMusicApp(MusicApp):
             page.pack_forget()
             self.paint_nav(name)
         self.pages[key].pack(fill="both", expand=True)
+        if key == "settings" and self.interactive:
+            self.storage.run()
         if key == "library" and self.interactive and self.library.scanned != self.vars["output"].get():
             self.library.refresh()
 
@@ -1308,6 +1317,13 @@ class AppleMusicApp(MusicApp):
         generation = self.art_generation
         ffmpeg = self.settings.ffmpeg
         edge = self.px(192)
+        artwork = item.get("artwork") or item.get("artworkUrl100")
+        self.art_key = (str(artwork), edge) if artwork else None
+        if self.art_key and self.art_key in self.art_cache:
+            self.art_image = self.art_cache[self.art_key]
+            self.cover.configure(image=self.art_image, text="")
+            return
+
         def worker():
             try:
                 data = artwork_png(item, ffmpeg, edge)
@@ -1657,6 +1673,8 @@ class AppleMusicApp(MusicApp):
                 self.append_draft_links([url])
         elif kind == "art" and generation == self.art_generation and value:
             self.art_image = tk.PhotoImage(master=self.root, data=value)
+            if self.art_key:
+                self.art_cache[self.art_key] = self.art_image
             self.cover.configure(image=self.art_image, text="")
 
     def load_recent(self):

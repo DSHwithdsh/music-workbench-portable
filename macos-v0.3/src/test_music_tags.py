@@ -7,6 +7,7 @@ import shutil
 import subprocess
 import sys
 import unicodedata
+import time
 import unittest
 import uuid
 from unittest.mock import patch
@@ -17,7 +18,7 @@ from mac_files import remove_private_tree, same_path_spelling
 from music_matching import candidate_score, ranked, lyric_text, PublicClient
 from music_tags import (TagWriter, apply_batch_edits, embed_lrc_file, export_cover, export_embedded_lyrics,
                         extract_cover_bytes, image_info, mutagen, proposed_changes, read_track, replace_cover,
-                        search_lyrics, set_tags, shift_lrc_timestamps)
+                        search_lyrics, set_tags, shift_lrc_timestamps, track_lock)
 
 
 def fixture_settings(output):
@@ -52,6 +53,155 @@ class ReceiptScanTests(unittest.TestCase):
             writer = TagWriter(fixture_settings(folder))
             updates = writer.receipts(source, {"sha256": "old"}, "new", source.stat(), "", [])
             self.assertEqual(set(updates), set(active))
+
+
+class DisplayedFrameTests(unittest.TestCase):
+    def test_clear_only_displayed_language(self):
+        import wave
+        from mutagen.id3 import COMM, USLT
+        path = Path(self.enterContext(tempfile.TemporaryDirectory())) / "lyrics.wav"
+        with wave.open(str(path), "wb") as wav:
+            wav.setparams((1, 2, 8000, 0, "NONE", ""))
+            wav.writeframes(bytes(16000))
+        audio = mutagen.File(path)
+        audio.add_tags()
+        for lang, text in (("eng", "a"), ("jpn", "日本語の歌詞")):
+            audio.tags.add(USLT(lang=lang, desc="", text=text))
+            audio.tags.add(COMM(lang=lang, desc="", text=[text]))
+        audio.save()
+        track = read_track(path)
+        self.assertEqual((track["lyrics"], track["comment"]), ("a", "a"))
+        set_tags(path, {"lyrics": "", "comment": ""})
+        tags = mutagen.File(path).tags
+        self.assertEqual(set(tags), {"USLT::jpn", "COMM::jpn"})
+        self.assertEqual(tags["USLT::jpn"].text, "日本語の歌詞")
+        self.assertEqual(tags["COMM::jpn"].text, ["日本語の歌詞"])
+
+
+class TransactionRecoveryTests(unittest.TestCase):
+    def test_pending_restore_checks_bytes_if_progress_write_was_interrupted(self):
+        import music_tags
+        root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        with patch.object(music_tags, "ROOT", root):
+            writer = TagWriter(fixture_settings(root))
+        path, stage = root / "song.flac", root / "stage"
+        path.touch()
+        lyric = path.with_suffix(".lrc")
+        stage.write_bytes(b"new")
+        backup = writer.backup_dir(path)
+        manifest = backup / "manifest.json"
+        save = music_tags.atomic_json
+
+        def interrupt(dest, record):
+            if lyric.exists():
+                raise KeyboardInterrupt
+            save(dest, record)
+
+        with patch.object(music_tags, "atomic_json", side_effect=interrupt), self.assertRaises(KeyboardInterrupt):
+            writer.commit(path, [(lyric, stage)], backup, {"audio_sha256": "pcm"}, {lyric: None})
+        record = json.loads(manifest.read_text(encoding="utf-8"))
+        self.assertEqual(record["status"], "pending")
+        self.assertFalse(record["originals"][str(lyric)]["committed"])
+        with patch.object(writer.pipeline, "pcm_hash", return_value="pcm"):
+            lyric.write_bytes(b"external")
+            with self.assertRaises(ValueError):
+                writer.restore(path, manifest)
+            self.assertEqual(lyric.read_bytes(), b"external")
+            lyric.write_bytes(b"new")
+            writer.restore(path, manifest)
+        self.assertFalse(lyric.exists())
+
+    def test_finalize_and_rollback_failures_leave_retryable_manifest(self):
+        import music_tags
+        root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        with patch.object(music_tags, "ROOT", root):
+            writer = TagWriter(fixture_settings(root))
+        path = root / "音乐.flac"
+        lyric = path.with_suffix(".lrc")
+        receipt = path.with_name(path.name + ".amdl.json")
+        path.write_bytes(b"original")
+        receipt.write_bytes(b"receipt")
+        prior = {path: file_hash(path), lyric: None, receipt: file_hash(receipt)}
+        changes = []
+        for target in prior:
+            stage = target.with_name("stage-" + target.name)
+            stage.write_bytes(b"edited")
+            changes.append((target, stage))
+        backup = writer.backup_dir(path)
+        manifest = backup / "manifest.json"
+        save, copy = music_tags.atomic_json, shutil.copy2
+        primary = OSError("disk full")
+
+        def finalize(dest, record):
+            if record["status"] == "committed":
+                raise primary
+            if not manifest.exists():
+                self.assertEqual(record["status"], "pending")
+                self.assertEqual(path.read_bytes(), b"original")
+                self.assertFalse(any(x["committed"] for x in record["originals"].values()))
+            save(dest, record)
+
+        def fail_receipt(src, dest):
+            if Path(src).parent == backup and Path(src).name.endswith(receipt.name):
+                raise OSError("disk full")
+            return copy(src, dest)
+
+        with patch.object(music_tags, "atomic_json", side_effect=finalize), \
+             patch.object(shutil, "copy2", side_effect=fail_receipt), self.assertRaises(OSError) as caught:
+            writer.commit(path, changes, backup, {"audio_sha256": "pcm"}, prior)
+        self.assertIs(caught.exception, primary)
+        record = json.loads(manifest.read_text(encoding="utf-8"))
+        self.assertEqual(record["status"], "rollback_incomplete")
+        self.assertEqual(record["rollback_errors"], {str(receipt): "disk full"})
+        for target, digest in prior.items():
+            entry = record["originals"][str(target)]
+            self.assertEqual(entry["committed"], target == receipt)
+            self.assertEqual(entry["existed"], digest is not None)
+            if digest:
+                self.assertEqual(file_hash(Path(entry["backup"])), digest)
+        self.assertEqual(path.read_bytes(), b"original")
+        self.assertFalse(lyric.exists())
+        self.assertEqual(receipt.read_bytes(), b"edited")
+        with patch.object(writer.pipeline, "pcm_hash", return_value="pcm"):
+            undo = writer.restore(path, manifest)
+        self.assertEqual(receipt.read_bytes(), b"receipt")
+        restored = Path(undo["backup"], "manifest.json")
+        self.assertEqual(json.loads(restored.read_text(encoding="utf-8"))["status"], "committed")
+
+
+class TrackLockTests(unittest.TestCase):
+    def setUp(self):
+        self.path = Path(self.enterContext(tempfile.TemporaryDirectory())) / "曲目.flac"
+        self.lock = self.path.with_name(self.path.name + ".tag-lock")
+
+    def test_live_owner_blocks_second_writer(self):
+        with track_lock(self.path):
+            owner = json.loads(self.lock.read_text(encoding="utf-8"))
+            self.assertEqual(owner["pid"], os.getpid())
+            self.assertGreater(owner["created_at"], 0)
+            with self.assertRaisesRegex(ValueError, "正在进行"), track_lock(self.path):
+                self.fail("second writer acquired a live lock")
+            self.assertTrue(self.lock.exists())
+        self.assertFalse(self.lock.exists())
+
+    def test_dead_owner_is_reclaimed(self):
+        with subprocess.Popen([sys.executable, "-c", "pass"]) as child:
+            child.wait(timeout=10)
+            self.lock.write_text(json.dumps(dict(pid=child.pid, created_at=time.time())), encoding="utf-8")
+            with track_lock(self.path):
+                self.assertEqual(json.loads(self.lock.read_text(encoding="utf-8"))["pid"], os.getpid())
+        self.assertFalse(self.lock.exists())
+
+    def test_invalid_lock_has_grace_period(self):
+        for content in (b"", b"not json"):
+            self.lock.write_bytes(content)
+            with self.assertRaises(ValueError), track_lock(self.path):
+                self.fail("fresh lock was removed")
+            old = time.time() - 10
+            os.utime(self.lock, (old, old))
+            with track_lock(self.path):
+                self.assertTrue(self.lock.is_file())
+            self.assertFalse(self.lock.exists())
 
 
 class TagTests(unittest.TestCase):
@@ -337,9 +487,12 @@ class TagTests(unittest.TestCase):
             if Path(dst) == receipt.resolve() and Path(src).name.startswith(".tag-stage-"):
                 raise OSError("injected receipt commit failure")
             return real_replace(src, dst)
+        writer = self.writer()
         with patch("music_tags.os.replace", side_effect=fail_receipt):
             with self.assertRaisesRegex(OSError, "injected"):
-                self.writer().write(track, {"title": "必须回滚"}, "[00:00.00]测试", "同步 LRC")
+                writer.write(track, {"title": "必须回滚"}, "[00:00.00]测试", "同步 LRC")
+        manifest, = writer.backup_root.glob("*/manifest.json")
+        self.assertEqual(json.loads(manifest.read_text(encoding="utf-8"))["status"], "rolled_back")
         self.assertEqual(file_hash(path), track["identity"]["sha256"])
         self.assertEqual(receipt.read_bytes(), receipt_original)
         self.assertFalse(path.with_suffix(".lrc").exists())

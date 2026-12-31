@@ -12,7 +12,8 @@ class UpdateTests(unittest.TestCase):
     def windows(version):
         tag = "v" + version + "+windows"
         names = [f"MusicWorkbench-{version}-{suffix}" for suffix in ("Setup-x64.exe", "Portable-Windows-x64.zip")]
-        return dict(tag_name=tag, assets=[dict(name=n, browser_download_url=updater.RELEASES + "/download/"
+        names += [name + ".sha256" for name in names]
+        return dict(tag_name=tag, draft=False, prerelease=False, assets=[dict(name=n, state="uploaded", browser_download_url=updater.RELEASES + "/download/"
                     + tag.replace("+", "%2B") + "/" + n) for n in names])
 
     def test_platform_feed_and_staggered_releases(self):
@@ -31,6 +32,22 @@ class UpdateTests(unittest.TestCase):
             self.assertEqual(updater.check_latest_release("0.3.5")["status"], "up_to_date")
             feed.pop()
             self.assertEqual(updater.check_latest_release("0.3.4")["latest"], "v0.3.4")
+
+    def test_wait_for_both_unique_uploaded_sidecars(self):
+        release = self.windows("0.4.4")
+        assets = release["assets"]
+        feed = [release, self.windows("0.4.3")]
+        with patch.object(updater, "_release_json", return_value=feed):
+            for incomplete in (assets[:2], assets[:3], assets[:2] + assets[3:], assets + [assets[0]],
+                               assets + [assets[-1]], assets[:3] + [dict(assets[-1], state="new")],
+                               assets[:3] + [dict(assets[-1], browser_download_url=assets[2]["browser_download_url"])],
+                               assets[:3] + [dict(assets[-1], browser_download_url="http://example.org/file")]):
+                release["assets"] = incomplete
+                self.assertEqual(updater.check_latest_release("0.4.3")["status"], "up_to_date")
+            release["assets"] = assets
+            result = updater.check_latest_release("0.4.3")
+            self.assertEqual(result["status"], "update_available")
+            self.assertIs(result["release"], release)
 
     def test_mac_only_does_not_prompt_windows(self):
         with patch.object(updater, "_release_json", return_value=[{"tag_name": "v1.0.0+macos"}]):

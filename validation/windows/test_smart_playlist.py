@@ -620,6 +620,15 @@ class Workflow(unittest.TestCase):
             self.call("save", token=self.preview()["token"], ids=ids, name="清晨  ＭＩＸ")
         self.assertEqual(len(self.server.lists), 1)
 
+    def test_genre_change_invalidates_required_rock_preview(self):
+        self.call("scan")
+        plan = self.preview(text="+Rock")
+        self.assertEqual([s["id"] for s in plan["songs"]], ["k"])
+        next(s for s in self.server.songs if s["id"] == "k")["genre"] = "Jazz"
+        with self.assertRaisesRegex(Access, "变化"):
+            self.call("save", token=plan["token"], ids=["k"], name="摇滚")
+        self.assertEqual(self.server.lists, [])
+
     def test_recheck_changed_songs_and_uncertain_save(self):
         self.call("scan")
         plan = self.preview()

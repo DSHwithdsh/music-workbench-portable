@@ -132,7 +132,7 @@ def main():
     import windows_update
     if windows_update.recover_on_startup(ROOT):
         return
-    threading.Thread(target=windows_update.cleanup, daemon=True).start()
+    threading.Thread(target=windows_update.cleanup, kwargs={"handoff_only": True}, daemon=True).start()
     from apple_music_ui import main as ui_main
     ui_main()
 

@@ -9,6 +9,7 @@ import threading
 import time
 import tkinter as tk
 import unittest
+import wave
 from unittest.mock import Mock, patch
 
 import app_updater
@@ -16,7 +17,7 @@ from apple_music_ui import AppleMusicApp, resolve_download_items
 import freac_engine
 import music_core as core
 from music_library import filter_tracks, group_by_album, scan_music_library
-from music_organizer import execute_rename, plan_rename
+from music_organizer import execute_rename, plan_rename, publish_download
 import music_tags
 from test_music_tags import fixture_settings
 
@@ -73,6 +74,14 @@ class QueueTests(unittest.TestCase):
         self.assertNotIn(ALBUM, core.find_library_duplicates([album], tracks[:1]))
         self.assertEqual(core.find_library_duplicates([dict(album, artist="Other")], tracks), {})
 
+    def test_structured_failure_wins_over_message_keywords(self):
+        for message in ("download not completed", "0 tracks completed", "skipped after failure"):
+            for event in (dict(type="track_error"), dict(status="failed")):
+                with self.subTest(message=message, event=event):
+                    line = "AMDL_PROGRESS::" + json.dumps(dict(event, message=message, track_id=42))
+                    self.assertEqual(core.parse_download_line(line),
+                                     dict(status="失败", detail=message, adamId="42"))
+
     def test_engine_stream_group_and_track_event_types(self):
         line = 'AMDL_PROGRESS::{"name":"Song","tracknum":1,"type":"trackstream","streamgroup":"audio-alac-stereo-44100-16"}'
         self.assertEqual(core.parse_download_line(line)["quality"], "ALAC 16-bit/44.1kHz")
@@ -90,6 +99,39 @@ class QueueTests(unittest.TestCase):
             self.assertEqual([r["url"] for r in retries], ["https://music.apple.com/us/song/id/42"])
             with self.assertRaises(ValueError):
                 resolve_download_items([key], {key: {"title": "Changed"}}, "us", True)
+
+
+class PublicationTests(unittest.TestCase):
+    def test_tag_backup_rollback_and_restore_after_publication(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        source = root / "原始 曲目.wav"
+        output = root / "Library"
+        with wave.open(str(source), "wb") as audio:
+            audio.setparams((1, 2, 8000, 0, "NONE", ""))
+            audio.writeframes(bytes(16000))
+        original = source.read_bytes()
+        with patch.object(music_tags, "ROOT", root):
+            writer = music_tags.TagWriter(fixture_settings(output))
+        writer.pipeline = Mock()
+        writer.pipeline.pcm_hash.return_value = "pcm"
+        backup = writer.write(music_tags.read_track(source), {"title": "Published"}, "[00:01]line", "同步 LRC")
+        manifest = Path(backup["backup"]) / "manifest.json"
+        before = manifest.read_bytes()
+        relative = Path("Album/Published.wav")
+        with self.assertRaisesRegex(ValueError, "备份与归档曲目不符"):
+            publish_download(source, output, relative, tag_backup=dict(backup, path="wrong"))
+        self.assertTrue(source.exists() and source.with_suffix(".lrc").exists())
+        self.assertFalse((output / relative).exists() or (output / relative).with_suffix(".lrc").exists())
+        self.assertEqual(manifest.read_bytes(), before)
+
+        archived = publish_download(source, output, relative, tag_backup=backup)
+        record = json.loads(manifest.read_bytes())
+        self.assertEqual((record["status"], record["path"]), ("committed", str(archived)))
+        for key in ("originals", "after_sha256"):
+            self.assertEqual(set(record[key]), {str(archived), str(archived.with_suffix(".lrc"))})
+        writer.restore(archived, manifest)
+        self.assertEqual(archived.read_bytes(), original)
+        self.assertFalse(archived.with_suffix(".lrc").exists())
 
 
 class LocalWorkflowTests(unittest.TestCase):

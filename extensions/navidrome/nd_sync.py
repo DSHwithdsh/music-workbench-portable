@@ -161,11 +161,21 @@ def enrich(source, target, ffmpeg):
     return changed
 
 
+def _snapshot(tree, name, out=None):
+    props = tree.info(name)
+    if props is None:
+        raise Conflict("文件已消失，请重新比较")
+    digest = tree.materialize(name, out) if out is not None else tree.digest(name)
+    if tree.info(name) != props:
+        raise Conflict("读取期间文件已改变，请重新比较")
+    return props, digest
+
+
 def matches(record, side, props):
     if record is None or props is None:
         return False
     offset = 1 + side * 2
-    return record[offset : offset + 2] == props[1:]
+    return record[offset] is not None and record[offset : offset + 2] == props[1:]
 
 
 def changes(left, right, base):
@@ -576,7 +586,8 @@ class Synchronizer:
         with tempfile.TemporaryDirectory(prefix="MW-Sync-") as temp:
             tmp = Path(temp) / ("source" + Path(path).suffix)
             with tmp.open("xb") as f:
-                if pair[src].materialize(names[src], f) != sha[src]:
+                source = _snapshot(pair[src], names[src], f)
+                if source[1] != sha[src]:
                     raise Conflict("预览后源文件已发生变化，请重新比较")
             pair[dst].expect(names[dst], sha[dst])
             newhash = sha[src]
@@ -602,7 +613,9 @@ class Synchronizer:
                 if sha[dst]:
                     saved = self.recycle(d, cfg, dst, tree, names[dst], sha[dst])
                 tree.move(part, names[dst])
-                tree.expect(names[dst], newhash)
+                destination, digest = _snapshot(tree, names[dst])
+                if digest != newhash:
+                    raise Conflict("发布后目标文件已改变，请重新比较")
                 if dst:
                     changed.add(path)
             except BaseException:
@@ -615,7 +628,16 @@ class Synchronizer:
                 tree.discard(part)
                 raise
             if newhash == sha[src]:
-                self.save(d, [(key(path), newhash, *pair[0].info(names[0]), *pair[1].info(names[1]))])
+                # Keep the published ancestor even for a first push. NULL source
+                # metadata forces compare() to hash again, even for same-stat edits.
+                props = [(None, None), (None, None)]
+                props[dst] = destination
+                try:
+                    if _snapshot(pair[src], names[src]) == source:
+                        props[src] = source[0]
+                except (FileNotFoundError, Conflict):
+                    pass
+                self.save(d, [(key(path), newhash, *props[0], *props[1])])
             # A field-only merge can leave two different tag sets. Do not declare
             # them byte-identical or use either as an automatic overwrite baseline.
 

@@ -5,8 +5,9 @@ import os
 import shutil
 import tempfile
 import unittest
+import wave
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import freac_engine as engine
 import music_core
@@ -14,6 +15,84 @@ from mac_files import remove_private_tree
 from music_core import Pipeline, Settings
 from music_tags import mutagen
 from mutagen.id3 import APIC, COMM, TALB, TCOM, TIT2, TPE1, TXXX, USLT
+
+
+class MetadataIntegrityTests(unittest.TestCase):
+    def setUp(self):
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.wav = self.root / "disc.wav"
+        self.write_pcm(1)
+        self.pipe = Mock()
+        self.pipe.run_process.return_value = (0, "")
+        self.pipe.prepare_source.side_effect = lambda p: (None, music_core.source_identity(p))
+        self.pipe.settings.transcode_presets = []
+
+    def write_pcm(self, sample):
+        with wave.open(str(self.wav), "wb") as wav:
+            wav.setparams((1, 2, 8000, 0, "NONE", ""))
+            wav.writeframes(bytes([sample, 0]) * 8000)
+
+    def test_cue_encodings_and_explicit_override(self):
+        cue = self.root / "disc.cue"
+        for encoding, artist, title in (
+                ("cp1252", "Mötley", "Metal"), ("cp1252", "Café", "Jazz"),
+                ("utf-8", "周杰伦", "晴天"), ("utf-8-sig", "测试", "晴天"),
+                ("gbk", "周杰伦", "晴天"), ("gbk", "测试", "A晴天B"),
+                ("gbk", "M鰐ley", "测试")):
+            with self.subTest(encoding=encoding, artist=artist):
+                raw = (f'PERFORMER "{artist}"\nFILE "disc.wav" WAVE\n'
+                       f'TRACK 01 AUDIO\nTITLE "{title}"\nINDEX 01 00:00:00\n').encode(encoding)
+                cue.write_bytes(raw)
+                sheet = engine.parse_cue(cue)
+                self.assertEqual((sheet.encoding, sheet.performer, sheet.tracks[0].title),
+                                 (encoding, artist, title))
+                if artist == "Mötley":
+                    forced = engine.parse_cue(cue, encoding="gbk")
+                    self.assertEqual((forced.encoding, forced.performer), ("gbk", "M鰐ley"))
+                    self.assertEqual(engine._parse_cue(cue, None, None, forced.encoding), forced)
+
+    def test_id3_languages_and_timed_lyrics_roundtrip(self):
+        from mutagen.id3 import SYLT
+        target = self.root / "out.wav"
+        target.write_bytes(self.wav.read_bytes())
+        audio = mutagen.File(self.wav)
+        audio.add_tags()
+        frames = [USLT(lang="eng", desc="", text="English"), USLT(lang="jpn", desc="", text="日本語"),
+                  COMM(lang="eng", desc="", text=["one", "two"]), COMM(lang="jpn", desc="", text=["注釈"]),
+                  USLT(lang="eng", desc="alternate", text="translation"),
+                  COMM(lang="eng", desc="notes", text=["recording"]),
+                  SYLT(lang="eng", desc="sync", encoding=1, format=2, type=1, text=[("a", 7), ("b", 300)])]
+        for frame in frames:
+            audio.tags.add(frame)
+        audio.save()
+        metadata = engine.read_metadata(self.wav, self.pipe)
+        self.assertFalse(engine.write_metadata(target, *metadata, reset_gain=True))
+        saved = mutagen.File(target).tags
+        self.assertEqual(set(saved), {f.HashKey for f in frames})
+        for frame in frames:
+            actual = saved[frame.HashKey]
+            for attr in ("lang", "desc", "text") + (("encoding", "format", "type") if isinstance(frame, SYLT) else ()):
+                self.assertEqual(getattr(actual, attr), getattr(frame, attr))
+        with patch.object(mutagen, "File", return_value=Mock(tags={})):
+            note = engine.write_metadata(target, *metadata)
+        for kind in ("USLT", "COMM", "SYLT"):
+            self.assertIn(kind, note)
+
+    def test_cue_rejects_equal_duration_pcm_and_ignored_cue_edits(self):
+        import os
+        cue = self.wav.with_suffix(".cue")
+        cue.write_bytes(b'FILE "disc.wav" WAVE\nTRACK 01 AUDIO\nINDEX 01 00:00:00\n')
+        sheet = engine.parse_cue(cue)
+        before = self.wav.stat()
+        self.write_pcm(2)
+        os.utime(self.wav, ns=(before.st_atime_ns, before.st_mtime_ns))
+        with self.assertRaisesRegex(ValueError, "预览后"):
+            engine.split_cue(sheet, self.root, pipeline=self.pipe)
+        sheet = engine.parse_cue(cue)
+        cue.write_bytes(cue.read_bytes() + b"REM ignored\n")
+        with self.assertRaisesRegex(ValueError, "预览后"):
+            engine.split_cue(sheet, self.root, pipeline=self.pipe)
+        self.pipe.encode.assert_not_called()
 
 
 class ProfileTests(unittest.TestCase):

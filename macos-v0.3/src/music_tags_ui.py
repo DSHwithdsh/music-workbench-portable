@@ -908,7 +908,7 @@ class TagPanel(ttk.Frame):
         if not self.selected_tracks(single=True):
             return
         draft = self.lyrics_box.get("1.0", "end-1c")
-        if not draft.strip() and not messagebox.askyesno("清空歌词", "清空这首曲目的内嵌歌词？", parent=self):
+        if not draft.strip() and not messagebox.askyesno("清空歌词", "清空当前显示的内嵌歌词？其他语言的 ID3 歌词将保留。", parent=self):
             return
         clear = () if draft.strip() else ("lyrics",)
         self.edit_rows(lambda track, w: apply_batch_edits([track], {"lyrics": draft}, clear_fields=clear, writer=w)[0])

@@ -1,12 +1,94 @@
 from pathlib import Path
+import queue
 import subprocess
 import tempfile
+import tkinter as tk
 import unittest
 import wave
 from unittest.mock import Mock, patch
 
 from music_library import AudioPreviewPlayer, filter_tracks, group_by_album, quality_badge, scan_music_library
 from test_music_tags import fixture_settings
+
+
+class PollTests(unittest.TestCase):
+    def test_failed_cover_does_not_interrupt_poll(self):
+        from music_library_ui import LibraryBrowser
+        browser = Mock(app=Mock(closing=False), events=queue.Queue(), generation=1,
+                       cover_cache={}, native=None, now=True)
+        browser.process_events.side_effect = lambda: LibraryBrowser.process_events(browser)
+        browser.events.put(("cover", 1, ("bad", b"bad")))
+        browser.events.put(("cover", 1, ("good", b"good")))
+        with patch("music_library_ui.tk.PhotoImage", side_effect=[ValueError("bad cover"), "ok"]):
+            LibraryBrowser.poll(browser)
+        browser.note.set.assert_called_once_with("曲库事件处理失败：bad cover")
+        browser.app.append_log.assert_called_once_with("曲库事件处理失败：bad cover")
+        self.assertEqual(browser.cover_cache, {"good": "ok"})
+        browser.draw_grid.assert_called_once()
+        browser.player.status.assert_called_once()
+        browser.after.assert_called_once_with(120, browser.poll)
+
+    def test_destroyed_browser_during_reschedule(self):
+        from music_library_ui import LibraryBrowser
+        browser = Mock(app=Mock(closing=False))
+        browser.winfo_exists.side_effect = [False, tk.TclError(), True]
+        browser.after.side_effect = tk.TclError()
+        LibraryBrowser.poll(browser)
+        LibraryBrowser.poll(browser)
+        browser.after.assert_not_called()
+        LibraryBrowser.poll(browser)
+        browser.after.assert_called_once_with(120, browser.poll)
+
+
+class DeleteTests(unittest.TestCase):
+    def test_confirm_all_paths_and_skip_replacement(self):
+        import music_library_ui as ui
+        root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        a, b, c = [root / f"{name} 歌曲.flac" for name in "ABC"]
+        for path in (a, b, c):
+            path.write_bytes(path.name.encode())
+        replacement = c.read_bytes()
+        browser = Mock(now={"path": str(a)})
+        browser.app.activity_busy.return_value = False
+        browser.selected_paths.return_value = [str(a), str(b)]
+
+        def confirm(title, message, **kwargs):
+            self.assertIn(str(a), message)
+            self.assertIn(str(b), message)
+            c.replace(b)
+            return True
+
+        with patch.object(ui.messagebox, "askyesno", side_effect=confirm), \
+             patch.object(ui.messagebox, "showerror") as report, patch.object(ui, "_move_to_trash") as trash:
+            ui.LibraryBrowser.delete_selected(browser)
+        browser.stop.assert_called_once()
+        trash.assert_called_once_with(a)
+        self.assertTrue(a.exists())
+        self.assertEqual(b.read_bytes(), replacement)
+        self.assertIn(str(b), report.call_args.args[1])
+
+    def test_trash_failure_never_unlinks(self):
+        import music_library_ui as ui
+        path = Path(self.enterContext(tempfile.TemporaryDirectory()), "a.flac")
+        path.touch()
+        browser = Mock(now=None)
+        browser.app.activity_busy.return_value = False
+        browser.selected_paths.return_value = [str(path)]
+        with patch.object(ui.messagebox, "askyesno", return_value=True), \
+             patch.object(ui.messagebox, "showerror") as report, \
+             patch.object(ui, "_move_to_trash", side_effect=OSError("trash failed")):
+            ui.LibraryBrowser.delete_selected(browser)
+        self.assertTrue(path.exists())
+        self.assertIn("trash failed", report.call_args.args[1])
+
+    def test_trash_uses_path_argument_and_checks_failure(self):
+        import music_library_ui as ui
+        path = Path("/Music/中文 ' song.flac")
+        with patch.object(ui.sys, "platform", "darwin"), patch("subprocess.run") as run:
+            run.return_value = Mock(returncode=1, stderr="denied")
+            with self.assertRaisesRegex(OSError, "denied"):
+                ui._move_to_trash(path)
+            self.assertEqual(run.call_args.args[0][-1], str(path))
 
 
 class LibraryTests(unittest.TestCase):

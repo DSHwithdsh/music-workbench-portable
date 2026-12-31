@@ -80,9 +80,8 @@ class AudioPreviewPlayer:
     def __init__(self, ffmpeg, *, winmm=None):
         self.ffmpeg = ffmpeg
         self.winmm = winmm
-        self.alias = "mw" + uuid.uuid4().hex
-        self.temp = self.decoder = None
-        self.opened = False
+        self.alias = self.wave = self.temp = self.decoder = None
+        self.opened = self.paused = False
 
     def _command(self, command):
         if self.winmm is None:
@@ -95,7 +94,8 @@ class AudioPreviewPlayer:
 
     def play(self, path, *, background=False):
         self.stop()
-        self.temp = tempfile.TemporaryDirectory(prefix="music-preview-")
+        self.temp = tempfile.TemporaryDirectory(prefix=f"mw-preview-{os.getpid()}-", ignore_cleanup_errors=True)
+        self.alias = "mw" + uuid.uuid4().hex
         self.wave = Path(self.temp.name) / "preview.wav"
         try:
             self.decoder = subprocess.Popen([str(self.ffmpeg), "-v", "error", "-nostdin", "-i", str(Path(path).resolve()),
@@ -134,20 +134,27 @@ class AudioPreviewPlayer:
     def pause(self):
         if self.opened:
             self._command(f"pause {self.alias}")
+            self.paused = True
 
     def resume(self):
         if self.opened:
             self._command(f"play {self.alias}")
+            self.paused = False
 
     def stop(self):
-        if self.decoder:
-            if self.decoder.poll() is None:
-                self.decoder.terminate()
-            self.decoder.wait()
-            self.decoder = None
-        if self.opened:
-            self._command(f"close {self.alias}")
-            self.opened = False
-        if self.temp:
-            self.temp.cleanup()
-            self.temp = None
+        try:
+            if self.decoder:
+                if self.decoder.poll() is None:
+                    self.decoder.terminate()
+                self.decoder.wait()
+            if self.opened:
+                try:
+                    self._command(f"close {self.alias}")
+                except OSError:
+                    pass  # Discard the failed alias. The next play opens a new one.
+        finally:
+            temp, self.temp = self.temp, None
+            self.opened = self.paused = False
+            self.decoder = self.alias = self.wave = None
+            if temp is not None:
+                temp.cleanup()

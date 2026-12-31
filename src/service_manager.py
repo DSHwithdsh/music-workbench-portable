@@ -453,10 +453,14 @@ def _retry_login(gui):
 PROMPT = "__MW_PROMPT__:"
 SERVICE_LOG = "__MW_LOG__:"
 OTP_TYPE = r"(?:2fa|two[- ]?factor(?:\s+authentication)?|verification|security|one[- ]?time|otp)"
+NON_OTP_CODE = re.compile(
+    r"\b(?:postal|zip|area|promo|discount|coupon|country|error|status|exit|return|http|source|"
+    r"currency|language|invite|referral)[\s-]+code\b", re.I)
 OTP = re.compile(
-    rf"(?:^|[:：>])\s*(?:(?:please\s+)?enter\s+(?:your\s+)?{OTP_TYPE}"
+    rf"(?:^|[:：>])\s*(?:(?:please\s+)?enter\s+(?:(?:your|the)\s+)?{OTP_TYPE}"
     rf"(?:\s*(?:code|password)(?:\s+(?:sent|from|to)\b[^:：>]*)?)?|"
-    r"please\s+enter\b[^:：>]*?\b(?:code|otp|2fa)\b[^:：>]*|"
+    r"(?:please\s+)?enter\s+(?:(?:your|the)\s+)?(?:(?:[4-9]|10)[- ]digit|access)\s+code|"
+    r"please\s+enter\s+(?:(?:your|the)\s+)?code(?:\s+(?:sent|from|to)\b[^:：>]*)?|"
     r"(?:请输入|输入)[^:：>]*?验证码)\s*[:：>?？]?\s*$|"
     rf"(?:\b{OTP_TYPE}\s*(?:code|password)|验证码)\s*[:：>]\s*$", re.I)
 OTP_LOG = re.compile(r"https?://|\[(?:MediaPlatform|SVStoreServices|\+|\*)\]|HTTPRequest|URLRequest|正在启动服务", re.I)
@@ -465,7 +469,7 @@ OTP_PAUSE = 0.35
 
 def is_otp_prompt(line):
     line = re.sub(r"\x1b\[[0-?]*[ -/]*[@-~]", "", line)
-    return not OTP_LOG.search(line) and bool(OTP.search(line))
+    return not OTP_LOG.search(line) and not NON_OTP_CODE.search(line) and bool(OTP.search(line))
 
 
 def embedded_response():

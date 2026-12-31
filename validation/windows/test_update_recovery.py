@@ -223,6 +223,85 @@ class Recovery(unittest.TestCase):
                 held.close()
                 self.retry()
 
+    def test_failed_helper_stage_reclaimed_only_after_exit(self):
+        self.fixture()
+        backup = self.root / ".mw-previous-1500000000000000000"
+        backup.mkdir()
+        (backup / "keep").write_bytes(b"rollback")
+        self.enterContext(patch.object(u.tempfile, "gettempdir", return_value=str(self.case)))
+        with subprocess.Popen([sys.executable, "-I", "-c", "pass"]) as child:
+            child.wait(timeout=10)
+        with patch.object(u.sys, "executable", str(self.stage / u.EXE)), \
+                patch.object(u.os, "getpid", return_value=child.pid), \
+                patch.object(u, "apply", side_effect=RuntimeError("failed")) as apply, \
+                patch("tkinter.messagebox.showerror"), patch.object(u.subprocess, "Popen") as start:
+            self.assertFalse(u.helper(child.pid, self.root))
+            apply.assert_called_once()
+            start.assert_not_called()
+        registry = u._stage_registry()
+        failed, = json.loads(registry.read_text(encoding="utf-8"))
+        self.assertEqual((failed["path"], failed["pid"]), (str(self.stage.parent), child.pid))
+        live = self.case / "mw-upgrade-abcdefgh/MusicWorkbench"
+        payload(live, "0.4.3", False)
+        u._track_stage(live, False)
+        u.cleanup()
+        self.assertFalse(self.stage.parent.exists())
+        self.assertTrue((live / u.EXE).is_file())
+        remaining, = json.loads(registry.read_text(encoding="utf-8"))
+        self.assertEqual((remaining["path"], remaining["pid"]), (str(live.parent), os.getpid()))
+        self.assertEqual((backup / "keep").read_bytes(), b"rollback")
+        self.preserved()
+
+    def test_recovery_helper_timeout_before_handoff_is_reclaimable(self):
+        self.fixture()
+        self.enterContext(patch.object(u.tempfile, "gettempdir", return_value=str(self.case)))
+        stage = self.case / "mw-upgrade-recover1/MusicWorkbench"
+        (stage / "_internal").mkdir(parents=True)
+        (stage / u.EXE).write_bytes(b"helper")
+        (stage / DLL).write_bytes(b"runtime")
+        with patch.object(u.sys, "executable", str(stage / u.EXE)), \
+                patch.object(u, "_wait_for_exit", side_effect=[False, True]), \
+                patch("tkinter.messagebox.showerror"), patch.object(u.subprocess, "Popen") as start:
+            self.assertFalse(u.helper(1234, self.root, recovery=True))
+            start.assert_not_called()
+            u.cleanup()
+        self.assertFalse(stage.parent.exists())
+        self.assertEqual(json.loads(u._stage_registry().read_text(encoding="utf-8")), [])
+        self.assertTrue(self.stage.exists())
+
+    def test_cleanup_rejects_foreign_paths_links_and_unlisted_data(self):
+        import _winapi
+        self.fixture()
+        self.enterContext(patch.object(u.tempfile, "gettempdir", return_value=str(self.case)))
+        self.enterContext(patch.object(u, "_wait_for_exit", return_value=True))
+        u._track_stage(self.stage, False)
+        backup = self.case / ".mw-previous-1500000000000000000"
+        backup.mkdir()
+        foreign = self.case / "mw-upgrade-abcdefgh"
+        foreign.mkdir()
+        link = self.case / "mw-upgrade-deadbeef"
+        _winapi.CreateJunction(str(self.stage.parent), str(link))
+        with u._stage_records() as records:
+            records.extend(dict(records[0], path=str(path)) for path in (backup, foreign, link, self.root))
+        config = self.stage / u.CONFIG
+        config.write_bytes(b"private config")
+        u.cleanup()
+        self.assertEqual(config.read_bytes(), b"private config")
+        config.write_bytes(b"stock")
+        extra = self.stage / "Music"
+        extra.mkdir()
+        (extra / "song.wav").write_bytes(b"private")
+        u.cleanup()
+        self.assertEqual((extra / "song.wav").read_bytes(), b"private")
+        self.assertTrue(backup.is_dir() and foreign.is_dir() and link.is_junction())
+        self.preserved()
+        (extra / "song.wav").unlink()
+        extra.rmdir()
+        _winapi.CreateJunction(str(self.root), str(extra))
+        u.cleanup()
+        self.assertTrue(extra.is_junction())
+        self.preserved()
+
     def test_reopen_recovery_after_staging_folder_has_gone(self):
         self.fixture()
         self.crash("probe")

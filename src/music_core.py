@@ -22,6 +22,7 @@ from datetime import datetime
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
+import cache_manager
 import freac_engine as engine
 
 ROOT = Path(os.environ.get("MUSIC_WORKBENCH_ROOT", str(Path(sys.executable).resolve().parent if getattr(sys, "frozen", False) else Path(__file__).resolve().parent))).resolve()
@@ -173,8 +174,16 @@ class Settings:
     dsp_loudness: str = "none"
     folder_layout: str = "artist_album"
     transcode_output: str = ""
+    cache_max_mb: int = 256
+    log_max_mb: int = 64
+    tag_backup_max_mb: int = 512
+    cache_max_age_days: int = 30
 
     def __post_init__(self):
+        for key in ("cache_max_mb", "log_max_mb", "tag_backup_max_mb", "cache_max_age_days"):
+            value = getattr(self, key)
+            if type(value) is not int or value < 1 or (key == "cache_max_mb" and value not in cache_manager.LIMITS):
+                setattr(self, key, self.__dataclass_fields__[key].default)
         self.transcode_output = self.transcode_output.strip()
         if self.transcode_output and not Path(self.transcode_output).is_absolute():
             self.transcode_output = str((ROOT / self.transcode_output).resolve())
@@ -407,6 +416,8 @@ def parse_download_line(line):
         group = re.search(r"audio-(alac|flac)-[\w-]*?(\d{4,6})-(\d{1,2})\b", str(data.get("streamgroup", "")), re.I)
         if group:
             info["quality"] = f"{group[1].upper()} {group[3]}-bit/{int(group[2]) / 1000:g}kHz"
+        if "status" in info:
+            return info
     percent = re.search(r"(?<![\d.])(\d{1,3}(?:\.\d+)?)\s*%", line)
     if percent:
         info["progress"] = min(100, int(float(percent[1])))
@@ -439,6 +450,50 @@ def file_hash(path, *, cancel=None):
             digest.update(block)
     check_cancel()
     return digest.hexdigest()
+
+
+def _sidecar_digests(source, target, *, legacy=False):
+    digests = {}
+    for suffix in (".lrc", ".txt"):
+        src, dst = source.with_suffix(suffix), target.with_suffix(suffix)
+        if not src.is_file():
+            continue
+        if os.path.lexists(dst):
+            # Old receipts predate sidecar tracking. A failed copy left a prefix.
+            if not legacy or dst.is_symlink() or not dst.is_file() or dst.stat().st_size > src.stat().st_size:
+                continue
+            with src.open("rb") as reader:
+                if reader.read(dst.stat().st_size) != dst.read_bytes():
+                    continue  # Unrelated, pre-existing lyrics are not ours to replace.
+        digests[suffix] = file_hash(src)
+    return digests
+
+
+def _verify_sidecars(source, target, digests):
+    for suffix in (".lrc", ".txt"):
+        if suffix not in digests:
+            continue
+        src, dst = source.with_suffix(suffix), target.with_suffix(suffix)
+        expected = digests[suffix]
+        if dst.is_symlink():
+            raise FileExistsError(f"歌词目标为链接，未覆盖：{dst}")
+        previous = file_hash(dst) if dst.exists() else None
+        if previous == expected:
+            continue
+        temp = dst.with_name(".amdl-sidecar-" + uuid.uuid4().hex)
+        try:
+            with src.open("rb") as reader, temp.open("xb") as writer:
+                shutil.copyfileobj(reader, writer)
+            if file_hash(temp) != expected:
+                raise ValueError(f"歌词复制校验失败或源文件已变化：{src}")
+            if previous is None:
+                rename_new(temp, dst)  # Atomic, without replacing a late arrival.
+            elif dst.is_symlink() or file_hash(dst) != previous:
+                raise FileExistsError(f"歌词文件在校验期间发生变化，未覆盖：{dst}")
+            else:
+                os.replace(temp, dst)
+        finally:
+            temp.unlink(missing_ok=True)
 
 
 def source_identity(path):
@@ -677,7 +732,12 @@ class Pipeline:
             if old.get("source") != identity or old.get("spec") not in compatible or old.get("sha256") != file_hash(target):
                 raise FileExistsError(f"已有成品或源文件发生变化，未覆盖；请换输出目录或移走旧文件：{target}")
             self.validate_audio(target)
-            return Result(str(source), preset, "已验证并跳过", str(target), target.name)
+            if not segment:
+                if "sidecars" not in old:
+                    old["sidecars"] = _sidecar_digests(source, target, legacy=True)
+                    atomic_json(receipt, old)
+                _verify_sidecars(source, target, old["sidecars"])
+            return Result(str(source), preset, "已验证并跳过", str(target), target.name + old.get("metadata_note", ""))
         target.parent.mkdir(parents=True, exist_ok=True)
         stage_dir = target.parent / (".amdl-stage-" + uuid.uuid4().hex)
         stage_dir.mkdir()
@@ -686,8 +746,8 @@ class Pipeline:
             gain = engine.render(self, source, staged, profile, dsp, info, segment,
                                  cue_tags=cue_spec["tags"] if cue_spec else None)
             fields, covers = metadata if metadata is not None else engine.read_metadata(source, self)
-            engine.write_metadata(staged, fields, covers, gain=gain,
-                                  reset_gain=segment is not None or dsp.loudness != "none")
+            note = engine.write_metadata(staged, fields, covers, gain=gain,
+                                         reset_gain=segment is not None or dsp.loudness != "none")
             self.validate_audio(staged)
             encoded = self.probe(staged)
             codec_ok = encoded.codec.startswith("pcm_") if profile.format == "wav" else encoded.codec == profile.format
@@ -709,6 +769,10 @@ class Pipeline:
                 raise ValueError("转码期间源文件发生变化，结果未提交")
             record = {"source": identity, "spec": spec, "audio": dataclasses.asdict(encoded),
                       "sha256": file_hash(staged), "created": datetime.now().isoformat()}
+            if note:
+                record["metadata_note"] = note
+            if not segment:
+                record["sidecars"] = _sidecar_digests(source, target)
             published = staged.stat()
             rename_new(staged, target)
             try:
@@ -719,17 +783,9 @@ class Pipeline:
                     target.unlink()
                 raise
             if not segment:
-                for suffix in (".lrc", ".txt"):
-                    sidecar = source.with_suffix(suffix)
-                    destination = target.with_suffix(suffix)
-                    if sidecar.is_file() and not destination.exists():
-                        try:
-                            with sidecar.open("rb") as src, destination.open("xb") as dst:
-                                shutil.copyfileobj(src, dst)
-                        except FileExistsError:
-                            pass
+                _verify_sidecars(source, target, record["sidecars"])
             return Result(str(source), preset, "完成", str(target),
-                          f"{target.name} · {encoded.rate} Hz / {encoded.layout}；音频已校验")
+                          f"{target.name} · {encoded.rate} Hz / {encoded.layout}；音频已校验" + (note or ""))
         finally:
             shutil.rmtree(stage_dir)
 
@@ -916,6 +972,13 @@ class Pipeline:
         if task_root.resolve() != task_root:
             raise ValueError("下载暂存目录包含链接")
         task_root.mkdir(parents=True)
+        with cache_manager.download_owner(task_root):
+            self._download_items(items, presets, output_root, task_root)
+        for directory in (task_root, task_root.parent):
+            with suppress(OSError):
+                directory.rmdir()
+
+    def _download_items(self, items, presets, output_root, task_root):
         for index, item in enumerate(items, 1):
             if self.stop.is_set():
                 self.record_unstarted_download(item)
@@ -1029,9 +1092,6 @@ class Pipeline:
                         Path(current).rmdir()
                 if work_dir.exists():
                     self.log(f"未完成的下载保留于：{work_dir}")
-        for directory in (task_root, task_root.parent):
-            with suppress(OSError):
-                directory.rmdir()
 
     def notify_archived(self, record):
         """Only completed downloads can publish. An extension failure never fails local work."""
@@ -1060,6 +1120,7 @@ class Pipeline:
             if result.status not in ("完成", "已验证并跳过"):
                 continue
             path = Path(result.output)
+            tag_backup = None
             try:
                 if tagging and not self.stop.is_set():
                     track = read_track(path)
@@ -1081,7 +1142,7 @@ class Pipeline:
                     if meta and meta.get("ready") and not track["cover"]:
                         cover = artwork_png(meta, settings.ffmpeg, size=600)
                     if fields or cover or lyrics:
-                        writer.write(track, fields, lyrics, kind, cover)
+                        tag_backup = writer.write(track, fields, lyrics, kind, cover)
                     self.log(f"自动标签：{path.name} · 修改 {len(fields)} 个字段 · 封面 {bool(cover)} · 歌词 {bool(lyrics)}")
                 track = layout_tags(path, fallback=not presets)
                 relative = layout_relative(path, track, settings.folder_layout,
@@ -1094,7 +1155,7 @@ class Pipeline:
                 if len(presets) > 1 or settings.folder_layout == "legacy_task":
                     profile = path.relative_to(folder.parent / "encoded").parts[0] if presets else "ALAC"
                     relative = Path(profile) / relative
-                result.output = str(publish_download(path, settings.output, relative))
+                result.output = str(publish_download(path, settings.output, relative, tag_backup=tag_backup))
                 self.log(f"成品已归档：{result.output}")
             except Exception as exc:
                 result.status, result.detail = "失败", f"下载后处理失败：{redact(str(exc))}"

@@ -32,6 +32,58 @@ class BundledToolsTests(unittest.TestCase):
                                  ("音乐库", "转码", 3))
 
 
+class SidecarRetryTests(unittest.TestCase):
+    def test_disk_full_retry_repairs_sidecars_without_encoding(self):
+        import music_core as core
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.enterContext(patch.object(core, "ROOT", root))
+        pipe = Pipeline(Settings(output=str(root)))
+        source, target = root / "input.wav", root / "output.wav"
+        source.write_bytes(b"synthetic audio")
+        source.with_suffix(".lrc").write_bytes(b"[00:01]lyrics")
+        source.with_suffix(".txt").write_bytes(b"plain text")
+        info = core.AudioInfo("pcm_s16le", 44100, "stereo", 1)
+        self.enterContext(patch.object(pipe, "probe", return_value=info))
+        self.enterContext(patch.object(pipe, "validate_audio"))
+        self.enterContext(patch.object(core.engine, "write_metadata", return_value=""))
+
+        def render(pipe, src, staged, *args, **kwargs):
+            staged.write_bytes(src.read_bytes())
+            return {}
+
+        def disk_full(reader, writer):
+            writer.write(reader.read(3))
+            raise OSError(28, "disk full")
+
+        def encode():
+            return pipe.encode(source, target, core.engine.resolve_profile("wav"), core.engine.DspOptions(),
+                               (info, core.source_identity(source)), metadata=({}, []))
+
+        renderer = self.enterContext(patch.object(core.engine, "render", side_effect=render))
+        with patch.object(shutil, "copyfileobj", side_effect=disk_full), self.assertRaisesRegex(OSError, "disk full"):
+            encode()
+        self.assertTrue(target.is_file())
+        self.assertFalse(target.with_suffix(".lrc").exists())
+        self.assertFalse(list(root.glob(".amdl-sidecar-*")))
+        record = json.loads(target.with_suffix(".wav.amdl.json").read_text(encoding="utf-8"))
+        self.assertEqual(encode().status, "已验证并跳过")
+        target.with_suffix(".lrc").write_bytes(b"[00")
+        target.with_suffix(".txt").unlink()
+        self.assertEqual(encode().status, "已验证并跳过")
+        for ext in (".lrc", ".txt"):
+            self.assertEqual(target.with_suffix(ext).read_bytes(), source.with_suffix(ext).read_bytes())
+            self.assertEqual(record["sidecars"][ext], core.file_hash(source.with_suffix(ext)))
+        # A previous release could leave a partial copy without any sidecar entries.
+        record.pop("sidecars")
+        target.with_suffix(".wav.amdl.json").write_text(json.dumps(record), encoding="utf-8")
+        target.with_suffix(".lrc").write_bytes(b"[00")
+        target.with_suffix(".txt").write_bytes(b"unrelated")
+        self.assertEqual(encode().status, "已验证并跳过")
+        self.assertEqual(target.with_suffix(".lrc").read_bytes(), source.with_suffix(".lrc").read_bytes())
+        self.assertEqual(target.with_suffix(".txt").read_bytes(), b"unrelated")
+        renderer.assert_called_once()
+
+
 class IntegrationTests(unittest.TestCase):
     def test_staging_receipt_does_not_skip_a_download(self):
         from music_core import file_hash

@@ -489,6 +489,65 @@ class QueueLifecycle(unittest.TestCase):
             self.d.insert(item)
         return item
 
+    def test_completed_flac_accepts_new_sidecars_without_recopy(self):
+        engine = nd_engine.Engine(self.store, Path("unused"), self.stop)
+        self.addCleanup(engine.close)
+        self.d.profile["layout"] = "relative"
+        self.d.api.confirm.return_value = ("song", "")
+        source = self.base / "曲目.flac"
+        source.write_bytes(b"synthetic audio")
+        target = self.root / source.name
+        tags = dict(title="曲目", artist="", album_artist="")
+        self.enterContext(patch("nd_files.metadata", return_value=(tags, dict(size=source.stat().st_size))))
+        self.enterContext(patch("nd_files.verify_audio"))
+
+        def enqueue():
+            preview = engine.prepare(self.d, [str(source)], str(self.base))
+            self.assertFalse(preview["skipped"])
+            return engine.enqueue(self.d, preview["token"])["added"]
+
+        def complete(count):
+            self.assertTrue(self.d.step())
+            self.d.scan_after = 0
+            self.assertTrue(self.d.step())
+            self.d.retry("")
+            self.assertTrue(self.d.step())
+            self.assertEqual(self.d.summary()["counts"], {"done": count})
+
+        self.assertEqual(enqueue(), 1)
+        complete(1)
+        self.assertEqual(enqueue(), 0)
+        with patch("nd_files._stream", wraps=files._stream) as stream:
+            for count, name in enumerate(("曲目.lrc", "曲目.txt", "cover.jpg", "曲目.png"), 2):
+                with self.subTest(name=name):
+                    stream.reset_mock()
+                    (self.base / name).write_bytes(b"new")
+                    self.assertEqual(enqueue(), 1)
+                    complete(count)
+                    self.assertEqual((self.root / name).read_bytes(), b"new")
+                    self.assertEqual([c.args[0] for c in stream.call_args_list], [self.base / name])
+                    self.assertEqual(enqueue(), 0)
+            source.with_suffix(".lrc").write_bytes(b"changed")
+            self.assertEqual(enqueue(), 1)
+            complete(6)
+            self.assertEqual(target.with_suffix(".lrc").read_bytes(), b"new")
+            self.assertEqual(target.read_bytes(), source.read_bytes())
+
+            # Automatic archive notifications do not have a sidecar plan until _copy.
+            emit = self.store.on_archive(self.base)
+            record = dict(path=str(source), sha256=core.file_hash(source))
+            source.with_suffix(".ttml").write_bytes(b"timed")
+            emit([record])
+            self.d.consume()
+            complete(7)
+            self.assertEqual(target.with_suffix(".ttml").read_bytes(), b"timed")
+            emit([record])
+            self.d.consume()
+            stream.reset_mock()
+            self.assertTrue(self.d.step())
+            stream.assert_not_called()
+            self.assertEqual(self.d.summary()["counts"], {"done": 7})
+
     def test_only_one_album_scan_and_pending_never_recopies(self):
         batch=[self.ready(n) for n in range(10)]
         with patch("nd_files.verify_audio"),patch("nd_engine.deliver",wraps=files.deliver) as send:

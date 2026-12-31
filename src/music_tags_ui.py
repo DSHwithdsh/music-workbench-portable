@@ -763,61 +763,73 @@ class TagPanel(ttk.Frame):
     def poll(self):
         try:
             while True:
-                kind, value = self.events.get_nowait()
-                if kind == "callback":
-                    passive, callback, data = value
-                    if not passive:
+                try:
+                    event = self.events.get_nowait()
+                except queue.Empty:
+                    break
+                kind = None
+                try:
+                    kind, value = event
+                    if kind == "callback":
+                        passive, callback, data = value
+                        if not passive:
+                            self.set_busy(False)
+                        callback(data)
+                    elif kind == "loaded":
+                        tracks, errors, auto_match, self.music_root = value
+                        self.folder_matches = {}
+                        self.tree.delete(*self.tree.get_children())
+                        self.rows.clear()
+                        for track in tracks:
+                            row = self.tree.insert("", "end")
+                            self.rows[row] = {"track": track, "match": None}
+                            self.refresh_row(row)
+                        self.tree.selection_set(self.tree.get_children())
+                        self.preview()
                         self.set_busy(False)
-                    callback(data)
-                elif kind == "loaded":
-                    tracks, errors, auto_match, self.music_root = value
-                    self.folder_matches = {}
-                    self.tree.delete(*self.tree.get_children())
-                    self.rows.clear()
-                    for track in tracks:
-                        row = self.tree.insert("", "end")
-                        self.rows[row] = {"track": track, "match": None}
-                        self.refresh_row(row)
-                    self.tree.selection_set(self.tree.get_children())
-                    self.preview()
-                    self.set_busy(False)
-                    self.status.set(f"已读取 {len(tracks)} 个文件" + (f"，失败 {len(errors)}：{errors[0]}" if errors else "。已选中全部，可开始自动匹配。"))
-                    if auto_match and tracks and not self.stop.is_set():
-                        self.match_selected()
-                    elif self.lyrics_root and tracks and not self.stop.is_set():
-                        self.match_folder()
-                elif kind == "matched":
-                    row, match, index, total = value
-                    self.rows[row]["match"] = match
-                    self.refresh_row(row, "预览就绪" if match.get("metadata") or match.get("lyric") else "无匹配／检索失败")
-                    self.status.set(f"匹配 {index}/{total}：{Path(self.rows[row]['track']['path']).name}")
-                    self.preview()
-                elif kind == "match_done":
-                    self.set_busy(False)
-                    self.status.set("匹配已停止。" if self.stop.is_set() else "匹配完成。可查看候选与变更预览，再写入结果。")
-                    if value:
-                        self.write_selected()
-                elif kind == "written":
-                    row, result, updated, index, total = value
-                    self.latest_backup = Path(result["backup"]).parent
-                    self.rows[row].update(track=updated, match=None, state=result["status"], backup=result["backup"], detail="标签备份：" + result["backup"])
-                    self.refresh_row(row, result["status"] + " · 音频不变")
-                    self.status.set(f"写入 {index}/{total} · {Path(updated['path']).name} · {result['status']}")
-                    self.preview()
-                elif kind == "write_error":
-                    row, error = value
-                    self.rows[row]["detail"] = error
-                    self.refresh_row(row, "失败：" + error)
-                    self.preview()
-                elif kind == "fatal":
-                    self.set_busy(False)
-                    self.status.set("任务未完成：" + value)
-        except queue.Empty:
-            pass
-        if self.close_after and not self.busy:
-            self.app.root.destroy()
-            return
-        self.after(100, self.poll)
+                        self.status.set(f"已读取 {len(tracks)} 个文件" + (f"，失败 {len(errors)}：{errors[0]}" if errors else "。已选中全部，可开始自动匹配。"))
+                        if auto_match and tracks and not self.stop.is_set():
+                            self.match_selected()
+                        elif self.lyrics_root and tracks and not self.stop.is_set():
+                            self.match_folder()
+                    elif kind == "matched":
+                        row, match, index, total = value
+                        self.rows[row]["match"] = match
+                        self.refresh_row(row, "预览就绪" if match.get("metadata") or match.get("lyric") else "无匹配／检索失败")
+                        self.status.set(f"匹配 {index}/{total}：{Path(self.rows[row]['track']['path']).name}")
+                        self.preview()
+                    elif kind == "match_done":
+                        self.set_busy(False)
+                        self.status.set("匹配已停止。" if self.stop.is_set() else "匹配完成。可查看候选与变更预览，再写入结果。")
+                        if value:
+                            self.write_selected()
+                    elif kind == "written":
+                        row, result, updated, index, total = value
+                        self.latest_backup = Path(result["backup"]).parent
+                        self.rows[row].update(track=updated, match=None, state=result["status"], backup=result["backup"], detail="标签备份：" + result["backup"])
+                        self.refresh_row(row, result["status"] + " · 音频不变")
+                        self.status.set(f"写入 {index}/{total} · {Path(updated['path']).name} · {result['status']}")
+                        self.preview()
+                    elif kind == "write_error":
+                        row, error = value
+                        self.rows[row]["detail"] = error
+                        self.refresh_row(row, "失败：" + error)
+                        self.preview()
+                    elif kind == "fatal":
+                        self.set_busy(False)
+                        self.status.set("任务未完成：" + value)
+                except Exception as exc:
+                    if kind == "loaded":
+                        self.set_busy(False)
+                    self.status.set(f"标签界面更新失败：{exc}")
+            if self.close_after and not self.busy:
+                self.app.root.destroy()
+        finally:
+            try:
+                if self.winfo_exists():
+                    self.after(100, self.poll)
+            except tk.TclError:
+                pass  # The root may already have been destroyed.
 
     def show_cover(self):
         tracks = [self.rows[row]["track"] for row in self.selected()]

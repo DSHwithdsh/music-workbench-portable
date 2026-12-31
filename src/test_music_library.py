@@ -11,6 +11,67 @@ from music_library import AudioPreviewPlayer, filter_tracks, group_by_album, qua
 from test_music_tags import fixture_settings
 
 
+class DeleteTests(unittest.TestCase):
+    def test_confirm_all_paths_and_skip_replacement(self):
+        import music_library_ui as ui
+        root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        a, b, c = [root / f"{name} 歌曲.flac" for name in "ABC"]
+        for path in (a, b, c):
+            path.write_bytes(path.name.encode())
+        replacement = c.read_bytes()
+        browser = Mock(now={"path": str(a)})
+        browser.app.activity_busy.return_value = False
+        browser.selected_paths.return_value = [str(a), str(b)]
+
+        def confirm(title, message, **kwargs):
+            self.assertIn(str(a), message)
+            self.assertIn(str(b), message)
+            c.replace(b)
+            return True
+
+        with patch.object(ui.messagebox, "askyesno", side_effect=confirm), \
+             patch.object(ui.messagebox, "showerror") as report, patch.object(ui, "_move_to_trash") as trash:
+            ui.LibraryBrowser.delete_selected(browser)
+        browser.stop.assert_called_once()
+        trash.assert_called_once_with(a)
+        self.assertTrue(a.exists())
+        self.assertEqual(b.read_bytes(), replacement)
+        self.assertIn(str(b), report.call_args.args[1])
+
+    def test_trash_failure_never_unlinks(self):
+        import music_library_ui as ui
+        path = Path(self.enterContext(tempfile.TemporaryDirectory()), "a.flac")
+        path.touch()
+        browser = Mock(now=None)
+        browser.app.activity_busy.return_value = False
+        browser.selected_paths.return_value = [str(path)]
+        with patch.object(ui.messagebox, "askyesno", return_value=True), \
+             patch.object(ui.messagebox, "showerror") as report, \
+             patch.object(ui, "_move_to_trash", side_effect=OSError("trash failed")):
+            ui.LibraryBrowser.delete_selected(browser)
+        self.assertTrue(path.exists())
+        self.assertIn("trash failed", report.call_args.args[1])
+
+    @unittest.skipUnless(hasattr(ctypes, "WinDLL"), "Windows Shell ABI")
+    def test_recycle_bin_flags_and_aborted_result(self):
+        import music_library_ui as ui
+        path = Path(r"C:\音乐\song.flac")
+
+        def abort(pointer):
+            op = pointer._obj
+            self.assertEqual(ctypes.sizeof(op), 56)
+            self.assertEqual((op.wFunc, op.fFlags), (3, 0x454))
+            address = ctypes.c_void_p.from_address(ctypes.addressof(op) + type(op).pFrom.offset)
+            self.assertEqual(ctypes.wstring_at(address, len(str(path)) + 2), str(path) + "\0\0")
+            op.fAnyOperationsAborted = 1
+            return 0
+
+        with patch("ctypes.WinDLL") as dll:
+            dll.return_value.SHFileOperationW.side_effect = abort
+            with self.assertRaises(OSError):
+                ui._move_to_trash(path)
+
+
 class LibraryTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -146,18 +207,46 @@ class LibraryTests(unittest.TestCase):
         self.assertFalse(wave_path.parent.exists())
         self.assertEqual(player.status(), "playing")
         mode = "stopped"
+        wave_path = player.wave
         self.assertEqual(player.status(), "stopped")
-        self.assertFalse(player.wave.parent.exists())
+        self.assertFalse(wave_path.parent.exists())
         self.assertEqual(sum(c.args[0].startswith("close ") for c in device.mciSendStringW.call_args_list), 2)
+
+    def test_close_error_releases_preview_and_reopens_with_fresh_alias(self):
+        device = Mock()
+        def send(command, buffer, size, hwnd):
+            if command.startswith("status "):
+                buffer.value = "playing"
+            return 1 if command.startswith("close ") else 0
+
+        device.mciSendStringW.side_effect = send
+        player = AudioPreviewPlayer(self.ffmpeg, winmm=device)
+        self.addCleanup(player.stop)
+        player.play(self.root / "hi.flac")
+        player.pause()
+        alias, folder = player.alias, player.wave.parent
+        with patch.object(player.temp, "cleanup", wraps=player.temp.cleanup) as cleanup:
+            player.stop()
+            cleanup.assert_called_once_with()
+        self.assertFalse(player.opened)
+        self.assertFalse(player.paused)
+        self.assertIsNone(player.alias)
+        self.assertIsNone(player.wave)
+        self.assertFalse(folder.exists())
+        player.play(self.root / "test.opus")
+        self.assertNotEqual(player.alias, alias)
+        self.assertEqual(player.status(), "playing")
 
     def test_decoder_error_and_cancel_clean_up(self):
         player = AudioPreviewPlayer(self.ffmpeg, winmm=Mock())
         player.play(self.root / "missing.wav", background=True)
         player.decoder.wait(timeout=10)
+        wave_path = player.wave
         with self.assertRaises(ValueError):
             player.status()
-        self.assertFalse(player.wave.parent.exists())
+        self.assertFalse(wave_path.parent.exists())
         player.play(self.root / "hi.flac", background=True)
+        wave_path = player.wave
         player.stop()
-        self.assertFalse(player.wave.parent.exists())
+        self.assertFalse(wave_path.parent.exists())
         player.winmm.mciSendStringW.assert_not_called()

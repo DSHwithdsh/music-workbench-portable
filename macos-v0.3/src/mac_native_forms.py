@@ -1,5 +1,6 @@
 """AppKit settings and conversion forms bound to the workbench controllers."""
 import ctypes
+from cache_ui import ACTIONS, CHOICES
 import dataclasses
 import json
 
@@ -50,7 +51,10 @@ def settings_rows():
     rows += [row(*options[i:i+2]) for i in range(0,len(options),2)]
     rows += [row(label("整理模板"),field("organize_template","整理模板（简洁布局取文件名）")),
              row(label("下载目录层级"),popup("layout","下载目录层级",FOLDER_LAYOUT_LABELS.values()),
-                 button("flatten","整理已有杂乱目录")), section("软件更新"),
+                 button("flatten","整理已有杂乱目录")), section("缓存与存储管理"),
+             row(value_label("cacheUsage", "缓存占用")),
+             row(label("缓存上限"), popup("cacheLimit", "缓存上限", CHOICES),
+                 *(button(key, title) for key, title in ACTIONS.items())), section("软件更新"),
              row(value_label("updateNote","当前版本"),button("updates","检查更新"),button("notes","本版更新日志")),
              row(*(button(key, title) for key, title in UPDATE_ACTIONS.items())),
              section("当前音乐库"),row(value_label("libraryPath","音乐库位置"))]
@@ -130,6 +134,8 @@ class NativeForms:
             values = {k:v.get() for k,v in a.vars.items()}
             values.update({k:v.get() for k,v in a.automation_vars.items()})
             values.update({k:v.get() for k,v in a.service_vars.items() if k!="auto_open_service_on_startup"})
+            values.update(cacheLimit=a.storage.limit.get(), cacheUsage=a.storage.note.get())
+            values.update({"enabled." + key: not a.storage.busy for key in ACTIONS})
             workers = values["workers"]
             values.update(workersStep=int(workers) if str(workers).isascii() and str(workers).isdecimal() and len(str(workers))<3 else 1,
                           layout=a.layout_box.get(),updateNote=a.update_note.get(),libraryPath=a.vars["output"].get())
@@ -183,6 +189,9 @@ class NativeForms:
                 a.service_vars[key].set(bool(value))
             elif key in a.automation_vars:
                 a.automation_vars[key].set(bool(value))
+            elif key == "cacheLimit" and value in CHOICES:
+                a.storage.limit.set(value)
+                a.storage.save_limit()
             elif key=="layout" and value in FOLDER_LAYOUT_LABELS.values():
                 a.layout_box.set(value)
                 a.save_folder_layout()
@@ -266,6 +275,8 @@ class NativeForms:
                 a.browse_setting(key[7:])
             elif page == "convert" and key == "commitPreset":
                 self.commit_preset(event.get("value"))
+            elif page == "settings" and key in ACTIONS:
+                a.storage.run(key)
             elif page == "settings" and key in UPDATE_ACTIONS:
                 perform_update_action(a, key)
             else:

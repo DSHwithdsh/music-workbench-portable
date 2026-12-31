@@ -1,10 +1,14 @@
 """Local library views hosted by the Music Workbench shell."""
 import queue
+import stat
+import sys
 import threading
 import tkinter as tk
 from pathlib import Path
-from tkinter import font, messagebox, ttk
+from tkinter import font, messagebox, simpledialog, ttk
+from tkinter.scrolledtext import ScrolledText
 
+from cache_manager import ImageCache
 from music_app import bind_context_menu, focused_selection
 from music_library import AudioPreviewPlayer, filter_tracks, group_by_album, scan_music_library
 from music_tags import extract_cover_bytes, resize_image
@@ -24,6 +28,65 @@ def fit_caption(value, face, width):
     return text[:lo].rstrip() + "…"
 
 
+def _move_to_trash(path):
+    import ctypes
+    if sys.platform != "win32" or ctypes.sizeof(ctypes.c_void_p) != 8:
+        raise OSError("当前平台不支持 Windows 回收站")
+
+    class SHFILEOPSTRUCTW(ctypes.Structure):
+        _fields_ = [
+            ("hwnd", ctypes.c_void_p), ("wFunc", ctypes.c_uint32),
+            ("pFrom", ctypes.c_wchar_p), ("pTo", ctypes.c_wchar_p),
+            ("fFlags", ctypes.c_uint16), ("fAnyOperationsAborted", ctypes.c_int32),
+            ("hNameMappings", ctypes.c_void_p), ("lpszProgressTitle", ctypes.c_wchar_p),
+        ]
+
+    delete = ctypes.WinDLL("shell32").SHFileOperationW
+    delete.argtypes = [ctypes.POINTER(SHFILEOPSTRUCTW)]
+    delete.restype = ctypes.c_int32
+    # The buffer adds the second NUL required for a one-entry MULTI_SZ.
+    source = ctypes.create_unicode_buffer(str(path) + "\0")
+    flags = 0x0040 | 0x0010 | 0x0400 | 0x0004  # ALLOWUNDO, NOCONFIRMATION, NOERRORUI, SILENT
+    op = SHFILEOPSTRUCTW(wFunc=3, pFrom=ctypes.cast(source, ctypes.c_wchar_p), fFlags=flags)
+    result = delete(ctypes.byref(op))
+    if result or op.fAnyOperationsAborted:
+        raise OSError(f"移入回收站失败或操作已取消（返回码 {result}）")
+
+
+def _file_identity(path):
+    st = path.lstat()
+    if not stat.S_ISREG(st.st_mode) or getattr(st, "st_file_attributes", 0) & 0x400:
+        raise OSError("不是普通文件或已变为链接")
+    return path.resolve(strict=True), st.st_size, st.st_mtime_ns, st.st_ino, st.st_dev
+
+
+def _confirm_delete(parent, paths):
+    prompt = f"将以下 {len(paths)} 个音频文件移入回收站？"
+    listing = "\n".join(map(str, paths))
+    if len(paths) <= 6 and len(listing) <= 500:
+        return messagebox.askyesno("删除本地文件", prompt + "\n" + listing, parent=parent, default="no")
+
+    class Confirmation(simpledialog.Dialog):
+        def body(self, frame):
+            ttk.Label(frame, text=prompt).pack(anchor="w")
+            text = ScrolledText(frame, width=72, height=16, wrap="char")
+            text.insert("1.0", listing)
+            text.configure(state="disabled")
+            text.pack(fill="both", expand=True)
+
+        def buttonbox(self):
+            ttk.Button(self, text="移入回收站", command=self.ok).pack(side="right", padx=8, pady=8)
+            cancel = ttk.Button(self, text="取消", command=self.cancel)
+            cancel.pack(side="right")
+            self.initial_focus = cancel
+            self.bind("<Escape>", self.cancel)
+
+        def apply(self):
+            self.result = True
+
+    return Confirmation(parent, "删除本地文件").result
+
+
 class LibraryBrowser(ttk.Frame):
     def __init__(self, parent, app):
         super().__init__(parent)
@@ -38,7 +101,7 @@ class LibraryBrowser(ttk.Frame):
         self.selected_album = None
         self.scanned = None
         self.generation = 0
-        self.cover_cache = {}
+        self.cover_cache = ImageCache(getattr(app, "image_cache_limit", 256))
         self.cover_jobs = queue.Queue()
         self.cover_thread = None
         self.player = AudioPreviewPlayer(app.settings.ffmpeg)
@@ -210,19 +273,23 @@ class LibraryBrowser(ttk.Frame):
         if self.app.activity_busy():
             self.note.set("请等待正在进行的任务完成后再删除文件。")
             return
-        paths = list(map(Path, self.selected_paths()))
-        if not paths or not messagebox.askyesno("删除本地文件", f"永久删除所选的 {len(paths)} 个音频文件？\n{paths[0]}",
-                                                parent=self.app.root, default="no"):
-            return
-        errors = []
-        for path in paths:
+        plan, errors = {}, []
+        for path in map(Path, self.selected_paths()):
             try:
-                if self.now and Path(self.now["path"]) == path:
-                    self.stop()
-                path.unlink()
+                plan[path] = _file_identity(path)
             except OSError as exc:
-                errors.append(str(exc))
-        self.refresh()
+                errors.append(f"已跳过 {path}：{exc}")
+        if plan and _confirm_delete(self.app.root, [identity[0] for identity in plan.values()]):
+            for path, identity in plan.items():
+                try:
+                    if self.now and Path(self.now["path"]) == path:
+                        self.stop()
+                    if _file_identity(path) != identity:
+                        raise OSError("文件已更改")
+                    _move_to_trash(identity[0])
+                except OSError as exc:
+                    errors.append(f"已跳过 {path}：{exc}")
+            self.refresh()
         if errors:
             messagebox.showerror("删除本地文件", "\n".join(errors), parent=self.app.root)
 
@@ -328,39 +395,54 @@ class LibraryBrowser(ttk.Frame):
         self.stop_button.configure(state="disabled")
 
     def poll(self):
-        dirty = False
-        while not self.events.empty():
-            kind, generation, value = self.events.get_nowait()
-            if generation != self.generation:
-                continue
-            if kind == "scan":
-                self.tracks = value
-                self.cover_cache.clear()
-                for box, var, key, heading in zip(self.filters, (self.artist, self.fmt), ("artist", "format"), ("全部艺人", "全部格式")):
-                    choices = [heading] + sorted({t[key] for t in value if t[key]})
-                    box.configure(values=choices)
-                    if var.get() not in choices:
-                        var.set(heading)
-                self.render()
-            elif kind == "error":
-                self.note.set(value)
-            elif kind == "cover":
-                key, data = value
-                self.cover_cache[key] = tk.PhotoImage(master=self, data=data)
-                dirty = True
-        if dirty:
-            self.draw_grid()
-        if self.now:
+        try:
+            dirty = False
+            while True:
+                try:
+                    event = self.events.get_nowait()
+                except queue.Empty:
+                    break
+                try:
+                    kind, generation, value = event
+                    if generation != self.generation:
+                        continue
+                    if kind == "scan":
+                        self.tracks = value
+                        self.cover_cache.clear()
+                        for box, var, key, heading in zip(self.filters, (self.artist, self.fmt), ("artist", "format"), ("全部艺人", "全部格式")):
+                            choices = [heading] + sorted({t[key] for t in value if t[key]})
+                            box.configure(values=choices)
+                            if var.get() not in choices:
+                                var.set(heading)
+                        self.render()
+                    elif kind == "error":
+                        self.note.set(value)
+                    elif kind == "cover":
+                        key, data = value
+                        self.cover_cache[key] = tk.PhotoImage(master=self, data=data)
+                        dirty = True
+                except Exception as exc:
+                    self.note.set(f"曲库界面更新失败：{exc}")
+            if dirty:
+                self.draw_grid()
+            if self.now:
+                try:
+                    mode = self.player.status()
+                    if mode == "stopped":
+                        self.stop()
+                    else:
+                        self.play_button.configure(text="继续" if mode == "paused" else "暂停",
+                                                   state="disabled" if mode == "loading" else "normal")
+                except (OSError, ValueError) as exc:
+                    self.stop(str(exc))
+        except Exception as exc:
+            self.note.set(f"曲库界面更新失败：{exc}")
+        finally:
             try:
-                mode = self.player.status()
-                if mode == "stopped":
-                    self.stop()
-                else:
-                    self.play_button.configure(text="继续" if mode == "paused" else "暂停",
-                                               state="disabled" if mode == "loading" else "normal")
-            except (OSError, ValueError) as exc:
-                self.stop(str(exc))
-        self.timer = self.after(120, self.poll)
+                if self.winfo_exists():
+                    self.timer = self.after(120, self.poll)
+            except tk.TclError:
+                pass  # The root may already have been destroyed.
 
     def destroyed(self, event):
         if event.widget is self:

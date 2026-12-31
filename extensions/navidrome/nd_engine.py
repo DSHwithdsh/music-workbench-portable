@@ -57,7 +57,13 @@ def _id():
 
 
 def _binding(item):
-    key = json.dumps([os.path.normcase(item["source"]), item["sha"]], ensure_ascii=False)
+    parts = [os.path.normcase(item["source"]), item["sha"]]
+    if "sides" not in item:
+        # Archive receipts are planned lazily. Deduplicate the complete plan in _copy.
+        parts.append("unplanned")
+    elif item["sides"]:
+        parts.append(sorted((os.path.normcase(s["relative"]), s["sha"]) for s in item["sides"]))
+    key = json.dumps(parts, ensure_ascii=False)
     return hashlib.sha256(key.encode()).hexdigest()
 
 
@@ -239,8 +245,11 @@ class Destination:
             item = plan(self.profile, item["source"], item["local"], item["sha"], self.stop)
             payload = self.store.vault.seal(self.key, "job/"+row["id"], item)
             with self.db:
-                self.db.execute("UPDATE jobs SET payload=?,destination=? WHERE id=?",
-                                (payload, item["relative"], row["id"]))
+                updated = self.db.execute("UPDATE OR IGNORE jobs SET receipt=?,payload=?,destination=? WHERE id=?",
+                                          (_binding(item), payload, item["relative"], row["id"]))
+                if not updated.rowcount:
+                    self.db.execute("DELETE FROM jobs WHERE id=?", (row["id"],))
+                    return
         self.api.ensure_folder(self.profile)
         before = item["relative"]
         detail = deliver(self.profile, item, row["id"], self.stop, self.ffmpeg)

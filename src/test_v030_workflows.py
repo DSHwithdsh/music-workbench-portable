@@ -29,6 +29,42 @@ ALBUM = "https://music.apple.com/us/album/id/123"
 ONE, TWO = ALBUM + "?i=41", ALBUM + "?i=42"
 
 
+class PollTests(unittest.TestCase):
+    def test_tag_and_library_continue_after_failed_event(self):
+        from music_tags_ui import TagPanel
+        from music_library_ui import LibraryBrowser
+
+        tag = Mock(events=queue.Queue(), close_after=False)
+        broken = Mock(side_effect=ValueError("fixture failure"))
+        follow_up = Mock()
+        tag.events.put(("callback", (True, broken, None)))
+        tag.events.put(("callback", (True, follow_up, 42)))
+        TagPanel.poll(tag)
+        tag.status.set.assert_called_once()
+        follow_up.assert_called_once_with(42)
+        tag.after.assert_called_once_with(100, tag.poll)
+
+        browser = Mock(events=queue.Queue(), generation=1, cover_cache={}, now=None)
+        browser.events.put(("cover", 1, ("bad", b"bad")))
+        browser.events.put(("cover", 1, ("good", b"good")))
+        with patch("music_library_ui.tk.PhotoImage", side_effect=[ValueError("bad cover"), "ok"]):
+            LibraryBrowser.poll(browser)
+        browser.note.set.assert_called_once()
+        self.assertEqual(browser.cover_cache, {"good": "ok"})
+        browser.draw_grid.assert_called_once()
+        browser.after.assert_called_once_with(120, browser.poll)
+
+    def test_destroyed_panels_do_not_reschedule(self):
+        from music_tags_ui import TagPanel
+        from music_library_ui import LibraryBrowser
+
+        for panel in (TagPanel, LibraryBrowser):
+            view = Mock(events=queue.Queue(), close_after=False, now=None)
+            view.winfo_exists.return_value = False
+            panel.poll(view)
+            view.after.assert_not_called()
+
+
 class QueueTests(unittest.TestCase):
     def test_ffmpeg_child_search_paths_for_both_tools(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -74,6 +110,14 @@ class QueueTests(unittest.TestCase):
         self.assertEqual(set(found), {ONE, ALBUM, by_name["url"]})
         self.assertNotIn(ALBUM, core.find_library_duplicates([album], tracks[:1]))
         self.assertEqual(core.find_library_duplicates([dict(album, artist="Other")], tracks), {})
+
+    def test_structured_failure_wins_over_message_keywords(self):
+        for message in ("download not completed", "0 tracks completed", "skipped after failure"):
+            for event in (dict(type="track_error"), dict(status="failed")):
+                with self.subTest(message=message, event=event):
+                    line = "AMDL_PROGRESS::" + json.dumps(dict(event, message=message, track_id=42))
+                    self.assertEqual(core.parse_download_line(line),
+                                     dict(status="失败", detail=message, adamId="42"))
 
     def test_engine_stream_group_and_track_event_types(self):
         line = 'AMDL_PROGRESS::{"name":"Song","tracknum":1,"type":"trackstream","streamgroup":"audio-alac-stereo-44100-16"}'
@@ -789,6 +833,39 @@ class LocalWorkflowTests(unittest.TestCase):
             music_tags.TagWriter(self.settings).write(track, {"genre":"在线填充"})
         self.assertEqual(MP4(self.src)["©gen"], ["其他编辑器"])
 
+    def test_restore_auto_tags_after_download_publication(self):
+        self.settings.auto_tag_after_download = True
+        self.settings.auto_embed_lyrics_after_download = True
+        self.settings.auto_organize_after_download = True
+        music_tags.mutagen.File(self.src).delete()
+        original = self.src.read_bytes()
+
+        def download(args, **kwargs):
+            if args[0] != str(self.settings.downloader):
+                return run(args, **kwargs)
+            folder = Path(args[args.index("-alac-save-folder") + 1])
+            (folder / self.src.name).write_bytes(original)
+            return 0, ""
+
+        run = self.pipe.run_process
+        meta = dict(ready=True, title="Published", artist="Artist", album="Album")
+        lyric = dict(ready=True, syncedLyrics="[00:00.25]line")
+        with (patch.object(self.pipe, "run_process", side_effect=download),
+              patch("music_core.service_status", return_value={10020: True, 20020: True}),
+              patch("music_matching.Matcher.metadata", return_value=[meta]),
+              patch("music_matching.Matcher.lyrics", return_value=[lyric]),
+              patch("music_catalog.artwork_png", return_value=None)):
+            self.pipe.download([ONE], [])
+        self.assertEqual(self.pipe.downloads[0]["status"], "完成", self.pipe.downloads)
+        output = Path(self.pipe.results[0].output)
+        self.assertTrue(output.is_relative_to(self.settings.output))
+        self.assertEqual(music_tags.read_track(output)["title"], "Published")
+        self.assertTrue(output.with_suffix(".lrc").exists())
+        manifest, = (self.base / "tag-backups").rglob("manifest.json")
+        music_tags.TagWriter(self.settings).restore(output, manifest)
+        self.assertEqual(output.read_bytes(), original)
+        self.assertFalse(output.with_suffix(".lrc").exists())
+
     def test_end_to_end_post_download_and_verified_skip(self):
         self.settings.transcode_output = str(self.base / "local-only")
         self.settings.auto_tag_after_download = True
@@ -820,6 +897,10 @@ class LocalWorkflowTests(unittest.TestCase):
             second.download([ONE], ["flac"])
             self.assertEqual(second.downloads[0]["status"], "已跳过")
             ports.assert_not_called()
+            manifest, = (self.base / "tag-backups").rglob("manifest.json")
+            music_tags.TagWriter(self.settings).restore(output, manifest)
+            receipt = json.loads(output.with_name(output.name + ".amdl.json").read_text(encoding="utf-8"))
+            self.assertEqual(receipt["sha256"], core.file_hash(output))
             output.write_bytes(b"corrupt")
             self.assertEqual(second.prepare_downloads([ONE]), [core.download_item(ONE)])
 
