@@ -88,6 +88,12 @@ class ExitWindowTests(unittest.TestCase):
             alert.assert_called_once()
         self.assertEqual(self.app.service_session, session)
         self.assertTrue(self.app.service_started_by_app)
+        # A failed quit must leave a usable tag panel in the same window.
+        done = Mock()
+        self.app.tag_panel.background(lambda: 42, done)
+        self.until(lambda: done.called)
+        done.assert_called_once_with(42)
+        self.assertFalse(self.app.tagging_busy)
         with patch("mac_service.stop_session", return_value=True) as stop:
             if self.root.tk.call("tk", "windowingsystem") == "aqua":
                 self.root.tk.call("::tk::mac::Quit")

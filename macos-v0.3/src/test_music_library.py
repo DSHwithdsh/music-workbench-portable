@@ -28,6 +28,16 @@ class PollTests(unittest.TestCase):
         browser.player.status.assert_called_once()
         browser.after.assert_called_once_with(120, browser.poll)
 
+    def test_poll_resumes_if_service_shutdown_fails(self):
+        from music_library_ui import LibraryBrowser
+        browser = Mock(app=Mock(closing=True))
+        LibraryBrowser.poll(browser)
+        browser.process_events.assert_not_called()
+        browser.after.assert_called_once_with(120, browser.poll)
+        browser.app.closing = False
+        LibraryBrowser.poll(browser)
+        browser.process_events.assert_called_once()
+
     def test_destroyed_browser_during_reschedule(self):
         from music_library_ui import LibraryBrowser
         browser = Mock(app=Mock(closing=False))

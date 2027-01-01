@@ -31,8 +31,7 @@ class StorageCardTests(unittest.TestCase):
         refresh()
         self.card.run.assert_not_called()
 
-    @patch("cache_ui.threading.Thread")
-    def test_run_with_destroyed_widgets(self, thread):
+    def test_run_with_destroyed_widgets(self):
         self.root.winfo_exists.side_effect = [False, tk.TclError(), True, True]
         StorageCard.run(self.card)
         StorageCard.run(self.card)
@@ -41,18 +40,17 @@ class StorageCardTests(unittest.TestCase):
         self.button.state.side_effect = tk.TclError()
         StorageCard.run(self.card)
         StorageCard.run(self.card)
-        thread.assert_not_called()
+        self.card.app.start_ui_worker.assert_not_called()
         self.assertFalse(self.card.busy)
 
-    @patch("cache_ui.threading.Thread", side_effect=RuntimeError("thread limit"))
-    def test_thread_failure_enables_retry(self, thread):
+    def test_thread_failure_enables_retry(self):
+        self.card.app.start_ui_worker.side_effect = RuntimeError("thread limit")
         StorageCard.run(self.card)
         self.assertFalse(self.card.busy)
         self.button.state.assert_called_with(["!disabled"])
         self.assertIn("重试", self.card.note.set.call_args.args[0])
 
-    @patch("cache_ui.threading.Thread")
-    def test_finish_after_destroy(self, thread):
+    def test_finish_after_destroy(self):
         StorageCard.run(self.card)
         delay, finish = self.root.after.call_args.args
         self.assertEqual(delay, 80)
@@ -65,6 +63,26 @@ class StorageCardTests(unittest.TestCase):
         self.card.note.set.assert_called_once()
         self.button.state.assert_called_once_with(["disabled"])
         self.assertFalse(self.card.busy)
+
+    def test_cleanup_tracked_and_controls_return_after_exit_failed(self):
+        StorageCard.run(self.card, "clearCache")
+        self.card.app.start_ui_worker.assert_called_once()
+        work, = self.card.app.start_ui_worker.call_args.args
+        _, finish = self.root.after.call_args.args
+        self.card.app.closing = True
+        totals = {key: dict(bytes=0, protected=0) for key in cache.CATEGORIES}
+        with (patch.object(cache, "prune_caches", return_value=dict(freed_bytes=cache.MB)) as prune,
+              patch.object(cache, "inspect_caches", return_value=dict(by_category=totals))):
+            work()
+            prune.assert_called_once()
+        finish()
+        self.assertTrue(self.card.busy)
+        self.root.after.assert_called_with(80, finish)
+        self.card.app.closing = False
+        finish()
+        self.assertFalse(self.card.busy)
+        self.assertIn("已释放 1.00 MB", self.card.note.set.call_args.args[0])
+        self.button.state.assert_called_with(["!disabled"])
 
 
 class CacheTests(unittest.TestCase):

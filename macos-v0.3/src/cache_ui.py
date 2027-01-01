@@ -1,7 +1,6 @@
 """Shared settings controls for local storage maintenance."""
 import dataclasses
 import queue
-import threading
 import tkinter as tk
 from tkinter import messagebox, ttk
 
@@ -120,8 +119,11 @@ class StorageCard:
 
         def finish():
             try:
-                if self.app.closing or not self.app.root.winfo_exists():
+                if not self.app.root.winfo_exists():
                     self.busy = False
+                    return
+                if self.app.closing:
+                    self.app.root.after(80, finish)
                     return
                 try:
                     result = results.get_nowait()
@@ -136,7 +138,10 @@ class StorageCard:
                 self.busy = False
 
         try:
-            threading.Thread(target=work, name="storage-settings", daemon=True).start()
+            # Do not interrupt a manual backup cleanup halfway through a
+            # transaction. Shutdown waits for the same workers as tag writes.
+            if self.app.start_ui_worker(work) is None:
+                results.put("存储管理未启动，请稍后重试")
         except RuntimeError:
             results.put("存储管理暂时无法启动，请稍后重试")
         finish()

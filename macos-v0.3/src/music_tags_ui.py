@@ -785,7 +785,7 @@ class TagPanel(ttk.Frame):
     def poll(self):
         try:
             for _ in range(250):
-                if self.app.closing or not self.winfo_exists():
+                if not self.winfo_exists():
                     return
                 try:
                     event = self.events.get_nowait()
@@ -797,13 +797,20 @@ class TagPanel(ttk.Frame):
                     if not self.app.closing and self.winfo_exists():
                         self.status.set(f"标签事件处理失败：{exc}")
                         self.app.append_log(f"标签事件处理失败：{exc}")
-            if not self.app.closing and self.winfo_exists():
+            # A failed service shutdown can leave the same window open for retry.
+            if self.winfo_exists():
                 self.after(100, self.poll)
         except tk.TclError:
             # The window may have been destroyed inside a modal callback.
             return
 
     def process_event(self, kind, value):
+        if self.app.closing:
+            # finish_close waits for the active job. A thumbnail (passive)
+            # finishing first must not release it or start new work.
+            if kind in ("loaded", "match_done", "fatal") or (kind == "callback" and not value[0]):
+                self.set_busy(False)
+            return
         if kind == "callback":
             passive, callback, data = value
             if not passive:
@@ -812,16 +819,18 @@ class TagPanel(ttk.Frame):
                 callback(data)
         elif kind == "loaded":
             tracks, errors, auto_match, self.music_root = value
-            self.folder_matches = {}
-            self.tree.delete(*self.tree.get_children())
-            self.rows.clear()
-            for track in tracks:
-                row = self.tree.insert("", "end")
-                self.rows[row] = {"track": track, "match": None}
-                self.refresh_row(row)
-            self.tree.selection_set(self.tree.get_children())
-            self.preview()
-            self.set_busy(False)
+            try:
+                self.folder_matches = {}
+                self.tree.delete(*self.tree.get_children())
+                self.rows.clear()
+                for track in tracks:
+                    row = self.tree.insert("", "end")
+                    self.rows[row] = {"track": track, "match": None}
+                    self.refresh_row(row)
+                self.tree.selection_set(self.tree.get_children())
+                self.preview()
+            finally:
+                self.set_busy(False)
             self.status.set(f"已读取 {len(tracks)} 个文件" + (f"，失败 {len(errors)}：{errors[0]}" if errors else "。已选中全部，可开始自动匹配。"))
             if auto_match and tracks and not self.stop.is_set():
                 self.match_selected()

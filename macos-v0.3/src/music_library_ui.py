@@ -466,13 +466,15 @@ class LibraryBrowser(ttk.Frame):
 
     def poll(self):
         try:
-            self.process_events()
+            if not self.app.closing:
+                self.process_events()
         except Exception as exc:
             self.note.set(f"曲库事件处理失败：{exc}")
             self.app.append_log(f"曲库事件处理失败：{exc}")
         finally:
             try:
-                if not self.app.closing and self.winfo_exists():
+                # A failed exit leaves this window and its player in service.
+                if self.winfo_exists():
                     self.timer = self.after(120, self.poll)
             except tk.TclError:
                 pass  # The root may already have been destroyed.

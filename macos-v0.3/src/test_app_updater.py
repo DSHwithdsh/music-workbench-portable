@@ -195,6 +195,43 @@ class OfflineFormTests(unittest.TestCase):
         good.assert_called_once_with(42)
         tag.after.assert_called_once()
 
+    def test_tag_shutdown_waits_for_active_completion_and_never_starts_more_work(self):
+        from queue import Queue
+        from music_tags_ui import TagPanel
+        done = Mock()
+        for end in [("callback", (False, done, 1)), ("match_done", True),
+                    ("loaded", ([], [], True, None)), ("fatal", "cancel")]:
+            with self.subTest(kind=end[0]):
+                tag = Mock(app=Mock(closing=True), events=Queue())
+                tag.process_event.side_effect = lambda *e: TagPanel.process_event(tag, *e)
+                tag.events.put(("callback", (True, done, None)))
+                TagPanel.poll(tag)
+                tag.set_busy.assert_not_called()
+                tag.after.assert_called_once_with(100, tag.poll)
+                tag.events.put(end)
+                TagPanel.poll(tag)
+                tag.set_busy.assert_called_once_with(False)
+                tag.write_selected.assert_not_called()
+                tag.match_selected.assert_not_called()
+                done.assert_not_called()
+                tag.app.append_log.assert_not_called()
+
+    def test_failed_tag_render_releases_busy_and_continues_polling(self):
+        from queue import Queue
+        from music_tags_ui import TagPanel
+        tag = Mock(app=Mock(closing=False), events=Queue())
+        tag.process_event.side_effect = lambda *e: TagPanel.process_event(tag, *e)
+        tag.tree.delete.side_effect = ValueError("invalid row")
+        tag.tree.get_children.return_value = []
+        done = Mock()
+        tag.events.put(("loaded", ([], [], True, None)))
+        tag.events.put(("callback", (True, done, 7)))
+        TagPanel.poll(tag)
+        tag.set_busy.assert_called_once_with(False)
+        tag.app.append_log.assert_called_once()
+        done.assert_called_once_with(7)
+        tag.after.assert_called_once_with(100, tag.poll)
+
     def test_service_guidance_never_assumes_unchecked_ports_are_offline(self):
         from mac_service_window import service_guidance
         for ports, label, hint in [(None, "尚未确认", "刷新"), ({10020: True}, "尚未确认", "未检查"),
