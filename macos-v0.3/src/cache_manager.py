@@ -233,19 +233,27 @@ def _download_finished(report, folder):
     return all(p.name in completed or p.name == ".mw-owner.pid" for p in _children(folder))
 
 
-def _temporary(folder, excluded, now, *, report=None):
+def _temporary(folder, excluded, now, *, report=None, allow_recent_dead=False):
     unit = _Unit("caches", folder, 0)
     _walk(folder, excluded, unit)
     unit.mtime = max((i.st_mtime for _, i in unit.files + unit.dirs), default=now)
-    if unit.protected or now - unit.mtime <= DAY or not _inactive(unit):
+    recent = now - unit.mtime <= DAY
+    if unit.protected or (recent and not allow_recent_dead) or not _inactive(unit):
         unit.protected = True
     elif report is not None:
-        unit.protected = not _download_finished(report, folder)
+        # _inactive verified every PID. Only our own marker can shorten
+        # the grace period, and it cannot substitute for a success report.
+        owned = any(p == folder / ".mw-owner.pid" for p, _ in unit.files)
+        unit.protected = (recent and not owned) or not _download_finished(report, folder)
     else:
         # Old Mac players used an eight-character random suffix without a PID.
         owner = re.fullmatch(r"mw-preview-(?:(\d+)-)?[a-z0-9_]{8}", folder.name)
-        unit.protected = (not owner or (owner[1] is not None and not process_exited(int(owner[1])))
-                          or len(unit.dirs) != 1 or any(p.name != "preview.wav" for p, _ in unit.files))
+        if not owner or len(unit.dirs) != 1 or any(p.name != "preview.wav" for p, _ in unit.files):
+            unit.protected = True
+        elif owner[1] is None:
+            unit.protected = recent
+        else:
+            unit.protected = not process_exited(int(owner[1]))
     return unit
 
 
@@ -278,7 +286,7 @@ def _rollback(folder):
     return any(p.name.casefold().startswith(".mw-previous-") for p in (folder, *folder.parents))
 
 
-def _inventory(root, output_dir, transcode_output, now):
+def _inventory(root, output_dir, transcode_output, now, *, allow_recent_dead=False):
     root = Path(root).absolute()
     output = root / (output_dir or "Music")
     excluded = {_key(output)}
@@ -318,7 +326,7 @@ def _inventory(root, output_dir, transcode_output, now):
         for folder in _children(staging):
             if TASK.fullmatch(folder.name) and _key(folder) not in excluded:
                 report = root / "logs" / (folder.name + ".json")
-                units.append(_temporary(folder, excluded, now, report=report))
+                units.append(_temporary(folder, excluded, now, report=report, allow_recent_dead=allow_recent_dead))
 
     # /var/folders and /tmp are aliases on macOS. Never chase a user link in
     # the actual preview directory or a custom TMPDIR.
@@ -332,7 +340,7 @@ def _inventory(root, output_dir, transcode_output, now):
             for folder in _children(parent):
                 if (re.fullmatch(r"mw-preview-(?:[0-9]{1,10}-)?[a-z0-9_]{8}", folder.name)
                         and _key(folder) not in excluded and not root.is_relative_to(folder)):
-                    units.append(_temporary(folder, excluded, now))
+                    units.append(_temporary(folder, excluded, now, allow_recent_dead=allow_recent_dead))
     # Only UpdateHelper may dispose of a Mac upgrade or rollback bundle.
     return units, dirs, task_dirs
 
@@ -398,7 +406,8 @@ def prune_caches(root, *, output_dir=None, include_backups=False, cache_max_mb=2
     if any(type(n) is not int or n < 0 for n in (*caps.values(), max_age_days)):
         raise ValueError("Invalid storage limit")
     with _LOCK:
-        units, dirs, task_dirs = _inventory(root, output_dir, transcode_output, now)
+        units, dirs, task_dirs = _inventory(root, output_dir, transcode_output, now,
+                                            allow_recent_dead=force_clear_caches)
         result = _summary(units)["by_category"]
         for kind, stats in result.items():
             stats.update(freed_bytes=0, removed_files=0, skipped_protected=stats["protected"],

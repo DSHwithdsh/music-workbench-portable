@@ -215,6 +215,38 @@ class CacheTests(unittest.TestCase):
         self.assertFalse(stale.exists() or old.exists())
         self.assertTrue(all(p.exists() for p in (recent, live, foreign, playing)))
 
+    @patch.object(cache, "process_exited", new=lambda pid: pid == 12345)
+    def test_only_manual_clear_can_remove_a_recent_abandoned_preview(self):
+        dead = self.write(self.temp / "mw-preview-12345-abcd1234/preview.wav")
+        keep = [self.write(self.temp / f"mw-preview-{prefix}abcd1234/preview.wav")
+                for prefix in ("", "67890-", "0-")]
+        self.assertEqual(cache.inspect_caches(self.root)["by_category"]["caches"]["protected"], 4)
+        self.assertEqual(self.prune(cache_max_mb=0)["removed_files"], 0)
+        self.assertTrue(dead.exists())
+        self.assertEqual(self.prune(force_clear_caches=True)["removed_files"], 1)
+        self.assertFalse(dead.parent.exists())
+        self.assertTrue(all(p.exists() for p in keep))
+
+    @patch.object(cache, "process_exited", new=lambda pid: pid == 12345)
+    def test_recent_staging_needs_both_a_dead_owner_and_success_report(self):
+        songs = []
+        for i, (pid, status) in enumerate([(12345, "完成"), (None, "完成"), (12345, None),
+                                           (12345, "失败"), (67890, "完成"), ("?", "完成")]):
+            task = f"20260101-01010{i}-abcdef"
+            song = self.write(f"Music/.staging/{task}/001/download/song.m4a")
+            songs.append(song)
+            if pid is not None:
+                self.write(song.parents[2] / ".mw-owner.pid", str(pid).encode())
+            if status:
+                self.write(f"logs/{task}.json", json.dumps({
+                    "id": task, "stopped": False, "fatal": "",
+                    "downloads": [{"status": status, "folder": str(song.parent)}]
+                }).encode())
+        self.assertEqual(self.prune(cache_max_mb=0)["removed_files"], 0)
+        self.assertEqual(self.prune(force_clear_caches=True)["removed_files"], 2)
+        self.assertFalse(songs[0].parents[2].exists())
+        self.assertTrue(all(p.exists() for p in songs[1:]))
+
     def test_preserve_recoverable_downloads_media_and_upgrade_stages(self):
         keep = [self.write(name, days=45) for name in (
             "cache/用户 音乐.flac", "thumb-cache/歌.lrc", ".cache/queue.sqlite3",

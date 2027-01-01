@@ -530,6 +530,31 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: MusicWorkbench-0.4.4-macOS-arm64
+      - name: Verify and archive checksums for the DMG, component and assistant
+        run: |
+          cmp features/extension/mw-ext-*.zip.sha256 dist/mw-ext-*.zip.sha256
+          python3 -I - <<'PY'
+          from pathlib import Path
+          import hashlib, json
+          files = [Path("dist/MusicWorkbench-0.4.4-arm64.dmg"),
+                   Path("dist/mw-ext-navidrome-1.2.0-macos-arm64.zip"),
+                   Path("features/assistant/mw-nd-assistant-1.0.0-macos-arm64.zip")]
+          def describe(path):
+              digest = hashlib.sha256()
+              with path.open("rb") as stream:
+                  for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+                      digest.update(chunk)
+              return dict(name=path.name, bytes=path.stat().st_size, sha256=digest.hexdigest())
+          records = []
+          for asset in files:
+              sidecar = asset.with_name(asset.name + ".sha256")
+              info = describe(asset)
+              if not info["bytes"] or sidecar.read_text("ascii").split() != [info["sha256"], asset.name]:
+                  raise SystemExit("Invalid checksum for " + asset.name)
+              records.extend((info, describe(sidecar)))
+          Path("mac27").mkdir(exist_ok=True)
+          Path("mac27/release-checksums.json").write_text(json.dumps(records, indent=2) + "\n")
+          PY
       - name: Install the DMG on the system disk and exFAT, then test all four library locations
         shell: bash
         run: |
