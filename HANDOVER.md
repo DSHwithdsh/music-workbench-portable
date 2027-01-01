@@ -1,6 +1,21 @@
 # Music 工作台维护交接
 
-## macOS 0.4.3 候选版
+## macOS 0.4.4 候选版
+
+- [开发分支](https://github.com/DSHwithdsh/music-workbench-portable/tree/dev/macos-0.4.4) 保留了 [0.4.3 的验收基线](https://github.com/DSHwithdsh/music-workbench-portable/tree/dddeafb159a67f088b7ce6df483359189b42c8fc)，包含主线 `b153968`。本次对照 [Windows 0.4.4](https://github.com/DSHwithdsh/music-workbench-portable/tree/07e04e83afe131b0fa3b9ead41e788bbf7e3b865) 和[已发布附件](https://github.com/DSHwithdsh/music-workbench-portable/releases/tag/v0.4.4%2Bwindows)同步。只在 Mac 目录和 Mac 工作流中修改实现。Windows 源码、构建和标签保持原样。
+- [打包源码 8b82eac](https://github.com/DSHwithdsh/music-workbench-portable/tree/8b82eac4ca455467d22f61ad4fba69803ca0e517) 为 Apple Silicon，版本 0.4.4，构建号 404.1。[验收和截图](validation/macos-v0.4.4/README.md) · [文件校验及运行编号](validation/macos-v0.4.4/candidate.json) · [Mac 更新内容](CHANGELOG-v0.4.4.md#apple-silicon-mac) · [安装与恢复](macos-v0.3/Mac安装说明.txt)
+- 同步了存储管理、封面缓存、标签回滚、归档备份、CUE、转码、验证码提示和界面事件处理。曲库删除通过 AppKit 桥调用系统废纸篓。外置盘清理仅忽略有配对文件且头部有效的 AppleDouble 元数据。临时下载缺少成功报告时会保留，升级回退文件由更新助手管理。
+- 已跟进 Windows 发布后的[缓存和校验清单改动](https://github.com/DSHwithdsh/music-workbench-portable/commit/75af1db37f9db2b848c7e681db7d76876f6611d8)。手动清理最近 24 小时的试听和下载暂存文件，须确认进程已退出。下载还要有成功记录。自动清理仍保留一天。macOS 27 验收产物中有 `release-checksums.json`，包含安装包、扩展、助手及其校验文件。
+- 退出时保持标签任务的完成通知，禁止新任务。若服务关闭失败，标签、曲库和存储管理仍可继续操作。验证入口为 `test_mac_exit.ExitWindowTests`。
+- 直接运行源码时，旧的 `libWorkbenchGlass.dylib` 没有废纸篓接口。可在独立开发目录的 `macos-v0.3` 下用 `python -c 'from build_macos import build_glass_bridge; build_glass_bridge()'` 重新编译。DMG 已包含新版原生库。
+- 旧版 Navidrome 1.2.0 和本次的文件名相同，摘要不同。正式发布前请在「扩展中心」手动选择本版 ZIP 重新安装并启用。原连接和队列会保留。服务器助手为 1.0.0。
+- Mac 当前公开版是 [0.4.1](https://github.com/DSHwithdsh/music-workbench-portable/releases/tag/v0.4.1%2Bmacos)。0.4.3 是候选版。正式发布前按[平台发布交接](docs/releasing.md)复核本次构建，使用独立标签 `v0.4.4+macos`。保留 Windows 和历史版本的附件。
+
+### 下次同步时请 Windows 维护者复核
+
+同一首歌转码后修改输出目录中的 LRC，再运行相同任务。若回执已有 `sidecars`，只比较摘要后直接替换会覆盖用户改动。本次在 Mac 的 `music_core._verify_sidecars` 增加了前缀检查和重试保护，见 `test_pipeline.SidecarRetryTests`。如果文件只是原歌词开头的一部分且每个字节都相同，仍会按中断副本补齐。Windows 源码有相同的原逻辑，未在 Windows 实机验证此场景。
+
+## macOS 0.4.3 候选版历史记录
 
 - 分支 `dev/macos-0.4.3` 从主线 `b153968` 和上一版 Mac 交接 `08fa530` 合并。Mac 0.4.1 直接升级到 0.4.3。版本号 0.4.3，构建号 403.1，Navidrome 1.2.0，服务器助手仍为 1.0.0。
 - 对照 Windows 发布源码 `7f6f172`。复用智能歌单、按操作取消、同步和传歌逻辑。Mac 保留钥匙串、单地址监听、外置盘和 AppKit 适配。仅使用 Mac 工作流，Windows 代码与正式标签保持原样。
@@ -9,7 +24,7 @@
 - 发布时按[平台发布交接](docs/releasing.md)复核公开源。当前模拟更新列表已覆盖 0.3.5、0.3.6、0.4.0、0.4.1 及本版。测试使用合成数据和临时钥匙串，正式发布前不要把开发包当作在线更新源。
 - 0.4.1 升级到 0.4.3 仍使用旧版助手。新助手会在更新前保存两版文件摘要，恢复说明见[Mac 安装说明](macos-v0.3/Mac安装说明.txt)。未获发布指令前保持现有标签和正式附件不变。
 
-## Windows x64 0.4.3 已发布
+## Windows x64 0.4.3 历史记录
 
 [Windows 正式版](https://github.com/DSHwithdsh/music-workbench-portable/releases/tag/v0.4.3%2Bwindows) · [源码 7f6f172](https://github.com/DSHwithdsh/music-workbench-portable/tree/7f6f172872cb794e7b132b0cdf08f2689b1fd51c) · [更新说明](CHANGELOG-v0.4.3.md) · [八个附件与校验值](validation/releases/v0.4.3+windows.json) · [验收记录](validation/windows/v0.4.3-release.json)
 
