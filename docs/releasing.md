@@ -1,5 +1,15 @@
 # 从源码到公开发行附件
 
+## macOS 0.4.4 交付复核
+
+[公开发布页](https://github.com/DSHwithdsh/music-workbench-portable/releases/tag/v0.4.4%2Bmacos) · [六个附件及校验值](../validation/releases/v0.4.4+macos.json) · [验收结果](../validation/macos-v0.4.4/README.md) · [打包源码](https://github.com/DSHwithdsh/music-workbench-portable/tree/8b82eac4ca455467d22f61ad4fba69803ca0e517)
+
+复核已经公开的 DMG、扩展、服务器助手和三个校验文件，可在仓库根目录运行以下命令。该命令只读公开附件。Mac 使用独立的 `v0.4.4+macos` 标签。全局 Latest 保留给旧 Windows 客户端，因此这里省略 `--latest`。
+
+```sh
+python3 tools/verify_release.py validation/releases/v0.4.4+macos.json --download
+```
+
 ## Windows 0.4.3 交付复核
 
 [发布附件与 SHA-256](../validation/releases/v0.4.3+windows.json) · [验收记录](../validation/windows/v0.4.3-release.json) · [打包源码](https://github.com/DSHwithdsh/music-workbench-portable/tree/7f6f172872cb794e7b132b0cdf08f2689b1fd51c)。Windows 安装版、便携版、Navidrome 扩展、配对助手各有一份同名校验文件。平台标签中的加号在下载地址内编码为 `%2B`。

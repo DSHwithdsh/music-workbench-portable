@@ -1,15 +1,16 @@
 # Music 工作台维护交接
 
-## macOS 0.4.4 候选版
+## macOS 0.4.4 已发布
 
-- [开发分支](https://github.com/DSHwithdsh/music-workbench-portable/tree/dev/macos-0.4.4) 保留了 [0.4.3 的验收基线](https://github.com/DSHwithdsh/music-workbench-portable/tree/dddeafb159a67f088b7ce6df483359189b42c8fc)，包含主线 `b153968`。本次对照 [Windows 0.4.4](https://github.com/DSHwithdsh/music-workbench-portable/tree/07e04e83afe131b0fa3b9ead41e788bbf7e3b865) 和[已发布附件](https://github.com/DSHwithdsh/music-workbench-portable/releases/tag/v0.4.4%2Bwindows)同步。只在 Mac 目录和 Mac 工作流中修改实现。Windows 源码、构建和标签保持原样。
-- [打包源码 8b82eac](https://github.com/DSHwithdsh/music-workbench-portable/tree/8b82eac4ca455467d22f61ad4fba69803ca0e517) 为 Apple Silicon，版本 0.4.4，构建号 404.1。[验收和截图](validation/macos-v0.4.4/README.md) · [文件校验及运行编号](validation/macos-v0.4.4/candidate.json) · [Mac 更新内容](CHANGELOG-v0.4.4.md#apple-silicon-mac) · [安装与恢复](macos-v0.3/Mac安装说明.txt)
-- 同步了存储管理、封面缓存、标签回滚、归档备份、CUE、转码、验证码提示和界面事件处理。曲库删除通过 AppKit 桥调用系统废纸篓。外置盘清理仅忽略有配对文件且头部有效的 AppleDouble 元数据。临时下载缺少成功报告时会保留，升级回退文件由更新助手管理。
-- 已跟进 Windows 发布后的[缓存和校验清单改动](https://github.com/DSHwithdsh/music-workbench-portable/commit/75af1db37f9db2b848c7e681db7d76876f6611d8)。手动清理最近 24 小时的试听和下载暂存文件，须确认进程已退出。下载还要有成功记录。自动清理仍保留一天。macOS 27 验收产物中有 `release-checksums.json`，包含安装包、扩展、助手及其校验文件。
-- 退出时保持标签任务的完成通知，禁止新任务。若服务关闭失败，标签、曲库和存储管理仍可继续操作。验证入口为 `test_mac_exit.ExitWindowTests`。
-- 直接运行源码时，旧的 `libWorkbenchGlass.dylib` 没有废纸篓接口。可在独立开发目录的 `macos-v0.3` 下用 `python -c 'from build_macos import build_glass_bridge; build_glass_bridge()'` 重新编译。DMG 已包含新版原生库。
-- 旧版 Navidrome 1.2.0 和本次的文件名相同，摘要不同。正式发布前请在「扩展中心」手动选择本版 ZIP 重新安装并启用。原连接和队列会保留。服务器助手为 1.0.0。
-- Mac 当前公开版是 [0.4.1](https://github.com/DSHwithdsh/music-workbench-portable/releases/tag/v0.4.1%2Bmacos)。0.4.3 是候选版。正式发布前按[平台发布交接](docs/releasing.md)复核本次构建，使用独立标签 `v0.4.4+macos`。保留 Windows 和历史版本的附件。
+[正式版](https://github.com/DSHwithdsh/music-workbench-portable/releases/tag/v0.4.4%2Bmacos) · [打包源码 8b82eac](https://github.com/DSHwithdsh/music-workbench-portable/tree/8b82eac4ca455467d22f61ad4fba69803ca0e517) · [六个附件及 SHA-256](validation/releases/v0.4.4+macos.json) · [验收记录](validation/macos-v0.4.4/README.md) · [本版更新](CHANGELOG-v0.4.4.md#apple-silicon-mac)
+
+- Apple Silicon 构建号 404.1。以 [dev/macos-0.4.4](https://github.com/DSHwithdsh/music-workbench-portable/tree/dev/macos-0.4.4) 接手，包含主线 `b153968` 和 0.4.3 的 Mac 改动。使用[构建 53142847109](https://github.com/DSHwithdsh/music-workbench-portable/actions/runs/53142847109)的 DMG、扩展和助手。正式标签 `v0.4.4+macos` 指向构建提交。发布索引和验收文档随后归档。Mac 与 Windows 分平台发布，保留 `v0.4.4+windows` 为全局 Latest。
+- 0.4.1 用户可直接升级。使用 Navidrome 时，请更新组件并重新启用。组件仍为 1.2.0，和 0.4.3 候选版的同名 ZIP 校验值不同。服务器助手仍为 1.0.0。[安装与恢复](https://github.com/DSHwithdsh/music-workbench-portable/blob/8b82eac4ca455467d22f61ad4fba69803ca0e517/macos-v0.3/Mac安装说明.txt) · [使用说明](https://github.com/DSHwithdsh/music-workbench-portable/blob/8b82eac4ca455467d22f61ad4fba69803ca0e517/macos-v0.3/Mac使用说明.txt) · [助手配对](https://github.com/DSHwithdsh/music-workbench-portable/blob/8b82eac4ca455467d22f61ad4fba69803ca0e517/macos-v0.3/tools/navidrome_assistant/README.md)
+- 发布后匿名读取了全部六个附件并核对大小和摘要。用真实发布列表验证 7 个 Mac 和 10 个 Windows 版本的更新选择。旧 Mac 选择 DMG，旧 Windows 选择 Windows 发布页，两端 0.4.4 均无重复提示。
+- 本次同步存储管理、废纸篓、标签恢复、归档、CUE、歌词、验证码和 Navidrome 修复。对照 [Windows 0.4.4](https://github.com/DSHwithdsh/music-workbench-portable/tree/07e04e83afe131b0fa3b9ead41e788bbf7e3b865) 及[发布后改动](https://github.com/DSHwithdsh/music-workbench-portable/commit/75af1db37f9db2b848c7e681db7d76876f6611d8)。手动清理近期暂存文件需要确认进程已退出，下载还需有成功记录。自动清理保留最近 24 小时的临时目录。清理缓存不会触碰升级备份。
+- 主程序和助手未经 Apple 公证。云端 Mac 的 Docker Desktop 和凭据助手检查通过，Docker 引擎未就绪。Linux ARM64 服务离线启动通过。真实订阅、跨机 NAS、付费 AI 和用户手动确认钥匙串仍需独立验证。
+- 直接运行源码时，旧的 `libWorkbenchGlass.dylib` 没有废纸篓接口。可在独立开发目录的 `macos-v0.3` 下用 `python -c 'from build_macos import build_glass_bridge; build_glass_bridge()'` 重新编译。正式 DMG 已包含新版原生库。
+- 退出时继续接收标签任务的完成事件，同时禁止新任务。服务关闭失败后必须能重试，标签、曲库和存储管理仍保持可用。回归入口为 `test_mac_exit.ExitWindowTests`。
 
 ### 下次同步时请 Windows 维护者复核
 
@@ -41,14 +42,14 @@
 - 回归入口为 validation/windows/test_lan_ui.py。仍需在部署主机与同子网第二台设备之间实测，尤其是多网卡和切换网络后的刷新。
 - Windows 0.4.2 曾为全局 Latest。当前版本请见[项目首页](README.md)。
 
-## macOS 0.4.1 已发布
+## macOS 0.4.1 历史记录
 
 [正式版](https://github.com/DSHwithdsh/music-workbench-portable/releases/tag/v0.4.1%2Bmacos) · [源码 964782a](https://github.com/DSHwithdsh/music-workbench-portable/tree/964782ae665806cb0dba174110fcabdf634b3483) · [六个附件及 SHA-256](validation/releases/v0.4.1+macos.json) · [验收记录](validation/macos-v0.4.1/release.json)
 
 - Apple Silicon，构建号 401.1。仅发布主程序 DMG、可选的 Navidrome 扩展 1.1.0、服务器助手 1.0.0 和三个校验文件。Windows 发布和全局 Latest 未变。
 - [正式构建](https://github.com/DSHwithdsh/music-workbench-portable/actions/runs/50498238030)修复了助手无法启动和部分 exFAT 卷上传失败。请勿使用构建 50418615802 的旧助手。助手单独下载，不随主程序安装。
 - [公开版复验](https://github.com/DSHwithdsh/music-workbench-portable/actions/runs/50501524540)使用 0.4.0 原版更新器在 exFAT 上升级并重启。原设置、音乐、备份、扩展连接及暂停队列保留。新组件安装后需重新启用，必要时由用户确认钥匙串授权。
-- 后续开发从 [dev/macos-0.4.1](https://github.com/DSHwithdsh/music-workbench-portable/tree/dev/macos-0.4.1) 接手。[使用说明](https://github.com/DSHwithdsh/music-workbench-portable/blob/964782ae665806cb0dba174110fcabdf634b3483/macos-v0.3/Mac使用说明.txt) · [服务器助手](https://github.com/DSHwithdsh/music-workbench-portable/blob/964782ae665806cb0dba174110fcabdf634b3483/macos-v0.3/tools/navidrome_assistant/README.md) · [Windows 复验清单](https://github.com/DSHwithdsh/music-workbench-portable/blob/964782ae665806cb0dba174110fcabdf634b3483/validation/macos-v0.4.1/WINDOWS-FOLLOWUP.md)
+- 回看 0.4.1 可从 [dev/macos-0.4.1](https://github.com/DSHwithdsh/music-workbench-portable/tree/dev/macos-0.4.1) 接手。[使用说明](https://github.com/DSHwithdsh/music-workbench-portable/blob/964782ae665806cb0dba174110fcabdf634b3483/macos-v0.3/Mac使用说明.txt) · [服务器助手](https://github.com/DSHwithdsh/music-workbench-portable/blob/964782ae665806cb0dba174110fcabdf634b3483/macos-v0.3/tools/navidrome_assistant/README.md) · [Windows 复验清单](https://github.com/DSHwithdsh/music-workbench-portable/blob/964782ae665806cb0dba174110fcabdf634b3483/validation/macos-v0.4.1/WINDOWS-FOLLOWUP.md)
 
 - `macos-v0.3/src/extension_host.py` 固定扩展摘要。组件变更须先复核并计算新摘要，再构建主程序。`extension_tools_ui.py` 负责本机部署、歌单、同步、回收和配对界面。升级到新组件时不沿用旧权限，需重新启用，连接、队列及原自动目标保留。
 - 更新后，若系统需要重新授权，扩展中心会显示「授权钥匙串」。用户确认前保留原连接和队列，暂停自动入库。请保留原 Mac 用户、钥匙串和工作台数据目录。
