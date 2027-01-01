@@ -46,5 +46,19 @@
     "macos": 53142847109
   },
   "validation_run": 53142847109,
-  "acceptance": "../macos-v0.4.4/release.json"
+  "acceptance": "../macos-v0.4.4/release.json",
+  "post_release_run": {
+    "run": 53158730048,
+    "url": "https://github.com/DSHwithdsh/music-workbench-portable/actions/runs/53158730048",
+    "commit": "8b82eac4ca455467d22f61ad4fba69803ca0e517",
+    "job": 164621034398,
+    "previous_version": "0.4.1",
+    "checks": [
+      "anonymous release metadata, six assets and public component installed disabled",
+      "0.4.1 updater selected and downloaded the public 0.4.4 Mac DMG",
+      "in-place upgrade on exFAT, GUI restart, settings, music and old app backup retained",
+      "extension reauthorization with synthetic keys and one-time resume of paused queue",
+      "packaged assistant paired, FLAC sent, replacement blocked, backup, restart and revocation"
+    ]
+  }
 }

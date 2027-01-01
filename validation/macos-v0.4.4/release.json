@@ -983,6 +983,126 @@
       "monotonic_progress": true,
       "previous_release": "0.4.1",
       "downloaded_sha256": "b43ecde3e188e89fb371d43338ecd94dc71621d15fc145151d7d880fe0172ec8"
+    },
+    "hosted_upgrade": {
+      "source": "8b82eac4ca455467d22f61ad4fba69803ca0e517",
+      "ref": "v0.4.4+macos",
+      "from_run": 53142847109,
+      "run": 53158730048,
+      "url": "https://github.com/DSHwithdsh/music-workbench-portable/actions/runs/53158730048",
+      "job": 164621034398,
+      "attempt": 3,
+      "conclusion": "success",
+      "started_at": "2027-01-01T15:46:12Z",
+      "finished_at": "2027-01-01T15:49:12Z",
+      "required_steps": [
+        "Inspect file identities and Unicode names on APFS and exFAT",
+        "Require the expected build for public verification",
+        "Upgrade the actual DMG, component and paused queue on exFAT",
+        "Use the actual Mac 0.4.1 release updater",
+        "Verify the actual app, component and server assistant from the same run",
+        "Verify updater against a pinned public GitHub Release"
+      ],
+      "metadata_matches": [
+        "MusicWorkbench-0.4.4-arm64.dmg",
+        "MusicWorkbench-0.4.4-arm64.dmg.sha256",
+        "mw-ext-navidrome-1.2.0-macos-arm64.zip",
+        "mw-ext-navidrome-1.2.0-macos-arm64.zip.sha256",
+        "mw-nd-assistant-1.0.0-macos-arm64.zip",
+        "mw-nd-assistant-1.0.0-macos-arm64.zip.sha256"
+      ],
+      "downloaded_sha256": "b43ecde3e188e89fb371d43338ecd94dc71621d15fc145151d7d880fe0172ec8",
+      "anonymous_installed_disabled": true,
+      "prior_attempts": [
+        {
+          "id": 164614182667,
+          "attempt": 1,
+          "result": "cancelled"
+        },
+        {
+          "id": 164620223913,
+          "attempt": 2,
+          "result": "failure"
+        }
+      ],
+      "volume": "exFAT",
+      "preserved": [
+        "settings",
+        "music",
+        "extension state",
+        "previous application and receipt"
+      ],
+      "upgrade_restarted": true,
+      "interrupted_update_recovery": true,
+      "retry_and_gui_acknowledgement": true,
+      "migration": {
+        "app_volume": "exFAT",
+        "from_app": "0.4.1",
+        "to_app": "0.4.4",
+        "from_extension": "1.1.0",
+        "to_extension": "1.2.0",
+        "previous": "918e77a72152c21e3b09dd9f319da2d9e88120e601f35e645bf39730cc15bf2e",
+        "current": "12fc1612502f52786206e97d258b5d903e06698ff6d34bf4d65c163208e2f80a",
+        "released_worker": true,
+        "candidate_worker": true,
+        "old_grant_inactive": true,
+        "rollback": true,
+        "reauthorization": true,
+        "encrypted_state_preserved": true,
+        "credential_reuse": true,
+        "deny_without_authorization": true,
+        "unattended_archive_blocked": true,
+        "synthetic_grant": "two exact verified runtimes",
+        "manual_approval_dialog": "not exercised",
+        "target_kept": true,
+        "paused_queue_kept": true,
+        "resumed_once": true,
+        "sha256_verified": true,
+        "no_implicit_pairing_or_sync": true,
+        "new_management_commands": true,
+        "smart_ai_off": true
+      },
+      "assistant": {
+        "desktop": "0.4.4",
+        "extension": "1.2.0",
+        "extension_sha256": "12fc1612502f52786206e97d258b5d903e06698ff6d34bf4d65c163208e2f80a",
+        "server": "0.65.0",
+        "helper": "1.0.0",
+        "packaged_worker": true,
+        "packaged_helper": true,
+        "loopback": true,
+        "install": true,
+        "survives_exit": true,
+        "pairing": {
+          "packaged": true,
+          "pair": true,
+          "reopen": true,
+          "capacity": true,
+          "logs": true,
+          "upload": true,
+          "no_replace": true,
+          "no_upgrade": true,
+          "backup": true,
+          "restart": true,
+          "revoke": true
+        },
+        "local_backup": true,
+        "removal": true,
+        "data_preserved": true
+      },
+      "artifacts": {
+        "macOS27-filesystem-probe": {
+          "artifact": 18409917561,
+          "bytes": 1148,
+          "sha256": "93759107ae06a2176952075f75ad13129e9e0637d3b4d301ac4242871b5a1bac"
+        },
+        "MusicWorkbench-0.4.4-packaged-service": {
+          "artifact": 18409912617,
+          "bytes": 1010,
+          "sha256": "871305ce5ca05ff0cd7b05e1369ca42765447a7028e0f7573f53fad65e95f079"
+        }
+      },
+      "retry_note": "首次作业未获分配 GitHub 托管 Mac，尚未执行测试就被取消。第二次通过了旧版下载和磁盘检查，读取 0.4.4 公开元数据时 GitHub 返回匿名请求限流（HTTP 403）。重跑沿用原标签、构建及匿名验收条件。"
     }
   },
   "boundaries": [
