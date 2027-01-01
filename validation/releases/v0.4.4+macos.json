@@ -1,0 +1,50 @@
+{
+  "tag": "v0.4.4+macos",
+  "source": "8b82eac4ca455467d22f61ad4fba69803ca0e517",
+  "release": "https://github.com/DSHwithdsh/music-workbench-portable/releases/tag/v0.4.4%2Bmacos",
+  "latest": false,
+  "published_at": "2027-01-01T15:27:21Z",
+  "verified_public_assets": [
+    {
+      "name": "MusicWorkbench-0.4.4-arm64.dmg",
+      "bytes": 145684173,
+      "sha256": "b43ecde3e188e89fb371d43338ecd94dc71621d15fc145151d7d880fe0172ec8",
+      "url": "https://github.com/DSHwithdsh/music-workbench-portable/releases/download/v0.4.4%2Bmacos/MusicWorkbench-0.4.4-arm64.dmg"
+    },
+    {
+      "name": "MusicWorkbench-0.4.4-arm64.dmg.sha256",
+      "bytes": 97,
+      "sha256": "3521367a7015837a358255043fd4b8fb378b59421f52838d5e00d325acc77114",
+      "url": "https://github.com/DSHwithdsh/music-workbench-portable/releases/download/v0.4.4%2Bmacos/MusicWorkbench-0.4.4-arm64.dmg.sha256"
+    },
+    {
+      "name": "mw-ext-navidrome-1.2.0-macos-arm64.zip",
+      "bytes": 203135,
+      "sha256": "12fc1612502f52786206e97d258b5d903e06698ff6d34bf4d65c163208e2f80a",
+      "url": "https://github.com/DSHwithdsh/music-workbench-portable/releases/download/v0.4.4%2Bmacos/mw-ext-navidrome-1.2.0-macos-arm64.zip"
+    },
+    {
+      "name": "mw-ext-navidrome-1.2.0-macos-arm64.zip.sha256",
+      "bytes": 105,
+      "sha256": "7e8865b715d52cbb3a11a47a498bda74e8226f14b697c23150b463f7777a7e0b",
+      "url": "https://github.com/DSHwithdsh/music-workbench-portable/releases/download/v0.4.4%2Bmacos/mw-ext-navidrome-1.2.0-macos-arm64.zip.sha256"
+    },
+    {
+      "name": "mw-nd-assistant-1.0.0-macos-arm64.zip",
+      "bytes": 14736648,
+      "sha256": "3ef40b6f000c464b1417c64e0b6026a8705a7eb0e44612bd65010b7d60e20e5e",
+      "url": "https://github.com/DSHwithdsh/music-workbench-portable/releases/download/v0.4.4%2Bmacos/mw-nd-assistant-1.0.0-macos-arm64.zip"
+    },
+    {
+      "name": "mw-nd-assistant-1.0.0-macos-arm64.zip.sha256",
+      "bytes": 104,
+      "sha256": "ea972475329c36e97debdbb6a60d43b8fdf9d25ad5aacbecc21835d1cacb4ce3",
+      "url": "https://github.com/DSHwithdsh/music-workbench-portable/releases/download/v0.4.4%2Bmacos/mw-nd-assistant-1.0.0-macos-arm64.zip.sha256"
+    }
+  ],
+  "builds": {
+    "macos": 53142847109
+  },
+  "validation_run": 53142847109,
+  "acceptance": "../macos-v0.4.4/release.json"
+}
