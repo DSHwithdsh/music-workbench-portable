@@ -69,7 +69,8 @@ class StorageCardTests(unittest.TestCase):
 
 class CacheTests(unittest.TestCase):
     def setUp(self):
-        self.base = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        # Match mac_runtime.ROOT and the physical path used by Finder.
+        self.base = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
         self.root = self.base / "中文 工作台"
         self.temp = self.base / "temp"
         self.temp.mkdir()

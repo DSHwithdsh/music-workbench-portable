@@ -2,8 +2,10 @@
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from threading import Event
+from urllib.error import HTTPError
 import json
 import os
+import subprocess
 
 import app_updater
 import mac_update
@@ -15,7 +17,19 @@ def main():
     expected = json.loads((Path(__file__).resolve().parents[2] /
                            "validation/releases/v0.4.1+macos.json").read_text())
     url = app_updater.API_URL + "/tags/v0.4.1%2Bmacos"
-    entry = app_updater._release_json(url, 30)
+    try:
+        entry = app_updater._release_json(url, 30)
+    except HTTPError as exc:
+        # Hosted runners share an anonymous IP quota. Use the workflow's
+        # read-only access only for this pinned repository metadata request.
+        if exc.code not in (403, 429) or not os.environ.get("GH_TOKEN"):
+            raise
+        exc.close()
+        print("Retrying the pinned release lookup with the read-only Actions token")
+        entry = json.loads(subprocess.check_output([
+            "gh", "api", "--hostname", "github.com",
+            f"repos/{app_updater.REPOSITORY}/releases/tags/v0.4.1%2Bmacos",
+        ], timeout=35))
     pkg = mac_update.package(entry, "0.4.0")
     assert pkg.version == "0.4.1"
     assert any(item["name"] == pkg.name and item["sha256"] == pkg.digest and item["bytes"] == pkg.size

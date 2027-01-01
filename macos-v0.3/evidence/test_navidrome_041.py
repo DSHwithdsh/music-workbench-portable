@@ -336,7 +336,8 @@ class TransferSafety(unittest.TestCase):
                 self.db.execute("DELETE FROM mw_baseline")
                 sync = nd_sync.Synchronizer(self.engine)
                 cfg = {"token": "qa"}
-                local, server = Path(temp, "local"), Path(temp, "server")
+                base = Path(temp).resolve()  # macOS exposes /private/var via /var.
+                local, server = base / "local", base / "server"
                 local.mkdir()
                 server.mkdir()
                 path = local / "song.lrc"

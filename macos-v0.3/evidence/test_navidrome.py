@@ -57,6 +57,25 @@ class System(unittest.TestCase):
         self.assertIsNone(self.store.on_archive("unused"))
         self.assertNotIn("nd_worker",sys.modules)
 
+    def test_revised_package_same_version_requires_reenable_and_keeps_queue(self):
+        self.store.install(self.data)
+        self.store.enable()
+        queue = self.store.state / "queue.fixture"
+        queue.write_bytes(b"paused")
+        # The previous 1.2.0 ZIP has the same name and manifest but a different pin.
+        old = self.data + b"prior"
+        self.store.package.write_bytes(old)
+        self.store.enabled.write_text(json.dumps({"digest": hashlib.sha256(old).hexdigest()}))
+        self.assertFalse(self.store.active())
+        with self.assertRaises(ValueError):
+            self.store.enable()
+        self.store.install(self.data)
+        self.assertFalse(self.store.active())
+        self.assertFalse(self.store.enabled.exists())
+        self.store.enable()
+        self.assertTrue(self.store.active())
+        self.assertEqual(queue.read_bytes(), b"paused")
+
     def test_package_tamper_bomb_and_rollback(self):
         self.store.install(self.data)
         evil = io.BytesIO()

@@ -391,6 +391,8 @@ jobs:
           MUSIC_WORKBENCH_TEST_OUTPUT="$mount" python -m unittest -v test_pipeline.PublicationTests test_pipeline.UnicodeFilesystemTests 2>&1 | tee "$RUNNER_TEMP/probe-tests.log"
       - name: Verify updater against a pinned public GitHub Release
         working-directory: macos-v0.3
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: PYTHONPATH=src python evidence/verify_update_source.py
       - uses: actions/download-artifact@v4
         if: inputs.storage_probe && inputs.launcher_runtime_run != ''
