@@ -1,12 +1,134 @@
 from pathlib import Path
+import queue
 import subprocess
 import tempfile
+import tkinter as tk
 import unittest
 import wave
 from unittest.mock import Mock, patch
 
 from music_library import AudioPreviewPlayer, filter_tracks, group_by_album, quality_badge, scan_music_library
 from test_music_tags import fixture_settings
+
+
+class PollTests(unittest.TestCase):
+    def test_failed_cover_does_not_interrupt_poll(self):
+        from music_library_ui import LibraryBrowser
+        browser = Mock(app=Mock(closing=False), events=queue.Queue(), generation=1,
+                       cover_cache={}, native=None, now=True)
+        browser.process_events.side_effect = lambda: LibraryBrowser.process_events(browser)
+        browser.events.put(("cover", 1, ("bad", b"bad")))
+        browser.events.put(("cover", 1, ("good", b"good")))
+        with patch("music_library_ui.tk.PhotoImage", side_effect=[ValueError("bad cover"), "ok"]):
+            LibraryBrowser.poll(browser)
+        browser.note.set.assert_called_once_with("曲库事件处理失败：bad cover")
+        browser.app.append_log.assert_called_once_with("曲库事件处理失败：bad cover")
+        self.assertEqual(browser.cover_cache, {"good": "ok"})
+        browser.draw_grid.assert_called_once()
+        browser.player.status.assert_called_once()
+        browser.after.assert_called_once_with(120, browser.poll)
+
+    def test_destroyed_browser_during_reschedule(self):
+        from music_library_ui import LibraryBrowser
+        browser = Mock(app=Mock(closing=False))
+        browser.winfo_exists.side_effect = [False, tk.TclError(), True]
+        browser.after.side_effect = tk.TclError()
+        LibraryBrowser.poll(browser)
+        LibraryBrowser.poll(browser)
+        browser.after.assert_not_called()
+        LibraryBrowser.poll(browser)
+        browser.after.assert_called_once_with(120, browser.poll)
+
+
+class DeleteTests(unittest.TestCase):
+    def test_confirm_all_paths_and_skip_replacement(self):
+        import music_library_ui as ui
+        root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        a, b, c = [root / f"{name} 歌曲.flac" for name in "ABC"]
+        for path in (a, b, c):
+            path.write_bytes(path.name.encode())
+        replacement = c.read_bytes()
+        browser = Mock(now={"path": str(a)})
+        browser.app.closing = False
+        browser.app.activity_busy.return_value = False
+        browser.selected_paths.return_value = [str(a), str(b)]
+
+        def confirm(title, message, **kwargs):
+            self.assertIn(str(a), message)
+            self.assertIn(str(b), message)
+            c.replace(b)
+            return True
+
+        with patch.object(ui.messagebox, "askyesno", side_effect=confirm), \
+             patch.object(ui.messagebox, "showerror") as report, patch.object(ui, "_move_to_trash") as trash:
+            ui.LibraryBrowser.delete_selected(browser)
+        browser.stop.assert_called_once()
+        trash.assert_called_once_with(ui._file_identity(a))
+        self.assertTrue(a.exists())
+        self.assertEqual(b.read_bytes(), replacement)
+        self.assertIn(str(b), report.call_args.args[1])
+
+    def test_trash_failure_never_unlinks(self):
+        import music_library_ui as ui
+        path = Path(self.enterContext(tempfile.TemporaryDirectory()), "a.flac").resolve()
+        path.touch()
+        browser = Mock(now=None)
+        browser.app.closing = False
+        browser.app.activity_busy.return_value = False
+        browser.selected_paths.return_value = [str(path)]
+        with patch.object(ui.messagebox, "askyesno", return_value=True), \
+             patch.object(ui.messagebox, "showerror") as report, \
+             patch.object(ui, "_move_to_trash", side_effect=OSError("trash failed")):
+            ui.LibraryBrowser.delete_selected(browser)
+        self.assertTrue(path.exists())
+        self.assertIn("trash failed", report.call_args.args[1])
+
+    def test_trash_uses_exact_path_and_checks_failure(self):
+        import music_library_ui as ui
+        path = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve() / "中文 ' song.flac"
+        path.touch()
+        with patch("ctypes.CDLL") as load:
+            move = load.return_value.mw_library_trash
+            move.return_value = -1
+            with self.assertRaisesRegex(OSError, "移入废纸篓失败"):
+                ui._move_to_trash(ui._file_identity(path))
+            self.assertEqual(move.call_args.args[0], str(path).encode())
+        self.assertTrue(path.exists())
+
+    def test_refuse_links_including_linked_library_and_skip_invalid_entries(self):
+        import music_library_ui as ui
+        root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        folder = root / "music"
+        folder.mkdir()
+        (root / "alias").symlink_to(folder, target_is_directory=True)
+        source = folder / "track.flac"
+        source.touch()
+        link = folder / "linked.flac"
+        link.symlink_to(source)
+        browser = Mock(now=None)
+        browser.app.closing = False
+        browser.app.activity_busy.return_value = False
+        browser.selected_paths.return_value = [str(link), str(root / "alias" / source.name), str(source)]
+        with patch.object(ui, "_confirm_delete", return_value=True) as confirm, \
+             patch.object(ui.messagebox, "showerror") as report, patch.object(ui, "_move_to_trash") as move:
+            ui.LibraryBrowser.delete_selected(browser)
+        confirm.assert_called_once_with(browser.app.root, [source])
+        move.assert_called_once_with(ui._file_identity(source))
+        self.assertIn(str(link), report.call_args.args[1])
+
+    def test_trash_cancel_or_new_task_during_confirmation_keeps_music(self):
+        import music_library_ui as ui
+        path = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve() / "Song.wav"
+        path.touch()
+        for accepted in (False, True):
+            browser = Mock(now=None)
+            browser.app.closing = False
+            browser.app.activity_busy.side_effect = [False, True]
+            browser.selected_paths.return_value = [str(path)]
+            with patch.object(ui, "_confirm_delete", return_value=accepted), patch.object(ui, "_move_to_trash") as move:
+                ui.LibraryBrowser.delete_selected(browser)
+            move.assert_not_called()
+            self.assertTrue(path.exists())
 
 
 class LibraryTests(unittest.TestCase):

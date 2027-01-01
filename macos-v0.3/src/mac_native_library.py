@@ -256,6 +256,13 @@ def verify_native_library(app, report):
                 assert native.press("navidrome", "0")
                 wait_for(root, lambda: send.called, "Track menu did not reach the extension")
                 assert [Path(p).name for p in send.call_args.args[0]] == ["潮声.wav"]
+            with patch("music_library_ui._confirm_delete", return_value=False) as confirm, \
+                    patch("music_library_ui._move_to_trash") as move:
+                assert native.press("delete", "0")
+                wait_for(root, lambda: confirm.called, "Delete did not show the selected path")
+                selected, = confirm.call_args.args[1]
+                assert selected.is_absolute() and selected.name == "潮声.wav" and selected.is_file()
+                move.assert_not_called()
             assert native.press("back")
             wait_for(root, lambda: native.snapshot()["grid"], "Back did not restore albums")
             assert native.press("artist", "全部艺人")
@@ -265,7 +272,7 @@ def verify_native_library(app, report):
                     "scanned_albums": len(grid["albums"]), "embedded_covers": len(grid["covers"]),
                     "cover_pixels": grid["cover_pixels"], "cover_source_pixels": [640, 640],
                     "album_menu": grid["menu"], "track_menu": table["menu"], "screenshots": shots,
-                    "verified": ["scan", "query", "artist", "format", "album", "back", "all_tracks", "preview", "tag_editor", "navidrome"]}
+                    "verified": ["scan", "query", "artist", "format", "album", "back", "all_tracks", "preview", "tag_editor", "navidrome", "trash_cancel"]}
     finally:
         app.vars["output"].set(original)
         b.query.set("")

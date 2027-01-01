@@ -8,6 +8,19 @@ import sys
 import unicodedata
 
 
+def process_exited(pid):
+    """Only a confirmed missing process permits reclaiming its files."""
+    if type(pid) is not int or not 0 < pid <= 0x7fffffff:
+        return False
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return True
+    except OSError:
+        pass
+    return False
+
+
 def path_spelling_key(path):
     value = os.fspath(path)
     return unicodedata.normalize("NFC", value) if sys.platform == "darwin" else value

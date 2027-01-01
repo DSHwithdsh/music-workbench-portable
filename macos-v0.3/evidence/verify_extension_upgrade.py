@@ -26,7 +26,7 @@ def approved_fixture(root, previous, candidate, store):
     from contextlib import ExitStack
     with ExitStack() as mounts:
         trusted = []
-        for version,app in (("0.4.1",previous), ("0.4.3",candidate)):
+        for version,app in (("0.4.1",previous), ("0.4.4",candidate)):
             mac_update.validate(app, version)
             directory = root/("runtime-"+version)
             directory.mkdir()
@@ -102,7 +102,7 @@ def verify(data):
     from verify_navidrome import Client, digest
     import extension_host as current
     assert current.NAVIDROME["version"] == "1.2.0"
-    assert current.app_updater.APP_VERSION == "0.4.3"
+    assert current.app_updater.APP_VERSION == "0.4.4"
     state = Path(data["state"])
     store = current.Store(state)
     package = (Path("dist")/current.NAME).read_bytes()
@@ -183,7 +183,7 @@ def verify(data):
     finally:
         client.close()
     report = dict(app_volume="exFAT" if os.getenv("MW_UPDATE_VOLUME") else "APFS",
-                  from_app="0.4.1", to_app="0.4.3", from_extension="1.1.0", to_extension="1.2.0",
+                  from_app="0.4.1", to_app="0.4.4", from_extension="1.1.0", to_extension="1.2.0",
                   previous=data["old"], current=hashlib.sha256(package).hexdigest(),
                   released_worker=True, candidate_worker=True, old_grant_inactive=True, rollback=True,
                   reauthorization=True, encrypted_state_preserved=True, credential_reuse=True,
@@ -192,7 +192,7 @@ def verify(data):
                   target_kept=True, paused_queue_kept=True, resumed_once=True, sha256_verified=True,
                   no_implicit_pairing_or_sync=True, new_management_commands=True, smart_ai_off=True)
     Path("build/reports/extension-upgrade.json").write_text(json.dumps(report, indent=2)+"\n")
-    print("PASS frozen 0.4.3 with 1.2.0, retained credentials, route, queue, resume and new commands")
+    print("PASS frozen 0.4.4 with 1.2.0, retained credentials, route, queue, resume and new commands")
 
 
 if __name__ == "__main__":

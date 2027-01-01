@@ -68,6 +68,11 @@ OFFLINE_TESTS = (
     "test_pipeline.ProcessLifetimeTests", "test_v030_workflows.QueueTests",
     "test_pipeline.UnicodeFilesystemTests", "test_pipeline.PublicationTests",
     "test_freac_engine.ProfileTests", "test_mac_exit.ExitSessionTests",
+    "test_cache_manager", "test_music_library.PollTests", "test_music_library.DeleteTests",
+    "test_music_tags.TrackLockTests", "test_music_tags.TransactionRecoveryTests",
+    "test_music_tags.DisplayedFrameTests", "test_v030_workflows.PublicationTests",
+    "test_mac_service_input.VerificationInputTests.test_only_interactive_otp_requests_match",
+    "test_mac_service_input.VerificationInputTests.test_non_auth_codes",
     "test_music_tags.ReceiptScanTests", "test_music_tags.LyricsSourcesTests",
     "test_mac_port.MacPortTests.test_frozen_tools_cannot_fall_back_to_build_host_installations",
     "test_mac_port.MacPortTests.test_settings_defaults_legacy_and_boolean_roundtrip",
@@ -140,6 +145,7 @@ def main():
         doctor(options.doctor)
     elif options.self_test:
         import unittest
+        import test_cache_manager
         import test_music_catalog
         import test_music_tags
         import test_pipeline
@@ -157,7 +163,7 @@ def main():
         import test_release_notice
         import test_ui_ctrl034
         import test_native_bridge034
-        modules = (test_mac_update, test_ui_ctrl034, test_native_bridge034, test_music_catalog, test_music_tags, test_pipeline, test_mac_port, test_mac_docker_setup,
+        modules = (test_cache_manager, test_mac_update, test_ui_ctrl034, test_native_bridge034, test_music_catalog, test_music_tags, test_pipeline, test_mac_port, test_mac_docker_setup,
                    test_app_updater, test_freac_engine, test_music_library, test_music_organizer,
                    test_v030_workflows, test_mac_ui_v030, test_mac_service_input, test_mac_exit, test_release_notice)
         suite = unittest.TestSuite(unittest.defaultTestLoader.loadTestsFromModule(m) for m in modules)

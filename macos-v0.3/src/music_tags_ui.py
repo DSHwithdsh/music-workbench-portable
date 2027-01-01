@@ -784,65 +784,75 @@ class TagPanel(ttk.Frame):
 
     def poll(self):
         try:
-            while True:
-                kind, value = self.events.get_nowait()
-                if kind == "callback":
-                    passive, callback, data = value
-                    if not passive:
-                        self.set_busy(False)
-                    if not self.app.closing:
-                        callback(data)
-                elif kind == "loaded":
-                    tracks, errors, auto_match, self.music_root = value
-                    self.folder_matches = {}
-                    self.tree.delete(*self.tree.get_children())
-                    self.rows.clear()
-                    for track in tracks:
-                        row = self.tree.insert("", "end")
-                        self.rows[row] = {"track": track, "match": None}
-                        self.refresh_row(row)
-                    self.tree.selection_set(self.tree.get_children())
-                    self.preview()
-                    self.set_busy(False)
-                    self.status.set(f"已读取 {len(tracks)} 个文件" + (f"，失败 {len(errors)}：{errors[0]}" if errors else "。已选中全部，可开始自动匹配。"))
-                    if auto_match and tracks and not self.stop.is_set():
-                        self.match_selected()
-                    elif self.lyrics_root and tracks and not self.stop.is_set():
-                        self.match_folder()
-                elif kind == "matched":
-                    row, match, index, total = value
-                    self.rows[row]["match"] = match
-                    self.refresh_row(row, "预览就绪" if match.get("metadata") or match.get("lyric") else "无匹配／检索失败")
-                    self.status.set(f"匹配 {index}/{total}：{Path(self.rows[row]['track']['path']).name}")
-                    self.preview()
-                elif kind == "match_done":
-                    self.set_busy(False)
-                    self.status.set("匹配已停止。" if self.stop.is_set() else "匹配完成。可查看候选与变更预览，再写入结果。")
-                    if value and not self.app.closing:
-                        self.write_selected()
-                elif kind == "written":
-                    row, result, updated, index, total = value
-                    self.latest_backup = Path(result["backup"]).parent
-                    self.rows[row].update(track=updated, match=None, state=result["status"], backup=result["backup"], detail="标签备份：" + result["backup"])
-                    self.refresh_row(row, result["status"] + " · 音频不变")
-                    self.status.set(f"写入 {index}/{total} · {Path(updated['path']).name} · {result['status']}")
-                    self.preview()
-                elif kind == "write_error":
-                    row, error = value
-                    self.rows[row]["detail"] = error
-                    self.refresh_row(row, "失败：" + error)
-                    self.preview()
-                elif kind == "fatal":
-                    self.set_busy(False)
-                    self.status.set("任务未完成：" + value)
-        except queue.Empty:
-            pass
-        except Exception as exc:
-            self.status.set(f"标签事件处理失败：{exc}")
-            self.app.append_log(f"标签事件处理失败：{exc}")
-        finally:
-            if not self.app.closing:
+            for _ in range(250):
+                if self.app.closing or not self.winfo_exists():
+                    return
+                try:
+                    event = self.events.get_nowait()
+                except queue.Empty:
+                    break
+                try:
+                    self.process_event(*event)
+                except Exception as exc:
+                    if not self.app.closing and self.winfo_exists():
+                        self.status.set(f"标签事件处理失败：{exc}")
+                        self.app.append_log(f"标签事件处理失败：{exc}")
+            if not self.app.closing and self.winfo_exists():
                 self.after(100, self.poll)
+        except tk.TclError:
+            # The window may have been destroyed inside a modal callback.
+            return
+
+    def process_event(self, kind, value):
+        if kind == "callback":
+            passive, callback, data = value
+            if not passive:
+                self.set_busy(False)
+            if not self.app.closing:
+                callback(data)
+        elif kind == "loaded":
+            tracks, errors, auto_match, self.music_root = value
+            self.folder_matches = {}
+            self.tree.delete(*self.tree.get_children())
+            self.rows.clear()
+            for track in tracks:
+                row = self.tree.insert("", "end")
+                self.rows[row] = {"track": track, "match": None}
+                self.refresh_row(row)
+            self.tree.selection_set(self.tree.get_children())
+            self.preview()
+            self.set_busy(False)
+            self.status.set(f"已读取 {len(tracks)} 个文件" + (f"，失败 {len(errors)}：{errors[0]}" if errors else "。已选中全部，可开始自动匹配。"))
+            if auto_match and tracks and not self.stop.is_set():
+                self.match_selected()
+            elif self.lyrics_root and tracks and not self.stop.is_set():
+                self.match_folder()
+        elif kind == "matched":
+            row, match, index, total = value
+            self.rows[row]["match"] = match
+            self.refresh_row(row, "预览就绪" if match.get("metadata") or match.get("lyric") else "无匹配／检索失败")
+            self.status.set(f"匹配 {index}/{total}：{Path(self.rows[row]['track']['path']).name}")
+            self.preview()
+        elif kind == "match_done":
+            self.set_busy(False)
+            self.status.set("匹配已停止。" if self.stop.is_set() else "匹配完成。可查看候选与变更预览，再写入结果。")
+            if value and not self.app.closing:
+                self.write_selected()
+        elif kind == "written":
+            row, result, updated, index, total = value
+            self.latest_backup = Path(result["backup"]).parent
+            self.rows[row].update(track=updated, match=None, state=result["status"], backup=result["backup"], detail="标签备份：" + result["backup"])
+            self.refresh_row(row, result["status"] + " · 音频不变")
+            self.status.set(f"写入 {index}/{total} · {Path(updated['path']).name} · {result['status']}")
+            self.preview()
+        elif kind == "write_error":
+            row, error = value
+            self.rows[row]["detail"] = error
+            self.refresh_row(row, "失败：" + error)
+            self.preview()
+        elif kind == "fatal":
+            self.set_busy(False)
+            self.status.set("任务未完成：" + value)
 
     def show_cover(self):
         """Coalesce selection changes; an in-flight thumbnail must not win a race."""
@@ -1200,7 +1210,7 @@ class TagPanel(ttk.Frame):
         if not self.selected_tracks(single=True):
             return
         draft = self.lyrics_box.get("1.0", "end-1c")
-        if not draft.strip() and not messagebox.askyesno("清空歌词", "清空这首曲目的内嵌歌词？", parent=self):
+        if not draft.strip() and not messagebox.askyesno("清空歌词", "清空当前显示的内嵌歌词？其他语言的 ID3 歌词将保留。", parent=self):
             return
         clear = () if draft.strip() else ("lyrics",)
         self.edit_rows(lambda track, w: apply_batch_edits([track], {"lyrics": draft}, clear_fields=clear, writer=w)[0])

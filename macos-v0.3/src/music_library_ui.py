@@ -1,12 +1,16 @@
 """Local library views hosted by the Music Workbench shell."""
 import queue
+import stat
+import os
 import threading
 import tkinter as tk
 from pathlib import Path
-from tkinter import font, messagebox, ttk
-from mac_files import remove_entry
+from tkinter import font, messagebox, simpledialog, ttk
+from tkinter.scrolledtext import ScrolledText
+from mac_files import same_path_spelling
 from mac_page_symbols import SymbolButton
 
+from cache_manager import ImageCache
 from music_app import bind_context_menu, focused_selection
 from music_library import AudioPreviewPlayer, filter_tracks, group_by_album, scan_music_library
 from music_tags import extract_cover_bytes, resize_image
@@ -15,6 +19,64 @@ from music_tags import extract_cover_bytes, resize_image
 # One keystroke must not refilter, regroup and repaint the whole page. 180 ms
 # matches the tag page's own debounce (music_tags_ui.queue_plan).
 FILTER_DEBOUNCE_MS = 180
+
+
+def _move_to_trash(identity):
+    import ctypes
+    from mac_runtime import RESOURCES
+
+    path, *expected = identity
+    try:
+        move = ctypes.CDLL(str(RESOURCES / "native/libWorkbenchGlass.dylib")).mw_library_trash
+    except (OSError, AttributeError) as exc:
+        raise OSError("无法加载废纸篓组件，文件已保留") from exc
+    move.argtypes = (ctypes.c_char_p, ctypes.c_int64, ctypes.c_uint64, ctypes.c_int64,
+                     ctypes.c_int64, ctypes.c_int64, ctypes.c_char_p, ctypes.c_size_t)
+    move.restype = ctypes.c_int
+    detail = ctypes.create_string_buffer(4096)
+    result = move(os.fsencode(path), *expected, detail, len(detail))
+    if result == 0:
+        raise OSError("文件已更改")
+    if result != 1:
+        raise OSError("移入废纸篓失败：" + (os.fsdecode(detail.value) or "请检查磁盘和访问权限"))
+    return os.fsdecode(detail.value)
+
+
+def _file_identity(path):
+    st = path.lstat()
+    if not stat.S_ISREG(st.st_mode) or not path.is_absolute():
+        raise OSError("不是普通文件或已变为链接")
+    resolved = path.resolve(strict=True)
+    if not same_path_spelling(resolved, path):
+        raise OSError("路径经过符号链接，请选择原始文件")
+    return resolved, st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns
+
+
+def _confirm_delete(parent, paths):
+    prompt = f"将以下 {len(paths)} 个音频文件移入废纸篓？"
+    listing = "\n".join(map(str, paths))
+    if len(paths) <= 6 and len(listing) <= 500:
+        return messagebox.askyesno("删除本地文件", prompt + "\n" + listing, parent=parent, default="no")
+
+    class Confirmation(simpledialog.Dialog):
+        def body(self, frame):
+            ttk.Label(frame, text=prompt).pack(anchor="w")
+            text = ScrolledText(frame, width=72, height=16, wrap="char")
+            text.insert("1.0", listing)
+            text.configure(state="disabled")
+            text.pack(fill="both", expand=True)
+
+        def buttonbox(self):
+            ttk.Button(self, text="移入废纸篓", command=self.ok).pack(side="right", padx=8, pady=8)
+            cancel = ttk.Button(self, text="取消", command=self.cancel)
+            cancel.pack(side="right")
+            self.initial_focus = cancel
+            self.bind("<Escape>", self.cancel)
+
+        def apply(self):
+            self.result = True
+
+    return Confirmation(parent, "删除本地文件").result
 
 
 class LibraryBrowser(ttk.Frame):
@@ -32,7 +94,7 @@ class LibraryBrowser(ttk.Frame):
         self.selected_album = None
         self.scanned = None
         self.generation = 0
-        self.cover_cache = {}
+        self.cover_cache = ImageCache(getattr(app, "image_cache_limit", 256))
         self.cover_jobs = queue.Queue()
         self.cover_thread = None
         self.scan_cancel = threading.Event()
@@ -276,19 +338,25 @@ class LibraryBrowser(ttk.Frame):
         if self.app.activity_busy():
             self.note.set("请等待正在进行的任务完成后再删除文件。")
             return
-        paths = list(map(Path, self.selected_paths()))
-        if not paths or not messagebox.askyesno("删除本地文件", f"永久删除所选的 {len(paths)} 个音频文件？\n{paths[0]}",
-                                                parent=self.app.root, default="no"):
-            return
-        errors = []
-        for path in paths:
+        plan, errors = {}, []
+        for path in map(Path, self.selected_paths()):
             try:
-                if self.now and Path(self.now["path"]) == path:
-                    self.stop()
-                remove_entry(path)
+                plan[path] = _file_identity(path)
             except OSError as exc:
-                errors.append(str(exc))
-        self.refresh()
+                errors.append(f"已跳过 {path}：{exc}")
+        if plan and _confirm_delete(self.app.root, [identity[0] for identity in plan.values()]):
+            if self.app.closing or self.app.activity_busy():
+                return
+            for path, identity in plan.items():
+                try:
+                    if self.now and Path(self.now["path"]) == path:
+                        self.stop()
+                    if _file_identity(path) != identity:
+                        raise OSError("文件已更改")
+                    _move_to_trash(identity)
+                except OSError as exc:
+                    errors.append(f"已跳过 {path}：{exc}")
+            self.refresh()
         if errors:
             messagebox.showerror("删除本地文件", "\n".join(errors), parent=self.app.root)
 
@@ -321,7 +389,7 @@ class LibraryBrowser(ttk.Frame):
             key = tracks[0]["path"]
             self.request_cover(key, edge)
             c.create_rectangle(x, y, x + edge, y + edge, fill=colors["art"], outline="", tags=tag)
-            pic = self.cover_cache[key]
+            pic = self.cover_cache.get(key)
             if pic:
                 c.create_image(x+edge/2, y+edge/2, image=pic, tags=tag)
             else:
@@ -403,33 +471,44 @@ class LibraryBrowser(ttk.Frame):
             self.note.set(f"曲库事件处理失败：{exc}")
             self.app.append_log(f"曲库事件处理失败：{exc}")
         finally:
-            if not self.app.closing:
-                self.timer = self.after(120, self.poll)
+            try:
+                if not self.app.closing and self.winfo_exists():
+                    self.timer = self.after(120, self.poll)
+            except tk.TclError:
+                pass  # The root may already have been destroyed.
 
     def process_events(self):
         dirty = False
-        while not self.events.empty():
-            kind, generation, value = self.events.get_nowait()
-            if generation != self.generation:
-                continue
-            if kind == "scan":
-                self.tracks = value
-                self.cover_cache.clear()
-                for box, var, key, heading in zip(self.filters, (self.artist, self.fmt), ("artist", "format"), ("全部艺人", "全部格式")):
-                    choices = [heading] + sorted({t[key] for t in value if t[key]})
-                    box.configure(values=choices)
-                    if var.get() not in choices:
-                        var.set(heading)
-                self.render()
-            elif kind == "error":
-                self.note.set(value)
-            elif kind == "cover":
-                key, data = value
-                if self.native:
-                    self.native.set_cover(key, data)
-                else:
-                    self.cover_cache[key] = tk.PhotoImage(master=self, data=data)
-                    dirty = True
+        while True:
+            try:
+                event = self.events.get_nowait()
+            except queue.Empty:
+                break
+            try:
+                kind, generation, value = event
+                if generation != self.generation:
+                    continue
+                if kind == "scan":
+                    self.tracks = value
+                    self.cover_cache.clear()
+                    for box, var, key, heading in zip(self.filters, (self.artist, self.fmt), ("artist", "format"), ("全部艺人", "全部格式")):
+                        choices = [heading] + sorted({t[key] for t in value if t[key]})
+                        box.configure(values=choices)
+                        if var.get() not in choices:
+                            var.set(heading)
+                    self.render()
+                elif kind == "error":
+                    self.note.set(value)
+                elif kind == "cover":
+                    key, data = value
+                    if self.native:
+                        self.native.set_cover(key, data)
+                    else:
+                        self.cover_cache[key] = tk.PhotoImage(master=self, data=data)
+                        dirty = True
+            except Exception as exc:
+                self.note.set(f"曲库事件处理失败：{exc}")
+                self.app.append_log(f"曲库事件处理失败：{exc}")
         if dirty:
             self.draw_grid()
         if self.now:

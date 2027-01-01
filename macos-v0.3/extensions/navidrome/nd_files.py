@@ -21,6 +21,7 @@ from nd_api import Access, Offline, SCAN_REQUESTED
 
 BLOCK = 1024 * 1024
 LAYOUTS = ("artist", "album", "relative", "custom")
+COVER_EXTENSIONS = (".jpg", ".jpeg", ".png", ".webp")
 COVERS = ("cover.jpg", "cover.png", "cover.jpeg", "cover.webp", "folder.jpg", "folder.png",
           "folder.jpeg", "folder.webp", "front.jpg", "front.png")
 
@@ -193,12 +194,17 @@ def companions(source, target, profile):
         return pairs
     entries = {p.name.casefold(): p for p in source.parent.iterdir() if not p.name.startswith(".")}
     if profile.get("lyrics"):
-        pattern = re.compile(re.escape(source.stem) + r"((?:\.[a-z]{2,3}(?:[-_][a-z0-9]{2,8})*)?\.(?:lrc|ttml))$", re.I)
+        pattern = re.compile(re.escape(source.stem) + r"((?:\.[a-z]{2,3}(?:[-_][a-z0-9]{2,8})*)?\.(?:lrc|txt|ttml))$", re.I)
         for path in entries.values():
             m = pattern.fullmatch(path.name)
             if m:
                 pairs.append((path, target.with_name(target.stem + m.group(1))))
     if profile.get("cover"):
+        for ext in COVER_EXTENSIONS:
+            image = entries.get(source.with_suffix(ext).name.casefold())
+            if image and image.name.casefold() not in COVERS and target.with_suffix(ext).name.casefold() not in COVERS:
+                pairs.append((image, target.with_suffix(ext)))
+                break
         for name in COVERS:
             if name in entries:
                 pairs.append((entries[name], target.with_name(name)))
@@ -225,7 +231,7 @@ def plan(profile, source, local, expected="", stop=None):
             if canonical(path) != path or not path.is_file() or path.stat().st_size > 32 * 1024**2:
                 raise ValueError("伴随文件不是普通文件或体积过大")
             sides.append(dict(source=str(path), relative=_relative(dest).as_posix(),
-                              sha=file_hash(path, cancel=stop), cover=path.name.casefold() in COVERS))
+                              sha=file_hash(path, cancel=stop), cover=path.suffix.casefold() in COVER_EXTENSIONS))
     return dict(source=str(source), local=str(local), relative=rel.as_posix(), sha=sha,
                 meta=meta, sides=sides, inside=inside)
 
@@ -308,12 +314,14 @@ def deliver(profile, item, job, stop, ffmpeg):
     target = under(root, item["relative"])
     if target.suffix.lower() != ".flac":
         raise ValueError("输出必须为 FLAC")
-    if os.path.lexists(target):
-        if target.is_file() and _hex(target, stop) == item["sha"]:
-            verify_audio(target, ffmpeg, stop)
+    existing_audio = os.path.lexists(target)
+    if existing_audio:
+        if not target.is_file() or _hex(target, stop) != item["sha"]:
+            size = target.stat().st_size if target.is_file() else 0
+            raise Conflict(f"同名文件内容不同：目标 {size} B，本地 {item['meta']['size']} B。两份文件均已保留")
+        verify_audio(target, ffmpeg, stop)
+        if not item["sides"]:
             return "原文件已在库目录，未重复传输"
-        size = target.stat().st_size if target.is_file() else 0
-        raise Conflict(f"同名文件内容不同：目标 {size} B，本地 {item['meta']['size']} B。两份文件均已保留")
     if item["inside"]:
         raise Conflict("原文件已移动，不能复制回原位置")
     local = canonical(item["local"])
@@ -329,10 +337,11 @@ def deliver(profile, item, job, stop, ffmpeg):
         return "此文件已在目标库的另一访问路径，未重复传输"
     if source.suffix.lower() != ".flac" or _hex(source, stop) != item["sha"]:
         raise Conflict("源文件已改变，请重新预览")
-    verify_audio(source, ffmpeg, stop)
+    if not existing_audio:
+        verify_audio(source, ffmpeg, stop)
     staged = []
     notes = []
-    parts = [*item["sides"], item]
+    parts = item["sides"] if existing_audio else [*item["sides"], item]
     for i, entry in enumerate(parts):
         check_stop(stop)
         dest = under(root, entry["relative"], create=True)
@@ -342,12 +351,14 @@ def deliver(profile, item, job, stop, ffmpeg):
         if entry is not item:
             if (src, Path(entry["relative"])) not in companions(source, Path(item["relative"]), profile):
                 raise Conflict("伴随文件清单已变化")
-            if entry["cover"] and any(p.name.casefold() in COVERS for p in dest.parent.iterdir()):
-                notes.append("保留已有封面")
-                continue
+            if entry["cover"]:
+                names = COVERS if dest.name.casefold() in COVERS else {target.stem.casefold() + ext for ext in COVER_EXTENSIONS}
+                if any(p.name.casefold() in names for p in dest.parent.iterdir()):
+                    notes.append("保留已有封面")
+                    continue
             if os.path.lexists(dest):
                 if not dest.is_file() or _hex(dest, stop) != entry["sha"]:
-                    notes.append("保留已有歌词")
+                    notes.append("保留已有封面" if entry["cover"] else "保留已有歌词")
                 continue
         part = dest.with_name(f".mw-{job}-{i}.part")
         with_share_retry(lambda: _stream(src, part, entry["sha"], stop), stop)
@@ -355,6 +366,8 @@ def deliver(profile, item, job, stop, ffmpeg):
     for entry, part, dest in staged:
         if _hex(canonical(entry["source"]), stop) != entry["sha"]:
             raise Conflict("传输期间源文件发生变化，未发布音频")
+    if existing_audio and (under(root, item["relative"]) != target or _hex(target, stop) != item["sha"]):
+        raise Conflict("传输期间目标音频已变化，未发布伴随文件")
     for entry, part, dest in staged:
         if bound_root(profile) != root or under(root, entry["relative"]) != dest or _linked(part):
             raise Access("目标位置已变化，停止发布")

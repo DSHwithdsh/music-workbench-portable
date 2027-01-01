@@ -122,6 +122,10 @@
     if ([event[@"type"] isEqual:@"fileURLs"]) return [super press:event];
     NSControl *control = (NSControl *)self.controls[event[@"key"]];
     if (!control || self.outer.hidden || control.hiddenOrHasHiddenAncestor) return NO;
+    if ([event[@"type"] isEqual:@"reveal"]) {
+        [control scrollRectToVisible:NSInsetRect(control.bounds, 0, -140)];
+        return NSIntersectsRect(control.visibleRect, control.bounds);
+    }
     if ([control isKindOfClass:NSControl.class] && !control.enabled) return NO;
     if ([control isKindOfClass:NSStepper.class] && [event[@"type"] isEqual:@"edit"]) {
         control.integerValue = [event[@"value"] integerValue]; [self stepped:(NSStepper *)control]; return YES;

@@ -22,6 +22,8 @@ from mac_task_tables import TaskTree
 from music_library_ui import LibraryBrowser
 from freac_engine import DspOptions, delete_custom_preset, parse_cue, profiles, save_custom_preset
 from music_app import MusicApp, bind_context_menu, focused_selection
+import cache_manager
+from cache_ui import StorageCard
 from music_catalog import STOREFRONTS, artwork_png, extract_apple_music_url, item_url, lookup
 from music_core import (AUTOMATION_OPTIONS, CONFIG, FOLDER_LAYOUT_LABELS, ROOT, Pipeline, Settings,
                         download_item, failed_download_urls, parse_links, redact, service_status, status_tags, visible_result)
@@ -156,7 +158,10 @@ def resolve_download_items(urls, cached, country, retry, settings=None, *, cance
 
 
 class AppleMusicApp(MusicApp):
-    def __init__(self, root, *, interactive=True):
+    def __init__(self, root, *, interactive=True, image_cache_limit=256):
+        self.image_cache_limit = image_cache_limit
+        self.art_cache = cache_manager.ImageCache(image_cache_limit)
+        self.art_key = None
         self.native_glass = None
         self.preparing_download = False
         self.preparation_pipe = None
@@ -190,6 +195,7 @@ class AppleMusicApp(MusicApp):
         install_reopen(root)
         if interactive:
             self.root.after_idle(lambda: self.release_notice.show(automatic=True))
+            self.root.after(1800, self.storage.startup)
         if CONFIG.exists() and getattr(self.settings, "storefront", ""):
             self.catalog_country.set(self.settings.storefront)
         self.result_country = self.catalog_country.get()
@@ -419,6 +425,7 @@ class AppleMusicApp(MusicApp):
             excess -= reduction
 
     def invalidate_cover(self):
+        self.art_key = None
         self.art_generation += 1
         if self.art_timer is not None:
             self.root.after_cancel(self.art_timer)
@@ -1151,6 +1158,7 @@ class AppleMusicApp(MusicApp):
         self.layout_box.grid(row=1, column=1, sticky="ew")
         self.layout_box.bind("<<ComboboxSelected>>", self.save_folder_layout)
         ttk.Button(fields, text="整理已有杂乱目录", command=self.flatten_legacy).grid(row=1, column=2, padx=px(6, 0))
+        self.storage = StorageCard(self, section("缓存与存储管理"), ROOT, FONT, SECONDARY)
         update = section("软件更新", inline=True)
         self.update_note = tk.StringVar(value=f"当前版本 {app_updater.APP_VERSION}")
         self.check_button = ttk.Button(update, text="检查更新", command=self.check_updates)
@@ -1300,6 +1308,8 @@ class AppleMusicApp(MusicApp):
         self.sync_task_strip()
         if self.native_glass:
             self.native_glass.sync()
+        if key == "settings" and self.interactive:
+            self.storage.run()
         if key == "library" and self.interactive and self.library.scanned != self.vars["output"].get():
             self.library.refresh()
 
@@ -1456,9 +1466,16 @@ class AppleMusicApp(MusicApp):
         generation = self.art_generation
         ffmpeg = self.settings.ffmpeg
         fallback_edge = None if getattr(self.native_glass, "discover", None) else self.px(192)
+        edge = max(RETINA_COVER_EDGE, fallback_edge or 0)
+        artwork = item.get("artwork") or item.get("artworkUrl100")
+        self.art_key = (str(artwork), edge, fallback_edge) if artwork else None
+        if self.art_key and self.art_key in self.art_cache:
+            self.handle_catalog_event("art", generation, self.art_cache[self.art_key])
+            return
+
         def worker():
             try:
-                data = artwork_png(item, ffmpeg, max(RETINA_COVER_EDGE, fallback_edge or 0))
+                data = artwork_png(item, ffmpeg, edge)
                 if data:
                     self.catalog_events.put(("art", generation, (data, fallback_preview(data, fallback_edge, ffmpeg))))
             except Exception:
@@ -1834,6 +1851,8 @@ class AppleMusicApp(MusicApp):
                 self.append_draft_links([url])
         elif kind == "art" and generation == self.art_generation and value:
             self.native_cover, fallback = value
+            if self.art_key:
+                self.art_cache[self.art_key] = value
             if fallback and not getattr(self.native_glass, "discover", None):
                 self.art_image = tk.PhotoImage(master=self.root, data=fallback)
                 self.cover.configure(image=self.art_image, text="")

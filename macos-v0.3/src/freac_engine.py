@@ -277,6 +277,10 @@ MP4_TEXT = {"composer": "©wrt", "copyright": "cprt", "comment": "©cmt", "group
             "titlesort": "sonm", "artistsort": "soar", "albumsort": "soal"}
 
 
+# Native frames are kept alongside portable text. A file tag cannot shadow this key.
+_ID3_FRAMES = object()
+
+
 def read_metadata(path, pipe):
     """Read portable text and artwork, including WAV ID3 and RIFF INFO."""
     from music_tags import ID3_KEYS, MP4_KEYS, MP4, mutagen
@@ -309,6 +313,9 @@ def read_metadata(path, pipe):
             fields["comment"] = list(map(str, frames[0].text))
         for frame in tags.getall("TXXX"):
             fields[frame.desc.lower()] = list(map(str, frame.text))
+        native = {kind: tags.getall(kind) for kind in ("USLT", "COMM", "SYLT")}
+        if any(native.values()):
+            fields[_ID3_FRAMES] = native
         pictures.extend(pic.data for pic in tags.getall("APIC"))
     else:
         pictures.extend(pic.data for pic in getattr(audio, "pictures", []))
@@ -353,6 +360,22 @@ def write_metadata(path, fields, pictures, *, reset_gain=False, gain=None):
     if audio.tags is None:
         audio.add_tags()
     tags = audio.tags
+    fields = fields.copy()
+    native = fields.pop(_ID3_FRAMES, {})
+    note = ""
+    if isinstance(tags, ID3):
+        for kind, frames in native.items():
+            if frames:
+                tags.setall(kind, frames)
+                if kind == "USLT":
+                    fields.pop("lyrics", None)
+                elif kind == "COMM":
+                    fields.pop("comment", None)
+    elif native:
+        lost = [kind for kind, frames in native.items() if frames and
+                (kind == "SYLT" or len(frames) > 1 or frames[0].desc or frames[0].lang != "und")]
+        if lost:
+            note = "；警告：目标格式无法完整保留 " + "、".join(lost) + " 的语言、说明或同步信息"
     if reset_gain:
         for key in list(tags.keys()):
             if _gain_field(key) or key.startswith("RVA2:"):
@@ -419,6 +442,7 @@ def write_metadata(path, fields, pictures, *, reset_gain=False, gain=None):
         if blocks:
             tags["covr" if isinstance(audio, MP4) else "metadata_block_picture"] = blocks
     audio.save()
+    return note
 
 
 @dataclasses.dataclass(frozen=True)
@@ -441,6 +465,13 @@ class CueSheet:
     tracks: tuple[CueTrack, ...]
     reference: str
     selected_audio: Path | None
+    audio_identity: tuple[int, int, str] | None = dataclasses.field(default=None, compare=False)
+    cue_sha256: str | None = dataclasses.field(default=None, compare=False)
+    encoding: str | None = dataclasses.field(default=None, compare=False)
+
+
+def _audio_identity(identity):
+    return identity["size"], identity["mtime_ns"], identity["sha256"]
 
 
 def _cue_audio(cue, reference, selected):
@@ -469,18 +500,39 @@ def _cue_audio(cue, reference, selected):
     raise FileNotFoundError(f"无法唯一确定 CUE 引用的音频：{reference}")
 
 
-def parse_cue(path, probe=None, audio_path=None):
+def parse_cue(path, probe=None, audio_path=None, encoding: str | None = None):
     """Parse a single-file audio CUE. INDEX 00 pregaps stay on the preceding track."""
-    path = Path(path).resolve()
-    raw = path.read_bytes()
-    for encoding in ("utf-8-sig", "gbk", "cp1252"):
+    from music_core import source_identity
+    sheet = _parse_cue(path, probe, audio_path, encoding)
+    return dataclasses.replace(sheet, audio_identity=_audio_identity(source_identity(sheet.audio)))
+
+
+def _decode_cue(raw):
+    utf = "utf-8-sig" if raw.startswith(b"\xef\xbb\xbf") else "utf-8"
+    try:
+        return raw.decode(utf), utf
+    except UnicodeDecodeError:
+        pass
+    # An odd run of accented Latin bytes inside a word makes GBK consume
+    # the next ASCII letter (Mötley -> M鰐ley). Prefer consecutive GB2312
+    # Han pairs if the same sheet also contains ordinary Chinese text.
+    accents = re.finditer(rb"(?<=[A-Za-z])[\xc0-\xd6\xd8-\xf6\xf8-\xff]+(?=[A-Za-z])", raw)
+    western = any(len(m[0]) % 2 for m in accents) and not re.search(rb"(?:[\xb0-\xf7][\xa1-\xfe]){2}", raw)
+    for codec in (("cp1252", "gbk") if western else ("gbk", "cp1252")):
         try:
-            text = raw.decode(encoding)
-            break
+            return raw.decode(codec), codec
         except UnicodeDecodeError:
             continue
+    raise ValueError("无法识别 CUE 文本编码")
+
+
+def _parse_cue(path, probe, audio_path, encoding: str | None = None):
+    path = Path(path).resolve()
+    raw = path.read_bytes()
+    if encoding is None:
+        text, encoding = _decode_cue(raw)
     else:
-        raise ValueError("无法识别 CUE 文本编码")
+        text = raw.decode(encoding)
     album, tracks, reference = {}, [], None
     for line in text.splitlines():
         match = re.fullmatch(r'\s*(REM\s+(?:DATE|GENRE)|TITLE|PERFORMER|FILE|TRACK|INDEX)\s+(.+?)\s*', line, re.I)
@@ -529,7 +581,8 @@ def parse_cue(path, probe=None, audio_path=None):
     parsed = tuple(CueTrack(t["number"], t.get("TITLE", f'Track {t["number"]:02}'),
                             t.get("PERFORMER", artist), starts[i], starts[i + 1]) for i, t in enumerate(tracks))
     return CueSheet(path, audio, album.get("TITLE", path.stem), artist, album.get("DATE", ""),
-                    album.get("GENRE", ""), parsed, reference, audio if audio_path else None)
+                    album.get("GENRE", ""), parsed, reference, audio if audio_path else None,
+                    cue_sha256=hashlib.sha256(raw).hexdigest(), encoding=encoding)
 
 
 def split_cue(cue, output_dir, preset="flac", dsp=None, *, pipeline=None, audio_path=None):
@@ -538,15 +591,17 @@ def split_cue(cue, output_dir, preset="flac", dsp=None, *, pipeline=None, audio_
     from music_organizer import transcode_name
     pipe = pipeline or Pipeline(Settings.load())
     if isinstance(cue, CueSheet):
-        sheet = parse_cue(cue.path, pipe.probe, cue.selected_audio)
-        if sheet != cue:
+        sheet = _parse_cue(cue.path, pipe.probe, cue.selected_audio, cue.encoding)
+        if sheet != cue or (cue.cue_sha256 is not None and sheet.cue_sha256 != cue.cue_sha256):
             raise ValueError("CUE 或音频在预览后发生变化，请重新载入")
     else:
-        sheet = parse_cue(cue, pipe.probe, audio_path)
+        sheet = _parse_cue(cue, pipe.probe, audio_path)
     profile = resolve_profile(preset, pipe.settings.transcode_presets)
     dsp = resolve_dsp(dsp, profile)
     source = sheet.audio
     prepared = pipe.prepare_source(source)
+    if isinstance(cue, CueSheet) and cue.audio_identity is not None and _audio_identity(prepared[1]) != cue.audio_identity:
+        raise ValueError("整轨音频在预览后发生变化，请重新载入")
     fields, pictures = read_metadata(source, pipe)
     for folder in dict.fromkeys((sheet.path.parent, source.parent)):
         cover = next((folder / (name + ext) for name in ("cover", "folder", "front")

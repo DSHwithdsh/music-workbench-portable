@@ -84,6 +84,19 @@ class UpdateTests(unittest.TestCase):
         entry["assets"].extend(release(tag, name + ".sha256")["assets"])
         return entry
 
+    def test_duplicate_mac_assets_skip_ambiguous_release_even_with_one_valid_copy(self):
+        prior = self.platform_release("0.4.1")
+        for i in (0, 1):
+            for bad in ({}, {"state": "new"}, {"size": False}, {"browser_download_url": "https://outside.invalid"}):
+                for first in (True, False):
+                    newer = self.platform_release("0.4.4")
+                    assets = newer["assets"]
+                    assets.insert(0 if first else len(assets), dict(assets[i], **bad))
+                    self.assertIsNone(updater._mac_release(newer))
+                    with patch.object(updater, "_release_json", return_value=[newer, prior]):
+                        result = updater.check_latest_release("0.4.0")
+                        self.assertEqual(result["latest"], "v0.4.1+macos")
+
     def test_reject_incomplete_or_non_mac_releases(self):
         fresh = lambda: self.platform_release("1.0.0")
         missing, partial, wrong, outside, zero = (fresh() for _ in range(5))
@@ -161,15 +174,26 @@ class OfflineFormTests(unittest.TestCase):
         from music_library_ui import LibraryBrowser
         app = SimpleNamespace(closing=False, append_log=Mock())
         broken = Mock(side_effect=ValueError("fixture failure"))
-        tag = SimpleNamespace(app=app, events=Queue(), status=Mock(), after=Mock(), poll=Mock())
+        tag = SimpleNamespace(app=app, events=Queue(), status=Mock(), after=Mock(), poll=Mock(),
+                              winfo_exists=lambda: True)
+        tag.process_event = lambda *event: TagPanel.process_event(tag, *event)
+        good = Mock()
         tag.events.put(("callback", (True, broken, None)))
+        tag.events.put(("callback", (True, good, 42)))
         TagPanel.poll(tag)
+        good.assert_called_once_with(42)
         tag.status.set.assert_called_once()
         tag.after.assert_called_once_with(100, tag.poll)
-        browser = SimpleNamespace(app=app, process_events=broken, note=Mock(), after=Mock(), poll=Mock())
+        browser = SimpleNamespace(app=app, process_events=broken, note=Mock(), after=Mock(), poll=Mock(),
+                                  winfo_exists=lambda: True)
         LibraryBrowser.poll(browser)
         browser.note.set.assert_called_once()
         browser.after.assert_called_once_with(120, browser.poll)
+        tag.winfo_exists = lambda: False
+        tag.events.put(("callback", (True, good, 43)))
+        TagPanel.poll(tag)
+        good.assert_called_once_with(42)
+        tag.after.assert_called_once()
 
     def test_service_guidance_never_assumes_unchecked_ports_are_offline(self):
         from mac_service_window import service_guidance

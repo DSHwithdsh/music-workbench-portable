@@ -922,11 +922,15 @@ class MusicApp:
             closed = self.closing and self.finish_close()
         finally:
             if not closed:
-                delay = 100
-                if not (self.closing or self.busy or getattr(self, 'preparing_download', False)):
-                    if self.root.state() in ('iconic', 'withdrawn'):
-                        delay = 500
-                self.root.after(delay, self.poll)
+                try:
+                    if self.root.winfo_exists():
+                        delay = 100
+                        if not (self.closing or self.busy or getattr(self, 'preparing_download', False)):
+                            if self.root.state() in ('iconic', 'withdrawn'):
+                                delay = 500
+                        self.root.after(delay, self.poll)
+                except tk.TclError:
+                    pass
 
     def handle_event(self, kind, value):
         if kind == "log":

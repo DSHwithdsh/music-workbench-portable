@@ -52,7 +52,7 @@ def close_restarted_fixture(app):
 
 
 def check_new_helper(root, previous, candidate):
-    """Separate rehearsal for updates initiated by 0.4.3, on real signed bundles."""
+    """Separate rehearsal for updates initiated by 0.4.4, on real signed bundles."""
     state = root / "recovery-state"
     state.mkdir()
     (state / ".release-notices").mkdir()
@@ -87,14 +87,14 @@ def check_new_helper(root, previous, candidate):
     subprocess.run([helper, "--recover", app, state], check=True, env=env, timeout=90)
     assert not pending.exists()
     mac_update.validate(app, "0.4.1")
-    mac_update.validate(new, "0.4.3")
+    mac_update.validate(new, "0.4.4")
     subprocess.run([helper, *args], input=b"Y", env=env, check=True, timeout=150,
                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    mac_update.validate(app, "0.4.3")
+    mac_update.validate(app, "0.4.4")
     assert not pending.exists() and len(list(state.glob(".mwb-update-*.plist"))) == 1
     assert json.loads((state / "settings.json").read_text())["output"] == "recover-this"
     close_restarted_fixture(app)
-    print("Mac 0.4.3 packaged launcher gate, verified recovery, same-version retry and GUI acknowledgement passed")
+    print("Mac 0.4.4 packaged launcher gate, verified recovery, same-version retry and GUI acknowledgement passed")
 
 
 
@@ -132,7 +132,7 @@ def main(stack):
         import verify_extension_upgrade
         migration = verify_extension_upgrade.before(stack, legacy, root, state, app, release, Path(binary))
     initial = app.stat()
-    version = "0.4.3"
+    version = "0.4.4"
     disk = Path(os.environ.get("MW_UPDATE_DIST", "dist")) / f"MusicWorkbench-{version}-arm64.dmg"
     checksum = disk.with_suffix(".dmg.sha256")
     with disk.open("rb") as stream:
@@ -151,10 +151,10 @@ def main(stack):
         assets = [dict(name=p.name, state="uploaded", size=p.stat().st_size, digest="sha256:" + digest,
                        browser_download_url=app_updater.RELEASES + "/download/" + tag + "/" + p.name)
                   for p in (disk, checksum)]
-        notes = (Path(__file__).resolve().parents[2]/"CHANGELOG-v0.4.3.md").read_text()
+        notes = (Path(__file__).resolve().parents[2]/"CHANGELOG-v0.4.4.md").read_text()
         entry = dict(tag_name=tag, assets=assets, body=notes)
         with patch.object(app_updater, "_release_json", return_value=[
-                dict(tag_name="v0.4.3+windows", assets=assets), entry]):
+                dict(tag_name="v0.4.4+windows", assets=assets), entry]):
             result = app_updater.check_latest_release()
             assert result["entry"] == entry and result["latest"] == tag
             assert "扩展中心" in result["notes"] and "WinError" not in result["notes"]
@@ -186,7 +186,7 @@ def main(stack):
     close_restarted_fixture(app)
     if migration:
         verify_extension_upgrade.after(migration)
-    print("Mac 0.4.1 to 0.4.3 via previous updater, GUI acknowledgement, settings and music verified")
+    print("Mac 0.4.1 to 0.4.4 via previous updater, GUI acknowledgement, settings and music verified")
     check_new_helper(root, backup, app)
 
 

@@ -8,7 +8,7 @@ from urllib.parse import quote
 from urllib.request import Request, urlopen
 
 
-APP_VERSION = "0.4.3"
+APP_VERSION = "0.4.4"
 REPOSITORY = "DSHwithdsh/music-workbench-portable"
 RELEASES = f"https://github.com/{REPOSITORY}/releases"
 API_URL = f"https://api.github.com/repos/{REPOSITORY}/releases"
@@ -65,15 +65,19 @@ def _mac_release(entry):
     required = {dmg, dmg + ".sha256"} if platform else {dmg}
     urls = {}
     for asset in entry["assets"]:
-        if not isinstance(asset, dict) or asset.get("state", "uploaded") != "uploaded":
+        if not isinstance(asset, dict):
             continue
         name, url = asset.get("name"), asset.get("browser_download_url")
-        if not isinstance(name, str) or name not in required or not isinstance(url, str):
+        if not isinstance(name, str) or name not in required:
             continue
-        if "size" in asset and (type(asset["size"]) is not int or asset["size"] <= 0):
-            continue
-        if re.sub(r"%2[Bb]", "+", url) == f"{RELEASES}/download/{tag}/{name}":
-            urls[name] = url
+        # Even a second invalid record makes the identity ambiguous. Apply
+        # the same rule here and when the user starts the actual download.
+        if (name in urls or asset.get("state", "uploaded") != "uploaded"
+                or not isinstance(url, str)
+                or re.sub(r"%2[Bb]", "+", url) != f"{RELEASES}/download/{tag}/{name}"
+                or ("size" in asset and (type(asset["size"]) is not int or asset["size"] <= 0))):
+            return None
+        urls[name] = url
     if required == urls.keys():
         return key, tag, urls[dmg]
 

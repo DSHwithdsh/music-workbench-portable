@@ -118,15 +118,16 @@ utun5: flags=8051<UP,POINTOPOINT,RUNNING,MULTICAST> mtu 1380
                 t.top.clipboard_append.assert_not_called()
 
 
-class Mac043(unittest.TestCase):
+class Mac044(unittest.TestCase):
     def test_release_notes_and_permissions(self):
-        notes = (ROOT.parent/"CHANGELOG-v0.4.3.md").read_text()
+        notes = (ROOT.parent/"CHANGELOG-v0.4.4.md").read_text()
         mac = platform_notes(notes, app_updater.APP_VERSION, "darwin")
         self.assertIn("智能歌单", mac)
-        self.assertIn("局域网", mac)
+        self.assertIn("缓存与存储管理", mac)
+        self.assertIn("废纸篓", mac)
         self.assertNotIn("Windows", mac)
-        self.assertNotIn("Apple Silicon Mac", platform_notes(notes, "0.4.3", "win32"))
-        self.assertEqual(TAG, "v0.4.3+macos")
+        self.assertNotIn("Apple Silicon Mac", platform_notes(notes, "0.4.4", "win32"))
+        self.assertEqual(TAG, "v0.4.4+macos")
         self.assertEqual(NAME, "mw-ext-navidrome-1.2.0-macos-arm64.zip")
         self.assertIn("ai:metadata-opt-in", NAVIDROME["permissions"])
         self.assertIn("server:user-launchagent", NAVIDROME["permissions"])

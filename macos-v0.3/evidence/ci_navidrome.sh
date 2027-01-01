@@ -55,7 +55,7 @@ elif [[ $1 == share ]]; then
   test -x "$smbd"
   set -- --smbd "$smbd" --server "$work/navidrome" --package build/extension/mw-ext-*.zip
   if [[ -d build/qa-artifact/dist ]]; then
-    disk=MusicWorkbench-0.4.3-arm64.dmg
+    disk=MusicWorkbench-0.4.4-arm64.dmg
     (cd build/qa-artifact/dist && shasum -a 256 -c "$disk.sha256")
     cmp build/extension/mw-ext-*.zip build/qa-artifact/dist/mw-ext-*.zip
     mkdir "$work/disk"

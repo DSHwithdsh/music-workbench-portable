@@ -1,4 +1,4 @@
-Music 工作台 0.4.3  ·  Apple Silicon Mac
+Music 工作台 0.4.4  ·  Apple Silicon Mac
 
 音乐库和转码
 

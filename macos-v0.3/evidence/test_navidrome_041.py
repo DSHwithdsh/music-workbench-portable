@@ -330,6 +330,37 @@ class TransferSafety(unittest.TestCase):
         self.device = SimpleNamespace(db=self.db, key="qa", api=Mock(), profile={}, ffmpeg="unused")
         nd_sync.initialize(self.device)
 
+    def test_source_edit_during_first_publish_requires_normal_compare(self):
+        for updated in (b"second", b"other"):
+            with self.subTest(updated=updated), tempfile.TemporaryDirectory() as temp:
+                self.db.execute("DELETE FROM mw_baseline")
+                sync = nd_sync.Synchronizer(self.engine)
+                cfg = {"token": "qa"}
+                local, server = Path(temp, "local"), Path(temp, "server")
+                local.mkdir()
+                server.mkdir()
+                path = local / "song.lrc"
+                path.write_bytes(b"first")
+                stamp = path.stat().st_mtime_ns
+                pair = [nd_trees.Local(folder, sync.stop) for folder in (local, server)]
+                sync.trees = Mock(return_value=nullcontext(pair))
+                sync.check_markers = Mock()
+                item, = sync.compare(self.device, cfg)["rows"]
+                move = pair[1].move
+
+                def publish_then_edit(part, name):
+                    move(part, name)
+                    path.write_bytes(updated)
+                    os.utime(path, ns=(stamp, stamp))
+
+                with patch.object(pair[1], "move", side_effect=publish_then_edit):
+                    sync.publish(self.device, cfg, pair, item, "push", set())
+                self.assertEqual((server / path.name).read_bytes(), b"first")
+                self.assertEqual(self.db.execute("SELECT lsize, ltime FROM mw_baseline").fetchone(), (None, None))
+                row, = sync.compare(self.device, cfg)["rows"]
+                self.assertEqual(row["kind"], "local_changed")
+                self.assertEqual(row["hashes"][0], hashlib.sha256(updated).hexdigest())
+
     def test_upload_uses_cancellable_hash_and_checks_receipt(self):
         with tempfile.TemporaryDirectory() as temp, patch.object(nd_sync, "get_setting", return_value={"id": "qa"}), \
                 patch.object(nd_remote, "verify_audio") as verify, patch.object(nd_remote, "request") as send:

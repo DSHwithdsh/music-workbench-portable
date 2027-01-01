@@ -214,7 +214,7 @@ def layout_relative(source, track, layout, *, legacy_relative=None, template=Non
     raise ValueError("未知下载目录层级")
 
 
-def publish_download(source, output_root, relative):
+def publish_download(source, output_root, relative, *, tag_backup=None):
     """Publish verified audio and companions with no replacement, even on a late conflict."""
     base = Path(output_root).resolve()
     target = base / relative
@@ -223,7 +223,7 @@ def publish_download(source, output_root, relative):
     while any(os.path.lexists(p) for p in _output_paths(dst)):
         number += 1
         dst = target.with_name(f"{target.stem} ({number}){target.suffix}")
-    result, = execute_rename([_plan_move(_selected_source(source), dst, base, True)])
+    result, = execute_rename([_plan_move(_selected_source(source), dst, base, True)], tag_backup=tag_backup)
     if result.status != "moved":
         raise ValueError(result.reason)
     return result.destination
@@ -346,7 +346,7 @@ def _move_new(source, dest):
         stage.unlink(missing_ok=True)
 
 
-def execute_rename(plan_items):
+def execute_rename(plan_items, *, tag_backup=None):
     results = []
     for item in plan_items:
         if item.status == "ready":
@@ -368,7 +368,9 @@ def execute_rename(plan_items):
                         for src, dst in pairs:
                             _move_new(src, dst)
                             moved.append((src, dst))
-                    except OSError as move_error:
+                        if tag_backup:
+                            TagWriter.retarget_backup(tag_backup, moved)
+                    except (OSError, ValueError) as move_error:
                         try:
                             for src, dst in reversed(moved):
                                 _move_new(dst, src)

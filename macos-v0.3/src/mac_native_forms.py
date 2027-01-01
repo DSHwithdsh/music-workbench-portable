@@ -3,6 +3,8 @@ import ctypes
 import dataclasses
 import json
 
+from cache_ui import ACTIONS, CHOICES
+
 from freac_engine import save_custom_preset
 from mac_native_tags import button, control, field, label, row, table
 from music_core import AUTOMATION_OPTIONS, FOLDER_LAYOUT_LABELS, SERVICE_OPTIONS
@@ -47,7 +49,10 @@ def settings_rows():
     rows += [row(*options[i:i+2]) for i in range(0,len(options),2)]
     rows += [row(label("整理模板"),field("organize_template","整理模板（简洁布局取文件名）")),
              row(label("下载目录层级"),popup("layout","下载目录层级",FOLDER_LAYOUT_LABELS.values()),
-                 button("flatten","整理已有杂乱目录")), section("软件更新"),
+                 button("flatten","整理已有杂乱目录")), section("缓存与存储管理"),
+             row(value_label("cacheUsage", "缓存占用")),
+             row(label("缓存上限"), popup("cacheLimit", "缓存上限", CHOICES),
+                 *(button(key, title) for key, title in ACTIONS.items())), section("软件更新"),
              row(value_label("updateNote","当前版本"),button("updates","检查更新"),button("notes","本版更新日志")),
              row(*(button(key, title) for key, title in UPDATE_ACTIONS.items())),
              section("当前音乐库"),row(value_label("libraryPath","音乐库位置"))]
@@ -127,6 +132,8 @@ class NativeForms:
             values = {k:v.get() for k,v in a.vars.items()}
             values.update({k:v.get() for k,v in a.automation_vars.items()})
             values.update({k:v.get() for k,v in a.service_vars.items() if k!="auto_open_service_on_startup"})
+            values.update(cacheLimit=a.storage.limit.get(), cacheUsage=a.storage.note.get())
+            values.update({"enabled." + key: not a.storage.busy for key in ACTIONS})
             workers = values["workers"]
             values.update(workersStep=int(workers) if str(workers).isascii() and str(workers).isdecimal() and len(str(workers))<3 else 1,
                           layout=a.layout_box.get(),updateNote=a.update_note.get(),libraryPath=a.vars["output"].get())
@@ -180,6 +187,9 @@ class NativeForms:
                 a.service_vars[key].set(bool(value))
             elif key in a.automation_vars:
                 a.automation_vars[key].set(bool(value))
+            elif key == "cacheLimit" and value in CHOICES:
+                a.storage.limit.set(value)
+                a.storage.save_limit()
             elif key=="layout" and value in FOLDER_LAYOUT_LABELS.values():
                 a.layout_box.set(value)
                 a.save_folder_layout()
@@ -263,6 +273,8 @@ class NativeForms:
                 a.browse_library()
             elif page == "convert" and key == "commitPreset":
                 self.commit_preset(event.get("value"))
+            elif page == "settings" and key in ACTIONS:
+                a.storage.run(key)
             elif page == "settings" and key in UPDATE_ACTIONS:
                 perform_update_action(a, key)
             else:
@@ -300,6 +312,7 @@ def verify_native_forms(app,report):
     automation = next(iter(app.automation_vars))
     enabled = app.automation_vars[automation].get()
     original_profile = app.settings
+    limit, usage = app.storage.limit.get(), app.storage.note.get()
     fixture, shots = None, {}
 
     def visit(page):
@@ -338,6 +351,45 @@ def verify_native_forms(app,report):
         for theme in ("light","dark"):
             capture("settings",theme)
 
+        # Keep this rehearsal independent from the configured library, even
+        # when a developer runs --gui-smoke with an existing user profile.
+        import tempfile
+        assert settings["classes"]["cacheLimit"] == "NSPopUpButton"
+        assert settings["classes"]["cacheUsage"] == "NSTextField"
+        assert all(settings["classes"][key] == "NSButton" for key in ACTIONS)
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp).resolve()
+            item = base / "cache" / "fixture.bin"
+            item.parent.mkdir()
+            item.write_bytes(bytes(1024 ** 2))
+            kept = base / "Music" / "fixture.wav"
+            kept.parent.mkdir()
+            kept.write_bytes(b"fixture")
+            private = dataclasses.replace(original_profile, output=str(kept.parent), transcode_output="")
+            with (patch.object(app, "settings", private), patch.object(app.storage, "root", base),
+                  patch.object(tempfile, "gettempdir", return_value=str(base)),
+                  patch.object(type(app.settings), "save") as save):
+                megabytes = 128 if private.cache_max_mb != 128 else 512
+                assert native.press("settings", "cacheLimit", "edit", f"{megabytes} MB")
+                wait_for(root, lambda: app.settings.cache_max_mb == megabytes, "Native cache limit did not save")
+                save.assert_called_once()
+                assert native.press("settings", "refreshCache")
+                wait_for(root, lambda: not app.storage.busy and "1.00 MB" in app.storage.note.get(),
+                         "Cache usage did not refresh")
+                native.sync()
+                assert "1.00 MB" in native.snapshot()["settings"]["values"]["cacheUsage"]
+                assert native.press("settings", "cacheLimit", "reveal")
+                for theme in ("light", "dark"):
+                    capture("storage", theme)
+                with patch("cache_ui.messagebox.askyesno", return_value=False) as confirm:
+                    assert native.press("settings", "cleanBackups")
+                    wait_for(root, lambda: confirm.called, "Backup removal did not ask first")
+                    assert not app.storage.busy
+                assert native.press("settings", "clearCache")
+                wait_for(root, lambda: not app.storage.busy and "已释放" in app.storage.note.get(),
+                         "The cache clear button did not finish")
+                assert not item.exists() and kept.read_bytes() == b"fixture"
+
         conversion = visit("convert")
         assert conversion["classes"]["mode"] == "NSSegmentedControl"
         assert conversion["classes"]["profile"] == "NSPopUpButton"
@@ -361,7 +413,8 @@ def verify_native_forms(app,report):
         for theme in ("light","dark"):
             capture("convert",theme)
         return {"classes":{"settings":settings["classes"],"convert":cue["classes"]},"screenshots":shots,
-                "verified":["native_workers","storefront","automation","browse","presets","DSP","CUE mode","CUE table"]}
+                "verified":["native_workers","storefront","automation","browse","presets","DSP","CUE mode","CUE table",
+                            "cache_limit", "cache_usage", "cache_clear", "backup_cancel"]}
     finally:
         if fixture:
             app.cue_tree.delete(fixture)
@@ -369,6 +422,8 @@ def verify_native_forms(app,report):
         app.vars["storefront"].set(region)
         app.automation_vars[automation].set(enabled)
         app.settings = original_profile
+        app.storage.limit.set(limit)
+        app.storage.note.set(usage)
         app.refresh_profiles()
         app.studio_mode.set(mode)
         app.switch_studio_mode()

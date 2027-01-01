@@ -1,4 +1,31 @@
 // AppKit content for the local library. The Python controller owns the filesystem and playback.
+#import <sys/stat.h>
+
+// Use the bundled bridge even on the older Tk layout. Do the last identity
+// check in the same process as the move. Never fall back to permanent deletion.
+int mw_library_trash(const char *path, int64_t device, uint64_t inode, int64_t size,
+                     int64_t modified, int64_t changed, char *detail, size_t capacity) {
+    @autoreleasepool {
+        NSFileManager *manager = NSFileManager.defaultManager;
+        NSURL *url = [NSURL fileURLWithFileSystemRepresentation:path isDirectory:NO relativeToURL:nil];
+        struct stat current;
+        if (!url || lstat(path, &current) || !S_ISREG(current.st_mode) ||
+            current.st_dev != device || current.st_ino != inode || current.st_size != size ||
+            current.st_mtimespec.tv_sec * 1000000000LL + current.st_mtimespec.tv_nsec != modified ||
+            current.st_ctimespec.tv_sec * 1000000000LL + current.st_ctimespec.tv_nsec != changed) {
+            return 0;
+        }
+        NSError *error = nil;
+        NSURL *trashed = nil;
+        if (![manager trashItemAtURL:url resultingItemURL:&trashed error:&error]) {
+            snprintf(detail, capacity, "%s", error.localizedDescription.UTF8String ?: "");
+            return -1;
+        }
+        snprintf(detail, capacity, "%s", trashed.fileSystemRepresentation ?: "");
+        return 1;
+    }
+}
+
 @class MWLibraryHost;
 @interface MWLibraryPane : NSView
 @property (weak) MWLibraryHost *host;

@@ -12,13 +12,15 @@ import os
 from pathlib import Path
 import re
 import shutil
+import stat
 import struct
 import subprocess
+import time
 import uuid
 
 from music_core import ROOT, Settings, Pipeline, atomic_json, file_hash, rename_new, source_identity
 from music_matching import Matcher, lyric_text, is_synced
-from mac_files import path_spelling_key, remove_entry, same_path_spelling
+from mac_files import path_spelling_key, process_exited, remove_entry, same_path_spelling
 
 try:
     import mutagen
@@ -617,47 +619,86 @@ class TagWriter:
 
     def commit(self, path, changes, backup, result, prior):
         originals, expected, applied = {}, {}, []
+        for index, (target, temp) in enumerate(changes):
+            if _redirected(target):
+                raise ValueError("目标是符号链接，请选择原始文件")
+            previous = _existing_hash(target)
+            if previous != prior[target]:
+                raise ValueError("待写入文件被其他程序修改，已停止")
+            saved = backup / (str(index).zfill(3) + "-" + target.name)
+            if previous:
+                shutil.copy2(target, saved)
+                if file_hash(saved) != previous:
+                    raise ValueError("备份期间文件发生变化")
+            originals[str(target)] = {"sha256": previous, "backup": str(saved) if previous else None,
+                                      "existed": previous is not None, "committed": False}
+            expected[str(target)] = file_hash(temp) if temp else None
+
+        manifest = backup / "manifest.json"
+        result.update(id=self.id, path=str(path), originals=originals, after_sha256=expected, backup=str(backup))
+        atomic_json(manifest, dict(result, status="pending"))
         try:
-            for index, (target, temp) in enumerate(changes):
-                if _redirected(target):
-                    raise ValueError("目标是符号链接，请选择原始文件")
-                previous = _existing_hash(target)
-                if previous != prior[target]:
-                    raise ValueError("待写入文件被其他程序修改，已停止")
-                saved = backup / (str(index).zfill(3) + "-" + target.name)
-                if previous:
-                    shutil.copy2(target, saved)
-                    if file_hash(saved) != previous:
-                        raise ValueError("备份期间文件发生变化")
-                originals[str(target)] = {"sha256": previous, "backup": str(saved) if previous else None}
-                expected[str(target)] = file_hash(temp) if temp else None
             for target, temp in changes:
-                if _redirected(target) or _existing_hash(target) != originals[str(target)]["sha256"]:
+                name = str(target)
+                if _redirected(target) or _existing_hash(target) != originals[name]["sha256"]:
                     raise ValueError("待写入文件被其他程序修改，已停止")
                 if temp:
-                    if originals[str(target)]["sha256"] is None:
-                        rename_new(temp, target)
-                    else:
+                    if originals[name]["existed"]:
                         os.replace(temp, target)
+                    else:
+                        rename_new(temp, target)
                 else:
                     remove_entry(target)
                 applied.append(target)
-            result.update(id=self.id, path=str(path), status="完成" if changes else "无变化",
-                          originals=originals, after_sha256=expected, backup=str(backup))
-            atomic_json(backup / "manifest.json", result)
-            return result
-        except Exception:
+                if _redirected(target) or _existing_hash(target) != expected[name]:
+                    raise ValueError("写入后文件校验失败")
+                originals[name]["committed"] = True
+                atomic_json(manifest, dict(result, status="pending"))
+            atomic_json(manifest, dict(result, status="committed"))
+            return dict(result, status="完成" if changes else "无变化")
+        except Exception as primary:
+            errors = {}
             for target in reversed(applied):
-                if _redirected(target) or _existing_hash(target) != expected[str(target)]:
-                    raise RuntimeError("回滚时发现外部修改，请从标签备份手工恢复：" + str(backup))
-                saved = originals[str(target)]["backup"]
-                if saved:
-                    restore = target.with_name(".tag-restore-" + uuid.uuid4().hex)
-                    shutil.copy2(saved, restore)
-                    os.replace(restore, target)
-                else:
-                    remove_entry(target)
+                name = str(target)
+                original = originals[name]
+                try:
+                    if _redirected(target) or _existing_hash(target) != expected[name]:
+                        raise RuntimeError("回滚时发现外部修改")
+                    if original["existed"]:
+                        restore = target.with_name(".tag-restore-" + uuid.uuid4().hex)
+                        try:
+                            shutil.copy2(original["backup"], restore)
+                            if file_hash(restore) != original["sha256"]:
+                                raise ValueError("回滚备份校验失败")
+                            if _redirected(target) or _existing_hash(target) != expected[name]:
+                                raise RuntimeError("回滚时发现外部修改")
+                            os.replace(restore, target)
+                        finally:
+                            restore.unlink(missing_ok=True)
+                    else:
+                        remove_entry(target)
+                    original["committed"] = False
+                except Exception as exc:
+                    errors[name] = str(exc)
+            status = "rollback_incomplete" if errors else "rolled_back"
+            try:
+                atomic_json(manifest, dict(result, status=status, rollback_errors=errors))
+            except Exception as exc:
+                primary.add_note(f"回滚状态写入失败：{exc}")
+            if errors:
+                primary.add_note(f"回滚未完成，可从 {manifest} 恢复：{errors}")
             raise
+
+    @staticmethod
+    def retarget_backup(record, moved):
+        """Rebind only moved targets while publication still holds both track locks."""
+        paths = {str(src.resolve()): str(dst) for src, dst in moved}
+        if record["path"] not in paths:
+            raise ValueError("备份与归档曲目不符")
+        updated = dict(record, status="committed", path=paths[record["path"]])
+        for key in ("originals", "after_sha256"):
+            updated[key] = {paths.get(name, name): value for name, value in record[key].items()}
+        atomic_json(Path(record["backup"]) / "manifest.json", updated)
 
     def restore(self, track_path, manifest_path):
         path = Path(track_path).resolve()
@@ -693,7 +734,12 @@ class TagWriter:
                         if (not isinstance(ref, str) or not Path(ref).is_absolute()
                                 or not same_path_spelling(Path(ref).resolve(), path)):
                             raise ValueError("备份收据与所选音频无关")
-                    if _existing_hash(target) != record["after_sha256"][name]:
+                    # A crash can precede a progress write or follow a partial rollback.
+                    # Only the original and the staged digest are safe in that window.
+                    current = _existing_hash(target)
+                    if record.get("status") in ("pending", "rollback_incomplete") and current == original["sha256"]:
+                        continue
+                    if current != record["after_sha256"][name]:
                         raise ValueError("备份后文件已修改，请重新选择备份")
                     if target == path and not original["backup"]:
                         raise ValueError("备份缺少原始音频")
@@ -733,18 +779,66 @@ def _existing_hash(path):
     return file_hash(path) if path.exists() else None
 
 
+def _open_lock(path, flags):
+    return os.open(path, flags | os.O_NOFOLLOW)
+
+
+def _reclaim_lock(lock):
+    try:
+        if not stat.S_ISREG(lock.lstat().st_mode):
+            return False
+        with open(lock, "rb", opener=_open_lock) as handle:
+            import fcntl
+            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            info = os.fstat(handle.fileno())
+            if info.st_nlink != 1 or not os.path.samestat(info, lock.lstat()):
+                return False
+            try:
+                owner = json.loads(handle.read(4096))
+                pid = owner.get("pid") if isinstance(owner, dict) else None
+            except (ValueError, RecursionError):
+                pid = None
+            if type(pid) is int and 0 < pid <= 0x7fffffff:
+                if not process_exited(pid):
+                    return False
+            elif time.time() - info.st_mtime < 86400:
+                # Older Mac versions used empty locks during long operations.
+                return False
+            if not os.path.samestat(info, lock.lstat()):
+                return False
+            remove_entry(lock, expected=info)
+            return True
+    except FileNotFoundError:
+        return True
+    except OSError:
+        return False
+
+
 @contextmanager
 def track_lock(path):
     lock = path.with_name(path.name + ".tag-lock")
+    temp = lock.with_name(".tag-lock-" + uuid.uuid4().hex + ".tmp")
     try:
-        handle = lock.open("x")
-    except FileExistsError as exc:
-        raise ValueError("该文件正在进行标签或整理操作：" + str(path)) from exc
-    handle.close()
+        with temp.open("x", encoding="utf-8") as handle:
+            json.dump({"pid": os.getpid(), "created_at": time.time()}, handle)
+        for attempt in range(2):
+            try:
+                rename_new(temp, lock)
+                break
+            except FileExistsError as exc:
+                if attempt or not _reclaim_lock(lock):
+                    raise ValueError("该文件正在进行标签或整理操作：" + str(path)) from exc
+        owned = lock.lstat()
+    finally:
+        temp.unlink(missing_ok=True)
     try:
         yield
     finally:
-        lock.unlink(missing_ok=True)
+        try:
+            if os.path.samestat(owned, lock.lstat()):
+                remove_entry(lock, expected=owned)
+        except FileNotFoundError:
+            pass
 
 
 def _tracks(paths):

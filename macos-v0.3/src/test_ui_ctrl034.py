@@ -51,6 +51,9 @@ class ControllerTests(unittest.TestCase):
         a.events, a.catalog_events = queue.Queue(), queue.Queue()
         a.catalog_items, a.catalog_by_url, a.queue_rows, a.row_results = {}, {}, {}, {}
         a.preparation_pipe = a.catalog_request_key = a.native_glass = None
+        from cache_manager import ImageCache
+        a.art_cache = ImageCache(2)
+        a.art_key = None
         a.art_timer = a.preview_timer = None
         a.closing = a.busy = a.preparing_download = False
         a.interactive = True
@@ -795,6 +798,27 @@ class ControllerTests(unittest.TestCase):
                 self.assertIsNone(a.art_image)
                 delayed()
                 a.start_ui_worker.assert_not_called()
+
+    def test_hero_artwork_reuse_keeps_visible_cover_and_ignores_stale_events(self):
+        a = self.app
+        a.settings = Mock()
+        a.px = lambda x: x
+        a.native_glass = Mock()
+        def select(n):
+            a.set_hero(dict(kind="song", trackId=n, trackName=str(n), artworkUrl100=f"art-{n}"))
+
+        for n in (1, 2):
+            select(n)
+            a.handle_catalog_event("art", a.art_generation, (bytes([n]), None))
+        a.root.after.reset_mock()
+        select(1)
+        self.assertEqual(a.native_cover, bytes([1]))
+        a.root.after.assert_not_called()
+        a.handle_catalog_event("art", a.art_generation - 1, (b"old", None))
+        self.assertEqual(a.native_cover, bytes([1]))
+        select(3)
+        a.handle_catalog_event("art", a.art_generation, (bytes([3]), None))
+        self.assertEqual([k[0] for k in a.art_cache], ["art-1", "art-3"])
 
     def test_cover_worker_start_failure_allows_next_selection(self):
         a = self.app
