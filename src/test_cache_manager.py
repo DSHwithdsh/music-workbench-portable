@@ -184,6 +184,46 @@ class CacheTests(unittest.TestCase):
         self.assertFalse(stale.exists() or old.exists())
         self.assertTrue(all(p.exists() for p in (recent, live, foreign, playing)))
 
+    def assert_recent_protected(self, *paths):
+        stats = cache.inspect_caches(self.root)["by_category"]["caches"]
+        self.assertEqual(stats["protected"], len(paths))
+        result = self.prune(cache_max_mb=0, force_clear_caches=False)
+        self.assertEqual(result["skipped_protected"], len(paths))
+        self.assertTrue(all(path.exists() for path in paths))
+
+    @patch.object(cache, "_exited", new=lambda pid: pid == 12345)
+    def test_recent_dead_preview(self):
+        preview = self.write(self.temp / "mw-preview-12345-abcd1234/preview.wav")
+        self.assert_recent_protected(preview)
+        self.prune(force_clear_caches=True)
+        self.assertFalse(preview.parent.exists())
+
+    def test_recent_live_preview(self):
+        preview = self.write(self.temp / f"mw-preview-{os.getpid()}-abcd1234/preview.wav")
+        self.assertEqual(self.prune(force_clear_caches=True)["skipped_protected"], 1)
+        self.assertTrue(preview.exists())
+
+    @patch.object(cache, "_exited", new=lambda pid: pid == 12345)
+    def test_recent_dead_registered_update_stage(self):
+        stage = self.temp / "mw-upgrade-abcd1234"
+        record = dict(path=str(stage), pid=12345, recovery=True, token="a" * 32)
+        self.write(self.temp / "MusicWorkbench/updater-stages.json", json.dumps([record]).encode())
+        self.write(stage / ".mw-stage.json", json.dumps(record).encode())
+        exe = self.write(stage / "MusicWorkbench/MusicWorkbench.exe")
+        self.assert_recent_protected(exe)
+        self.prune(force_clear_caches=True)
+        self.assertFalse(stage.exists())
+
+    @patch.object(cache, "_exited", new=lambda pid: pid == 12345)
+    def test_recent_staging_requires_dead_pid(self):
+        dead = self.write("Music/.staging/20260101-010101-abcdef/song")
+        self.write(dead.parent / ".mw-owner.pid", b"12345")
+        unknown = self.write("Music/.staging/20260101-010102-abcdef/song")
+        self.assert_recent_protected(dead, unknown)
+        self.prune(force_clear_caches=True)
+        self.assertFalse(dead.parent.exists())
+        self.assertTrue(unknown.exists())
+
     def test_only_registered_inactive_update_stage(self):
         stage = self.temp / "mw-upgrade-abcdefgh"
         record = dict(path=str(stage), pid=os.getpid(), recovery=True, token="a" * 32)

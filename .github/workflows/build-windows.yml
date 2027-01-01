@@ -134,11 +134,25 @@ jobs:
           $env:TMP = $env:TEMP = (Resolve-Path build/check).Path
           Set-Location src
           python -m unittest discover -v *> ../build/check/source-tests.log
+      - name: Archive release checksums
+        if: always() && hashFiles('build/installer/release/*.exe') != ''
+        run: |
+          New-Item -ItemType Directory -Force build/check | Out-Null
+          @('build/extensions/*', 'build/portable/*', 'build/installer/release/*') |
+            ForEach-Object { Get-ChildItem -Path $_ -File -Include *.zip, *.exe, *.sha256 -ErrorAction SilentlyContinue } |
+            Sort-Object FullName | ForEach-Object {
+              [ordered]@{
+                name = $_.Name
+                bytes = $_.Length
+                sha256 = (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+              }
+            } | ConvertTo-Json -AsArray | Set-Content -Encoding utf8 build/check/release-checksums.json
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: Windows-checks
           path: |
             build/check/validation-windows.json
+            build/check/release-checksums.json
           if-no-files-found: warn
           retention-days: 5

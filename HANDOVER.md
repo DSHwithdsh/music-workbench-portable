@@ -1,5 +1,15 @@
 # Music 工作台维护交接
 
+## Windows x64 0.4.4 已发布
+
+[正式版](https://github.com/DSHwithdsh/music-workbench-portable/releases/tag/v0.4.4%2Bwindows) · [源码 07e04e8](https://github.com/DSHwithdsh/music-workbench-portable/tree/07e04e83afe131b0fa3b9ead41e788bbf7e3b865) · [公开附件清单](validation/releases/v0.4.4+windows.json) · [Windows 11 本地验收](validation/windows/v0.4.4-release.json) · [本版更新日志](CHANGELOG-v0.4.4.md)
+
+基于 Windows 0.4.3（`7f6f172`），正式标签为 `v0.4.4+windows`。新增「缓存与存储」卡片，删除文件时移入回收站。修复标签备份与文件锁问题。Navidrome 组件仍为 1.2.0，扩展 ZIP 的 SHA-256 已更新为 `0d38e18f…4c83d9`。
+
+**修复与回归**　修复 CUE、ID3、双重验证（2FA）、MCI 播放和更新器清理问题。本地 Windows 11 验证 0.4.3 → 0.4.4 升级后配置保留。安装版和便携版各运行 181 项冻结测试（各跳过 1 项），源码运行 275 项（跳过 2 项）。`check_assistant.py` 与 `test_lan_ui.py` 均通过。仍需复核真实 Apple ID 在线下载、Windows 11 与 Mac mini 跨机 SMB（WinError 65）及标准用户交互式 UAC 部署。
+
+**发布后跟进（P3）**　`dev/windows-0.4.4` 分支允许手动清理缓存时立即删除所属进程已退出的临时文件，启动时自动清理仍保留 24 小时内的文件。`安装提示.txt` 已更新至 v0.4.4，CI 新增发布文件校验清单归档。
+
 ## Windows x64 0.4.3 已发布
 
 [正式版](https://github.com/DSHwithdsh/music-workbench-portable/releases/tag/v0.4.3%2Bwindows) · [源码 7f6f172](https://github.com/DSHwithdsh/music-workbench-portable/tree/7f6f172872cb794e7b132b0cdf08f2689b1fd51c) · [公开附件清单](validation/releases/v0.4.3+windows.json) · [Windows 11 与托管 Windows 验收](validation/windows/v0.4.3-release.json)

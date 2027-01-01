@@ -198,6 +198,21 @@ def _inactive(unit):
     return True
 
 
+def _has_dead_pid_file(unit):
+    """True only when an explicit .pid/pid marker names a provably exited process."""
+    found = False
+    for path, _ in unit.files:
+        name = path.name.casefold()
+        if name.endswith(".pid") or name == "pid":
+            try:
+                if not _exited(int(_read(path))):
+                    return False
+                found = True
+            except (OSError, ValueError):
+                return False
+    return found
+
+
 def _registered(unit, record):
     folder = unit.path
     marker = folder / ".mw-stage.json"
@@ -235,18 +250,26 @@ def _registered(unit, record):
     return True
 
 
-def _temporary(folder, excluded, now, *, record=None, preview=False):
+def _temporary(folder, excluded, now, *, record=None, preview=False, allow_recent_dead=False):
     unit = _Unit("caches", folder, 0)
     _walk(folder, excluded, unit)
     unit.mtime = max((i.st_mtime for _, i in unit.files + unit.dirs), default=now)
-    if unit.protected or now - unit.mtime <= DAY or not _inactive(unit):
+    if unit.protected or not _inactive(unit):
         unit.protected = True
-    elif record is not None:
-        unit.protected = not _registered(unit, record)
+        return unit
+    recent = now - unit.mtime <= DAY
+    if record is not None:
+        if (recent and not allow_recent_dead) or not _registered(unit, record):
+            unit.protected = True
     elif preview:
         owner = re.fullmatch(r"mw-preview-(\d+)-[a-z0-9_]{8}", folder.name)
         if owner:
-            unit.protected = not _exited(int(owner[1]))
+            if (recent and not allow_recent_dead) or not _exited(int(owner[1])):
+                unit.protected = True
+        elif recent:
+            unit.protected = True
+    elif recent and not (allow_recent_dead and _has_dead_pid_file(unit)):
+        unit.protected = True
     return unit
 
 
@@ -280,7 +303,7 @@ def _rollback(folder):
     return any(p.name.casefold().startswith(".mw-previous-") for p in (folder, *folder.parents))
 
 
-def _inventory(root, output_dir, transcode_output, now):
+def _inventory(root, output_dir, transcode_output, now, *, allow_recent_dead=False):
     root = Path(root).absolute()
     output = root / (output_dir or "Music")
     excluded = {_key(output)}
@@ -316,7 +339,7 @@ def _inventory(root, output_dir, transcode_output, now):
     if not _rollback(output) and not _within(staging, forbidden):
         for folder in _children(staging):
             if TASK.fullmatch(folder.name) and _key(folder) not in excluded:
-                units.append(_temporary(folder, excluded, now))
+                units.append(_temporary(folder, excluded, now, allow_recent_dead=allow_recent_dead))
 
     temp = Path(tempfile.gettempdir()).absolute()
     forbidden.update(excluded)
@@ -326,7 +349,8 @@ def _inventory(root, output_dir, transcode_output, now):
             for folder in _children(parent):
                 if (re.fullmatch(r"mw-preview-[\w-]+", folder.name)
                         and _key(folder) not in excluded and not root.is_relative_to(folder)):
-                    units.append(_temporary(folder, excluded, now, preview=True))
+                    units.append(_temporary(folder, excluded, now, preview=True,
+                                            allow_recent_dead=allow_recent_dead))
     if _rollback(temp) or _within(temp, forbidden):
         return units, dirs, task_dirs
     records = _json(temp / "MusicWorkbench/updater-stages.json")
@@ -340,7 +364,8 @@ def _inventory(root, output_dir, transcode_output, now):
                     and not _within(folder, excluded) and not root.is_relative_to(folder)
                     and folder not in seen and _children(folder)):
                 seen.add(folder)
-                units.append(_temporary(folder, excluded, now, record=record))
+                units.append(_temporary(folder, excluded, now, record=record,
+                                        allow_recent_dead=allow_recent_dead))
     return units, dirs, task_dirs
 
 
@@ -398,7 +423,8 @@ def prune_caches(root, *, output_dir=None, include_backups=False, cache_max_mb=2
     if any(type(n) is not int or n < 0 for n in (*caps.values(), max_age_days)):
         raise ValueError("Invalid storage limit")
     with _LOCK:
-        units, dirs, task_dirs = _inventory(root, output_dir, transcode_output, now)
+        units, dirs, task_dirs = _inventory(root, output_dir, transcode_output, now,
+                                            allow_recent_dead=force_clear_caches)
         result = _summary(units)["by_category"]
         for kind, stats in result.items():
             stats.update(freed_bytes=0, removed_files=0, skipped_protected=stats["protected"],
