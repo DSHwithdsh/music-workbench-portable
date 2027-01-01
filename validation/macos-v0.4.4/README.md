@@ -24,6 +24,16 @@ python3 tools/verify_release.py validation/releases/v0.4.4+macos.json --download
 - 实际运行 0.4.1 的下载逻辑，中途取消后重新下载，下载进度持续增加，结果与本版安装包逐字节一致。0.4.4 从正式发布页下载扩展后默认停用，手动启用及停用均通过。
 - Windows 0.3.4 至 0.4.4 的 10 个版本均指向 [Windows 0.4.4](https://github.com/DSHwithdsh/music-workbench-portable/releases/tag/v0.4.4%2Bwindows)，同版不重复提醒。检查范围限于更新器选择逻辑。GitHub 全局 Latest 保持 Windows 0.4.4。发布前的 17 个正式版及其附件清单未变。
 
+## 公开版原位升级
+
+[GitHub Actions 作业 164621034398](https://github.com/DSHwithdsh/music-workbench-portable/actions/runs/53158730048/job/164621034398) 在临时 Apple Silicon Mac 上从 0.4.1 正式版升级，使用公开更新列表、正式下载链接和原版本自带的更新助手。
+
+- 旧客户端找到了 0.4.4，下载的 DMG 与同批构建完全一致。安装在 exFAT 测试卷上的应用完成原位替换，自动重启，旧版备份、设置和测试音乐均保留。
+- Navidrome 扩展从 1.1.0 升至 1.2.0，原授权失效，连接、目标和暂停队列保留。使用合成测试凭据重新授权后，暂停任务恢复一次。未模拟用户点击系统钥匙串授权窗口。
+- 同一批服务器助手通过配对、上传、拒绝覆盖、备份、重启和撤销检查。卸载后数据库和测试音频保留。
+
+此前尝试及原因见[第 1 次](https://github.com/DSHwithdsh/music-workbench-portable/actions/runs/53158730048/job/164614182667)、[第 2 次](https://github.com/DSHwithdsh/music-workbench-portable/actions/runs/53158730048/job/164620223913)。首次作业未获分配 GitHub 托管 Mac，尚未执行测试就被取消。第二次通过了旧版下载和磁盘检查，读取 0.4.4 公开元数据时 GitHub 返回匿名请求限流（HTTP 403）。重跑沿用原标签、构建及匿名验收条件。
+
 ## 构建验证
 
 - 四组工作流的 12 个作业通过。源码及打包应用各通过 366 项，离线测试 202 项。macOS 26.7.3 的原生界面、macOS 15.8.3 的兼容界面、macOS 27.0.1 的四种应用与曲库磁盘组合均通过。
