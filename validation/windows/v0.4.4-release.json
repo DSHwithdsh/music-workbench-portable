@@ -1,0 +1,107 @@
+{
+  "platform": "Windows x64",
+  "version": "0.4.4",
+  "source": "07e04e83afe131b0fa3b9ead41e788bbf7e3b865",
+  "manifest": "../releases/v0.4.4+windows.json",
+  "components": {
+    "navidrome": "1.2.0",
+    "assistant": "1.0.0"
+  },
+  "local_windows_11": {
+    "upgrade_from": "0.4.3",
+    "archives": [
+      {
+        "name": "MusicWorkbench-0.4.4-Setup-x64.exe",
+        "bytes": 209084345,
+        "sha256": "c82cfa9f4b99266d5ac75e0c367f5bfad22296456153a8d55d61ffe087b78bc2"
+      },
+      {
+        "name": "MusicWorkbench-0.4.4-Portable-Windows-x64.zip",
+        "bytes": 248961098,
+        "sha256": "671c273243447a1dab53ba696acc4b397809ca7b4c4d8ebfb0acb11a95cd72a7"
+      }
+    ],
+    "settings_preserved": true,
+    "variants": {
+      "installer": {
+        "manifest_files": 663,
+        "source_files": 42,
+        "gui_pages": [
+          "discover",
+          "library",
+          "tags",
+          "queue",
+          "convert",
+          "extensions",
+          "settings"
+        ],
+        "codec_outputs": 2,
+        "frozen_tests": {
+          "run": 181,
+          "skipped": [
+            "test_wsl_exec_argument_and_session_fidelity"
+          ]
+        },
+        "normal_launch": {
+          "previous_seen_retained": true,
+          "first_launch_visible": true,
+          "close_button_or_window": "WM_CLOSE",
+          "second_launch_suppressed": true,
+          "version": "0.4.4"
+        }
+      },
+      "portable": {
+        "manifest_files": 662,
+        "source_files": 42,
+        "gui_pages": [
+          "discover",
+          "library",
+          "tags",
+          "queue",
+          "convert",
+          "extensions",
+          "settings"
+        ],
+        "codec_outputs": 2,
+        "frozen_tests": {
+          "run": 181,
+          "skipped": [
+            "test_wsl_exec_argument_and_session_fidelity"
+          ]
+        },
+        "normal_launch": {
+          "previous_seen_retained": true,
+          "first_launch_visible": true,
+          "close_button_or_window": "WM_CLOSE",
+          "second_launch_suppressed": true,
+          "version": "0.4.4"
+        }
+      }
+    },
+    "source_tests": {
+      "run": 275,
+      "skipped": [
+        "test_file_symlink",
+        "test_wsl_exec_argument_and_session_fidelity"
+      ]
+    }
+  },
+  "live_update_check": {
+    "from_version": "0.4.3",
+    "status": "update_available",
+    "latest": "v0.4.4+windows"
+  },
+  "loopback_checks": {
+    "test_lan_ui": "3 passed",
+    "check_assistant": "5/5 groups passed (TLS 1.3, least privilege, chunk hashes, real FLAC, revocation & audit tamper)",
+    "test_navidrome": "passed",
+    "test_navidrome_041": "passed",
+    "test_smart_playlist": "26 passed",
+    "test_update_recovery": "12 passed"
+  },
+  "remaining_external_checks": [
+    "real Apple ID online download flow",
+    "Windows 11 <-> Mac mini cross-machine SMB (WinError 65)",
+    "interactive standard-user UAC deployment"
+  ]
+}

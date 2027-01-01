@@ -1,5 +1,21 @@
 # Music 工作台维护交接
 
+## Windows x64 0.4.5 已发布
+
+[Windows 正式版](https://github.com/DSHwithdsh/music-workbench-portable/releases/tag/v0.4.5%2Bwindows) · [源码 9182af6](https://github.com/DSHwithdsh/music-workbench-portable/tree/9182af6b164cad049e010266c4406e147acb6f28) · [更新说明](CHANGELOG-v0.4.5.md) · [八个附件与校验值](validation/releases/v0.4.5+windows.json) · [验收记录](validation/windows/v0.4.5-release.json)
+
+- 从 [dev/windows-0.4.5](https://github.com/DSHwithdsh/music-workbench-portable/tree/dev/windows-0.4.5) 接手 Windows 代码。默认分支保留双端索引，复现发行包请检出标签 `v0.4.5+windows`。全局 Latest 已更新至 `v0.4.5+windows`。
+- 手动清理缓存可立即移除所属进程已退出且无锁标记的近期临时文件，启动时后台自动清理仍保留 24 小时宽限期。`安装提示.txt` 更新至 v0.4.5，CI 新增 `release-checksums.json` 归档。
+- 本地 Windows 11 完成 0.4.4 → 0.4.5 覆盖升级验收（`settings_preserved: true`），安装版与便携版各通过 181 项冻结测试（各跳过 1 项 WSL），源码通过 279 项（跳过 2 项）。0.4.4 在线检查更新正确识别 `v0.4.5+windows`。另已模拟验证下载归档（自动补空标签、保留原标题、移动 `.lrc`、备份重指向与还原、冲突重命名）及真实 Windows 回收站删除流程。
+- Apple ID 登录与双重验证（2FA）自早期版本已实现；剩余外部验收项为 Windows 11 ↔ Mac mini 跨机 SMB（WinError 65）与标准用户交互式 UAC 部署。
+
+## Windows x64 0.4.4 历史记录
+
+[Windows 正式版](https://github.com/DSHwithdsh/music-workbench-portable/releases/tag/v0.4.4%2Bwindows) · [源码 07e04e8](https://github.com/DSHwithdsh/music-workbench-portable/tree/07e04e83afe131b0fa3b9ead41e788bbf7e3b865) · [更新说明](CHANGELOG-v0.4.4.md#windows-安装版和便携版) · [八个附件与校验值](validation/releases/v0.4.4+windows.json) · [验收记录](validation/windows/v0.4.4-release.json)
+
+- 从 [dev/windows-0.4.4](https://github.com/DSHwithdsh/music-workbench-portable/tree/dev/windows-0.4.4) 追溯 Windows 0.4.4。新增「缓存与存储管理」卡片、删除移入回收站、修复标签备份/文件锁、CUE/ID3/2FA/MCI/更新器清理与 Navidrome 1.2.0 摘要刷新（`0d38e18f…4c83d9`）。
+- Windows 11 完成 0.4.3 → 0.4.4 升级验收（181 冻结测试 / 275 源码测试）、`test_lan_ui.py`（3/3）及 `check_assistant.py`（5/5 组）。当前最新版请见[项目首页](README.md)。
+
 ## macOS 0.4.4 已发布
 
 [正式版](https://github.com/DSHwithdsh/music-workbench-portable/releases/tag/v0.4.4%2Bmacos) · [打包源码 8b82eac](https://github.com/DSHwithdsh/music-workbench-portable/tree/8b82eac4ca455467d22f61ad4fba69803ca0e517) · [六个附件及 SHA-256](validation/releases/v0.4.4+macos.json) · [验收记录](validation/macos-v0.4.4/README.md) · [本版更新](CHANGELOG-v0.4.4.md#apple-silicon-mac)
