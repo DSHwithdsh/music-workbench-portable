@@ -114,10 +114,29 @@ class _Unit:
         return sum(info.st_size for _, info in self.files)
 
 
+def _appledouble(path):
+    """FSKit removes the companion with its primary. Never unlink it separately."""
+    if not path.name.startswith("._") or len(path.name) <= 2:
+        return False
+    try:
+        info = _plain(path)
+        if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+            return False
+        _plain(path.with_name(path.name[2:]))
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        try:
+            return (os.path.samestat(info, os.fstat(fd))
+                    and os.read(fd, 8) == bytes.fromhex("0005160700020000"))
+        finally:
+            os.close(fd)
+    except (OSError, ValueError):
+        return False
+
+
 def _children(folder):
     try:
         if stat.S_ISDIR(_checked(folder).st_mode):
-            return list(folder.iterdir())
+            return [p for p in folder.iterdir() if not _appledouble(p)]
     except (OSError, ValueError):
         pass
     return []
@@ -125,7 +144,7 @@ def _children(folder):
 
 def _reserved(path):
     name = path.name.casefold().rstrip(". ")
-    return name in RESERVED or name.startswith((".mw-previous-", ".mwb-", "mw-upgrade-", "mw-preview-"))
+    return name in RESERVED or name.startswith(("._", ".mw-previous-", ".mwb-", "mw-upgrade-", "mw-preview-"))
 
 
 def _walk(folder, excluded, unit):
@@ -139,6 +158,8 @@ def _walk(folder, excluded, unit):
                 raise ValueError
             unit.dirs.append((current, info))
             for path in current.iterdir():
+                if _appledouble(path):
+                    continue
                 if _reserved(path) or _key(path) in excluded:
                     unit.protected = True
                     continue

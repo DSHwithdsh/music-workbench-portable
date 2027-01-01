@@ -366,6 +366,24 @@ class PublicationTests(unittest.TestCase):
 
 
 class SidecarRetryTests(unittest.TestCase):
+    def test_late_arrival_and_redirected_source_are_never_copied_over(self):
+        import music_core as core
+        root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        source, target = root / "原曲.wav", root / "成品.flac"
+        lyric, output = source.with_suffix(".lrc"), target.with_suffix(".lrc")
+        lyric.write_bytes(b"full lyrics")
+        expected = core._sidecar_digests(source, target)
+        output.write_bytes(b"full")
+        self.assertIn("已保留", core._verify_sidecars(source, target, expected))
+        self.assertEqual(output.read_bytes(), b"full")
+        output.unlink()
+        original = lyric.rename(root / "other")
+        lyric.symlink_to(original)
+        self.assertEqual(core._sidecar_digests(source, target), {})
+        with self.assertRaisesRegex(ValueError, "源文件已变化"):
+            core._verify_sidecars(source, target, expected, retry=True)
+        self.assertFalse(output.exists())
+
     def test_disk_full_retry_repairs_sidecars_without_encoding(self):
         import music_core as core
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))
@@ -406,6 +424,12 @@ class SidecarRetryTests(unittest.TestCase):
         for ext in (".lrc", ".txt"):
             self.assertEqual(target.with_suffix(ext).read_bytes(), source.with_suffix(ext).read_bytes())
             self.assertEqual(record["sidecars"][ext], core.file_hash(source.with_suffix(ext)))
+        for text in (b"custom", b"[00:00]a longer translation"):
+            target.with_suffix(".lrc").write_bytes(text)
+            result = encode()
+            self.assertEqual(result.status, "已验证并跳过")
+            self.assertIn("已保留改动", result.detail)
+            self.assertEqual(target.with_suffix(".lrc").read_bytes(), text)
         # A previous release could leave a partial copy without any sidecar entries.
         record.pop("sidecars")
         target.with_suffix(".wav.amdl.json").write_text(json.dumps(record), encoding="utf-8")

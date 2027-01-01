@@ -225,6 +225,18 @@ class CacheTests(unittest.TestCase):
         self.assertTrue((folder / "manifest.json").is_file())
         self.assertTrue((folder / "000-song.flac").is_file())
 
+    def test_only_paired_appledouble_metadata_is_excluded(self):
+        header = bytes.fromhex("0005160700020000")
+        folder = self.transaction("old", "committed", 60)
+        metadata = self.write(folder / "._000-song.flac", header, days=60)
+        stats = cache.inspect_caches(self.root)["by_category"]["tag_backups"]
+        self.assertEqual((stats["files"], stats["protected"]), (2, 0))
+        metadata.write_bytes(b"not metadata")
+        self.assertEqual(self.prune(include_backups=True, tag_backup_max_mb=0)["removed_files"], 0)
+        orphan = self.write("cache/._unpaired", header, days=60)
+        self.prune(force_clear_caches=True)
+        self.assertEqual(orphan.read_bytes(), header)
+
     def test_output_exclusion_normalizes_unicode_and_case(self):
         candidate = self.write("cache/Café/metadata.json", days=60)
         self.prune(force_clear_caches=True, output_dir="cache/CAFE\u0301")

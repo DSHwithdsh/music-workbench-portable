@@ -66,7 +66,7 @@ def doctor(report):
 OFFLINE_TESTS = (
     "test_mac_update", "test_ui_ctrl034", "test_native_bridge034", "test_app_updater", "test_music_catalog",
     "test_pipeline.ProcessLifetimeTests", "test_v030_workflows.QueueTests",
-    "test_pipeline.UnicodeFilesystemTests", "test_pipeline.PublicationTests",
+    "test_pipeline.UnicodeFilesystemTests", "test_pipeline.PublicationTests", "test_pipeline.SidecarRetryTests",
     "test_freac_engine.ProfileTests", "test_mac_exit.ExitSessionTests",
     "test_cache_manager", "test_music_library.PollTests", "test_music_library.DeleteTests",
     "test_music_tags.TrackLockTests", "test_music_tags.TransactionRecoveryTests",

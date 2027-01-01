@@ -13,7 +13,9 @@ import wave
 from unittest.mock import Mock, patch
 
 import app_updater
+import cache_manager
 from apple_music_ui import AppleMusicApp, resolve_download_items
+from mac_files import remove_private_tree
 import freac_engine
 import music_core as core
 from music_library import filter_tracks, group_by_album, scan_music_library
@@ -103,8 +105,9 @@ class QueueTests(unittest.TestCase):
 
 class PublicationTests(unittest.TestCase):
     def test_tag_backup_rollback_and_restore_after_publication(self):
-        root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
-        source = root / "原始 曲目.wav"
+        root = Path(tempfile.mkdtemp(dir=os.environ.get("MUSIC_WORKBENCH_TEST_OUTPUT"))).resolve()
+        self.addCleanup(remove_private_tree, root)
+        source = root / "原始 曲目 Café.wav"
         output = root / "Library"
         with wave.open(str(source), "wb") as audio:
             audio.setparams((1, 2, 8000, 0, "NONE", ""))
@@ -129,9 +132,17 @@ class PublicationTests(unittest.TestCase):
         self.assertEqual((record["status"], record["path"]), ("committed", str(archived)))
         for key in ("originals", "after_sha256"):
             self.assertEqual(set(record[key]), {str(archived), str(archived.with_suffix(".lrc"))})
-        writer.restore(archived, manifest)
+        undo = writer.restore(archived, manifest)
         self.assertEqual(archived.read_bytes(), original)
         self.assertFalse(archived.with_suffix(".lrc").exists())
+        # Exercise actual tag manifests including FSKit's paired ._ entries.
+        with patch.object(tempfile, "gettempdir", return_value=str(root / "tmp")):
+            cache_manager.prune_caches(root, output_dir=output, force_clear_caches=True)
+            self.assertTrue(manifest.exists())
+            cache_manager.prune_caches(root, output_dir=output, include_backups=True,
+                                       backups_only=True, tag_backup_max_mb=0)
+        self.assertFalse(manifest.parent.exists() or Path(undo["backup"]).exists())
+        self.assertEqual(archived.read_bytes(), original)
 
 
 class LocalWorkflowTests(unittest.TestCase):

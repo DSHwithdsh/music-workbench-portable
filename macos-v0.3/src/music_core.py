@@ -509,34 +509,47 @@ def file_hash(path, *, cancel=None):
     return digest.hexdigest()
 
 
+def _sidecar_prefix(source, candidate):
+    """Only a byte-for-byte prefix can be a leftover non-atomic copy."""
+    if (source.is_symlink() or candidate.is_symlink() or not source.is_file() or not candidate.is_file()
+            or candidate.stat().st_size > source.stat().st_size):
+        return False
+    with source.open("rb") as original, candidate.open("rb") as existing:
+        for chunk in iter(lambda: existing.read(64 * 1024), b""):
+            if original.read(len(chunk)) != chunk:
+                return False
+    return True
+
+
 def _sidecar_digests(source, target, *, legacy=False):
     digests = {}
     for suffix in (".lrc", ".txt"):
         src, dst = source.with_suffix(suffix), target.with_suffix(suffix)
-        if not src.is_file():
+        if src.is_symlink() or not src.is_file():
             continue
-        if os.path.lexists(dst):
-            # Old receipts predate sidecar tracking. A failed copy left a prefix.
-            if not legacy or dst.is_symlink() or not dst.is_file() or dst.stat().st_size > src.stat().st_size:
-                continue
-            with src.open("rb") as reader:
-                if reader.read(dst.stat().st_size) != dst.read_bytes():
-                    continue  # Unrelated, pre-existing lyrics are not ours to replace.
+        if os.path.lexists(dst) and (not legacy or not _sidecar_prefix(src, dst)):
+            continue
         digests[suffix] = file_hash(src)
     return digests
 
 
-def _verify_sidecars(source, target, digests):
+def _verify_sidecars(source, target, digests, *, retry=False):
+    retained = []
     for suffix in (".lrc", ".txt"):
         if suffix not in digests:
             continue
         src, dst = source.with_suffix(suffix), target.with_suffix(suffix)
         expected = digests[suffix]
-        if dst.is_symlink():
-            raise FileExistsError(f"歌词目标为链接，未覆盖：{dst}")
+        if dst.is_symlink() or (dst.exists() and not dst.is_file()):
+            raise FileExistsError(f"歌词目标不是普通文件，已保留 {dst}")
         previous = file_hash(dst) if dst.exists() else None
         if previous == expected:
             continue
+        if previous is not None and (not retry or not _sidecar_prefix(src, dst)):
+            retained.append(suffix)
+            continue
+        if src.is_symlink() or not src.is_file():
+            raise ValueError(f"歌词源文件已变化，请检查 {src}")
         temp = dst.with_name(".amdl-sidecar-" + uuid.uuid4().hex)
         try:
             with src.open("rb") as reader, temp.open("xb") as writer:
@@ -545,12 +558,13 @@ def _verify_sidecars(source, target, digests):
                 raise ValueError(f"歌词复制校验失败或源文件已变化：{src}")
             if previous is None:
                 rename_new(temp, dst)  # Atomic, without replacing a late arrival.
-            elif dst.is_symlink() or file_hash(dst) != previous:
+            elif not _sidecar_prefix(temp, dst) or file_hash(dst) != previous:
                 raise FileExistsError(f"歌词文件在校验期间发生变化，未覆盖：{dst}")
             else:
                 os.replace(temp, dst)
         finally:
             temp.unlink(missing_ok=True)
+    return " · 已保留改动的歌词 " + "、".join(retained) if retained else ""
 
 
 def source_identity(path):
@@ -830,12 +844,14 @@ class Pipeline:
             if not same_source or old.get("spec") not in compatible or old.get("sha256") != file_hash(target):
                 raise FileExistsError(f"已有成品或源文件发生变化，未覆盖；请换输出目录或移走旧文件：{target}")
             self.validate_audio(target)
+            sidecar_note = ""
             if not segment:
                 if "sidecars" not in old:
                     old["sidecars"] = _sidecar_digests(source, target, legacy=True)
                     atomic_json(receipt, old)
-                _verify_sidecars(source, target, old["sidecars"])
-            return Result(str(source), preset, "已验证并跳过", str(target), target.name + old.get("metadata_note", ""))
+                sidecar_note = _verify_sidecars(source, target, old["sidecars"], retry=True)
+            return Result(str(source), preset, "已验证并跳过", str(target),
+                          target.name + old.get("metadata_note", "") + sidecar_note)
         target.parent.mkdir(parents=True, exist_ok=True)
         stage_dir = target.parent / (".amdl-stage-" + uuid.uuid4().hex)
         stage_dir.mkdir()
@@ -879,10 +895,9 @@ class Pipeline:
                 if not target.is_symlink() and target.is_file() and file_hash(target) == record["sha256"]:
                     _unlink_if_owned(target, published)
                 raise
-            if not segment:
-                _verify_sidecars(source, target, record["sidecars"])
+            sidecar_note = "" if segment else _verify_sidecars(source, target, record["sidecars"])
             return Result(str(source), preset, "完成", str(target),
-                          f"{target.name} · {encoded.rate} Hz / {encoded.layout}；音频已校验" + (note or ""))
+                          f"{target.name} · {encoded.rate} Hz / {encoded.layout}；音频已校验" + (note or "") + sidecar_note)
         finally:
             remove_private_tree(stage_dir)
 
