@@ -1,5 +1,14 @@
 # Music 工作台维护交接
 
+## Windows x64 0.4.7 已发布
+
+[正式版 v0.4.7+windows](https://github.com/DSHwithdsh/music-workbench-portable/releases/tag/v0.4.7%2Bwindows) · [源码 a3f317b](https://github.com/DSHwithdsh/music-workbench-portable/commit/a3f317bef39c59ce7a55ff8d4202da9344370aa8) · [公开附件清单](validation/releases/v0.4.7+windows.json) · [Windows 11 本地验收](validation/windows/v0.4.7-release.json) · [本版更新日志](CHANGELOG-v0.4.7.md)
+
+- 智能歌单的 `nd_ai.py` 移除了 `ProxyHandler({})`，AI 请求改为遵循 Windows 系统代理。AI 选歌每批最多 250 首（`CURATE_CHUNK = 250`），超时放宽至 90 秒。新增 MiniMax `base_resp` 检查，区分超时、证书、代理/网络和非 JSON 响应错误，诊断信息脱敏以保护密钥。
+- Navidrome 组件 1.2.1 支持独立更新。使用 `build_extension.py --standalone` 打包，通过 `ext-navidrome-v*+windows` 通道发布。用户可在扩展中心点击「检查组件更新」。客户端校验摘要和接口版本，阻止降级，并用 DPAPI 加密保存 `trust.json` 信任记录。扩展 1.2.1（ext）SHA-256 为 `0e20d9e8…1c27998`。
+- Windows 11 完成 0.4.6 → 0.4.7 覆盖升级（`settings_preserved: true`）。安装版和便携版各运行 181 项冻结测试（各跳过 1 项），源码运行 324 项（跳过 2 项）。冻结版单实例冒烟测试通过（`second_exit: 0`、`first_exit: 0`）。
+- 系统代理连通性冒烟测试通过。经 `127.0.0.1:7897` 访问的 5 个 AI 主机均返回 HTTP 响应。待外部验收：跨机 SMB（WinError 65）、标准用户交互式 UAC 部署、手动切换以管理员权限运行的全屏游戏、真实调用付费 LLM 的联网检索 API。
+
 ## Windows x64 0.4.6 已发布
 
 [正式版 v0.4.6+windows](https://github.com/DSHwithdsh/music-workbench-portable/releases/tag/v0.4.6%2Bwindows) · [源码 9340797](https://github.com/DSHwithdsh/music-workbench-portable/commit/93407973e0020bbcfbe4a723a354ab2ded850565) · [公开附件清单](validation/releases/v0.4.6+windows.json) · [Windows 11 本地验收](validation/windows/v0.4.6-release.json) · [本版更新日志](CHANGELOG-v0.4.6.md)

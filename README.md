@@ -2,26 +2,24 @@
 
 Music 工作台把 AMDL 下载、fre:ac 本地转码、标签与歌词编辑放在同一个中文桌面应用中。本版提供 Windows x64 和 Apple Silicon Mac 两个平台的成品。
 
-## 最新正式版下载 · Windows 0.4.6 / macOS 0.4.4
+## 最新正式版下载 · Windows 0.4.7 / macOS 0.4.4
 
 **旧版检测不到更新，或仍提示「已是最新版本」？请直接下载下方对应的最新版安装，无需逐个版本升级。**
 
 | 系统 | 官方下载 | 安装与升级 |
 | --- | --- | --- |
-| Windows 10 / 11 x64 | [下载安装版 EXE](https://github.com/DSHwithdsh/music-workbench-portable/releases/download/v0.4.6%2Bwindows/MusicWorkbench-0.4.6-Setup-x64.exe) | 退出工作台，运行安装程序。已有安装版请选择原安装目录覆盖升级。 |
-| Windows 10 / 11 x64 | [下载便携版 ZIP](https://github.com/DSHwithdsh/music-workbench-portable/releases/download/v0.4.6%2Bwindows/MusicWorkbench-0.4.6-Portable-Windows-x64.zip) | 退出工作台，先备份原目录。完整解压到可写目录，运行 MusicWorkbench.exe。确认配置和曲库正常后再处理旧目录。 |
+| Windows 10 / 11 x64 | [下载安装版 EXE](https://github.com/DSHwithdsh/music-workbench-portable/releases/download/v0.4.7%2Bwindows/MusicWorkbench-0.4.7-Setup-x64.exe) | 退出工作台，运行安装程序。已有安装版请选择原安装目录覆盖升级。 |
+| Windows 10 / 11 x64 | [下载便携版 ZIP](https://github.com/DSHwithdsh/music-workbench-portable/releases/download/v0.4.7%2Bwindows/MusicWorkbench-0.4.7-Portable-Windows-x64.zip) | 退出工作台，先备份原目录。完整解压到可写目录，运行 MusicWorkbench.exe。确认配置和曲库正常后再处理旧目录。 |
 | macOS · Apple Silicon | [下载 DMG](https://github.com/DSHwithdsh/music-workbench-portable/releases/download/v0.4.4%2Bmacos/MusicWorkbench-0.4.4-arm64.dmg) | 已安装 0.4.1 可在应用内检查更新。首次安装请把应用拖到「应用程序」或外置盘的可写目录。 |
 
-[Windows 发布说明及附件](https://github.com/DSHwithdsh/music-workbench-portable/releases/tag/v0.4.6%2Bwindows) · [安装版 SHA-256](https://github.com/DSHwithdsh/music-workbench-portable/releases/download/v0.4.6%2Bwindows/MusicWorkbench-0.4.6-Setup-x64.exe.sha256) · [便携版 SHA-256](https://github.com/DSHwithdsh/music-workbench-portable/releases/download/v0.4.6%2Bwindows/MusicWorkbench-0.4.6-Portable-Windows-x64.zip.sha256) · [Windows 校验清单](validation/releases/v0.4.6+windows.json) · [macOS 发布说明及附件](https://github.com/DSHwithdsh/music-workbench-portable/releases/tag/v0.4.4%2Bmacos) · [macOS 校验清单](validation/releases/v0.4.4+macos.json) · [历史版本](https://github.com/DSHwithdsh/music-workbench-portable/releases)
+[Windows 发布说明及附件](https://github.com/DSHwithdsh/music-workbench-portable/releases/tag/v0.4.7%2Bwindows) · [安装版 SHA-256](https://github.com/DSHwithdsh/music-workbench-portable/releases/download/v0.4.7%2Bwindows/MusicWorkbench-0.4.7-Setup-x64.exe.sha256) · [便携版 SHA-256](https://github.com/DSHwithdsh/music-workbench-portable/releases/download/v0.4.7%2Bwindows/MusicWorkbench-0.4.7-Portable-Windows-x64.zip.sha256) · [Windows 校验清单](validation/releases/v0.4.7+windows.json) · [macOS 发布说明及附件](https://github.com/DSHwithdsh/music-workbench-portable/releases/tag/v0.4.4%2Bmacos) · [macOS 校验清单](validation/releases/v0.4.4+macos.json) · [历史版本](https://github.com/DSHwithdsh/music-workbench-portable/releases)
 
-## Windows 0.4.6 更新
+## Windows 0.4.7 更新
 
-- **局域网发现**　Navidrome 连接弹窗支持自动扫描并填入局域网地址与名称，账号和密码仍手动填写。
-- **智能歌单升级**　支持模糊场景联想（无缓存也可匹配）、联网检索与 AI 精选，界面精简为 3 行；保留原加密 AI 配置与特征缓存。
-- **单实例与前台唤醒**　重复启动不再打开第二窗口；Navidrome 曲库改为独立非模态窗口，优化全屏游戏切回后的前台 Z 序唤醒。
-- **界面简化与模板组合器**　各页补充通俗说明并新增「功能导览」；设置页与「标签与歌词」提供可视化中文命名组合与一键字段拼接。[完整更新说明](CHANGELOG-v0.4.6.md)
+- **AI 接口与代理修复**　改为遵循 Windows 系统代理，选歌分批缩小为 250 首并将超时放宽至 90 秒；细分超时、证书、代理/网络、非 JSON 及 MiniMax 错误提示（不泄露密钥）。
+- **独立组件更新（1.2.1）**　扩展中心新增「检查组件更新」，后续纯组件修复走 `ext-navidrome-v*+windows` 独立通道（约 220 KB），无需更新桌面客户端。[完整更新说明](CHANGELOG-v0.4.7.md)
 
-Navidrome 用户请在「扩展中心」安装或更新[组件 1.2.0](https://github.com/DSHwithdsh/music-workbench-portable/releases/download/v0.4.6%2Bwindows/mw-ext-navidrome-1.2.0-windows-x64.zip)，确认权限后重新启用。原连接和队列会保留，无需重装服务器。[服务器助手 1.0.0](https://github.com/DSHwithdsh/music-workbench-portable/releases/download/v0.4.6%2Bwindows/mw-nd-assistant-1.0.0-windows-x64.zip) 仅配对管理时需要。只用下载、转码和标签功能时无需安装组件。
+Navidrome 用户请在「扩展中心」安装或更新[组件 1.2.1](https://github.com/DSHwithdsh/music-workbench-portable/releases/download/v0.4.7%2Bwindows/mw-ext-navidrome-1.2.1-windows-x64.zip)，确认权限后重新启用。原连接和队列会保留，无需重装服务器。[服务器助手 1.0.0](https://github.com/DSHwithdsh/music-workbench-portable/releases/download/v0.4.7%2Bwindows/mw-nd-assistant-1.0.0-windows-x64.zip) 仅配对管理时需要。只用下载、转码和标签功能时无需安装组件。
 
 ## macOS 0.4.4 更新
 
@@ -50,7 +48,7 @@ Navidrome 用户请在「扩展中心」安装或更新[组件 1.2.0](https://gi
 
 | 平台 | 发布源码 | 验收记录 |
 | --- | --- | --- |
-| Windows x64 | [Windows 0.4.6](https://github.com/DSHwithdsh/music-workbench-portable/tree/93407973e0020bbcfbe4a723a354ab2ded850565) | [Windows 11 验收](validation/windows/v0.4.6-release.json) · [附件与校验值](validation/releases/v0.4.6+windows.json) |
+| Windows x64 | [Windows 0.4.7](https://github.com/DSHwithdsh/music-workbench-portable/tree/a3f317bef39c59ce7a55ff8d4202da9344370aa8) | [Windows 11 验收](validation/windows/v0.4.7-release.json) · [附件与校验值](validation/releases/v0.4.7+windows.json) |
 | macOS arm64 | [macOS 0.4.4](https://github.com/DSHwithdsh/music-workbench-portable/tree/8b82eac4ca455467d22f61ad4fba69803ca0e517) | [验收结果](validation/macos-v0.4.4/release.json) |
 
 第三方组件及许可证见[第三方说明](THIRD-PARTY.md)和发行包中的 licenses 目录。
