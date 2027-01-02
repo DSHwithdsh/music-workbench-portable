@@ -10,7 +10,7 @@ ROOT = Path(__file__).resolve().parents[2]
 SOURCE = ROOT / "extensions/navidrome"
 
 
-def build(output, refresh_pin=False):
+def build(output, refresh_pin=False, *, standalone=False):
     meta = json.loads((SOURCE/"manifest.json").read_text(encoding="utf-8"))
     name = f"mw-ext-{meta['id']}-{meta['version']}-{meta['platform']}.zip"
     output.mkdir(parents=True, exist_ok=True)
@@ -26,6 +26,9 @@ def build(output, refresh_pin=False):
             z.writestr(entry, data, compress_type=zipfile.ZIP_STORED)
     digest = hashlib.sha256(package.read_bytes()).hexdigest()
     (output/(name+".sha256")).write_text(digest+"  "+name+"\n", encoding="ascii", newline="\n")
+    if standalone:
+        print(package, digest)
+        return package
     host = ROOT/"src/extension_host.py"
     src = host.read_bytes()
     new, n = re.subn(rb'(?m)^NAVIDROME_SHA256 = "[a-f0-9]{64}"',
@@ -44,5 +47,6 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--output", required=True, type=Path)
     parser.add_argument("--refresh-pin", action="store_true")
+    parser.add_argument("--standalone", action="store_true", help="Build without reading or updating the desktop pin")
     args = parser.parse_args()
-    build(args.output, args.refresh_pin)
+    build(args.output, args.refresh_pin, standalone=args.standalone)

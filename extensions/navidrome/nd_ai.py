@@ -2,10 +2,11 @@
 
 import json
 import re
+import ssl
 from http.client import HTTPException
-from urllib.error import HTTPError
+from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
-from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
+from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 from nd_api import Access
 
@@ -40,7 +41,7 @@ INTENT = (
     "明确指定的数量和同一艺人上限用整数，否则用 null。没有条件就返回空数组。"
     "将夜间、开车分别转成夜晚、驾驶。日系流行用日系流行，日语歌曲用日语。不能把日系自动等同日语。"
 )
-CURATE_CHUNK = 450
+CURATE_CHUNK = 250
 CURATE_INSTRUCTION = (
     "你是资深音乐编辑。根据用户的歌单需求（以及可选的联网检索参考），从提供的曲库列表中挑选最契合的歌曲。"
     "规则：1) 即使曲库中没有字面包含主题词（如「春节」）的歌曲，也应挑选氛围、情绪、节奏或文化联想相近的歌曲（如喜庆、欢快、热闹、团圆、好运、节日感）。"
@@ -98,7 +99,7 @@ class NoRedirect(HTTPRedirectHandler):
         raise Access("API 返回重定向，已停止。请检查基础地址。")
 
 
-def post(cfg, prompt, search, *, max_tokens=1024):
+def post(cfg, prompt, search, *, max_tokens=1024, timeout=60):
     provider, model = cfg["provider"], cfg["model"]
     headers = {"Content-Type": "application/json", "User-Agent": "MusicWorkbench"}
     if provider == "gemini":
@@ -124,19 +125,22 @@ def post(cfg, prompt, search, *, max_tokens=1024):
                     response_format={"type": "json_object"},
                     max_tokens=max_tokens,
                 )
-    return request_json(endpoint, headers, payload)
+    return request_json(endpoint, headers, payload, timeout=timeout)
 
 
-def request_json(endpoint, headers, payload):
+def request_json(endpoint, headers, payload, *, timeout=60):
     req = Request(endpoint, json.dumps(payload, ensure_ascii=False).encode(), headers)
     try:
-        with build_opener(ProxyHandler({}), NoRedirect()).open(req, timeout=45) as response:
+        with build_opener(NoRedirect()).open(req, timeout=timeout) as response:
             data = response.read(MAX_REPLY + 1)
         if len(data) > MAX_REPLY:
             raise Access("API 响应过大，请更换模型")
         result = json.loads(data)
         if not isinstance(result, dict) or result.get("error"):
             raise Access("API 未返回正常结果，请检查接口和模型")
+        base_resp = result.get("base_resp")
+        if isinstance(base_resp, dict) and base_resp.get("status_code") not in (None, 0):
+            raise Access("AI 服务返回错误状态，请检查 API Key、模型名称和账户余额")
         return result
     except HTTPError as exc:
         exc.close()
@@ -149,8 +153,20 @@ def request_json(endpoint, headers, payload):
             400: "请检查模型和联网工具支持",
         }.get(exc.code, "请稍后再试")
         raise Access(f"AI 服务请求失败（HTTP {exc.code}），{hint}") from None
-    except (OSError, ValueError, RecursionError, HTTPException):
-        raise Access("AI 服务未响应或格式异常，请检查网络、证书和接口") from None
+    except TimeoutError:
+        raise Access("AI 服务响应超时，请稍后重试、切换更快模型或检查系统代理") from None
+    except ssl.SSLError:
+        raise Access("AI 服务 HTTPS 证书校验失败，请检查系统时间或代理证书") from None
+    except URLError as exc:
+        if isinstance(exc.reason, TimeoutError):
+            raise Access("AI 服务响应超时，请稍后重试、切换更快模型或检查系统代理") from None
+        if isinstance(exc.reason, ssl.SSLError):
+            raise Access("AI 服务 HTTPS 证书校验失败，请检查系统时间或代理证书") from None
+        raise Access("无法连接 AI 服务，请检查网络、系统代理和接口地址") from None
+    except OSError:
+        raise Access("无法连接 AI 服务，请检查网络、系统代理和接口地址") from None
+    except (ValueError, RecursionError, HTTPException):
+        raise Access("AI 接口返回非标准 JSON，请检查基础地址和模型接口") from None
 
 
 def citation(url):
@@ -329,7 +345,8 @@ def curate(
         before_call()
         with_tool = bool(web and cfg["provider"] == "responses" and idx == 1)
         try:
-            obj, refs = unpack(cfg, post(cfg, prompt, with_tool, max_tokens=max_tokens), with_tool)
+            reply = post(cfg, prompt, with_tool, max_tokens=max_tokens, timeout=90)
+            obj, refs = unpack(cfg, reply, with_tool)
             if not isinstance(obj.get("picks"), list):
                 raise ValueError()
         except (ValueError, KeyError, TypeError, IndexError, AttributeError, RecursionError):

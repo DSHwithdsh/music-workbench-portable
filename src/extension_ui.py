@@ -1,4 +1,5 @@
 """Tk extension slots. The optional implementation itself runs outside the GUI."""
+import hashlib
 from pathlib import Path
 import queue
 import threading
@@ -6,8 +7,9 @@ import tkinter as tk
 from tkinter import filedialog, messagebox, simpledialog, ttk
 from urllib.parse import urlsplit
 
+import extension_host
 import lan_discovery
-from extension_host import Store, Worker, NAVIDROME, download_package, read_limit
+from extension_host import Store, Worker, read_limit
 
 
 ALERT = "#b6213e"
@@ -57,6 +59,8 @@ class ExtensionCenter:
         self.worker = self.dialog = self.tools_window = None
         self.callbacks = {}
         self.installs = queue.Queue()
+        self.component_updates = queue.Queue()
+        self.checking_update = False
         self.installing = self.closed = False
         self.offset = 0
         self.profiles, self.items = {}, {}
@@ -116,22 +120,23 @@ class ExtensionCenter:
         self.intro.pack_forget()
         installed = self.store.package.is_file()
         active = self.worker is not None
+        ver = self.store.installed_version()
         stale = False
         if installed and not active:
-            from extension_host import NAVIDROME_SHA256
-            import hashlib
             try:
-                stale = hashlib.sha256(read_limit(self.store.package)).hexdigest() != NAVIDROME_SHA256
-            except (OSError,ValueError):
+                expected_digest = self.store.expected()[1]
+                stale = hashlib.sha256(read_limit(self.store.package)).hexdigest() != expected_digest
+            except (OSError, ValueError):
                 stale = True
-        version = "v"+NAVIDROME["version"]
-        self.state.set((version+"  ·  已启用") if active else
-                       ("未安装" if not installed else ("未运行" if self.store.enabled.exists() else "已安装 · 未启用")))
+        status = "已启用" if active else ("未运行" if self.store.enabled.exists() else "已安装 · 未启用")
+        self.state.set(f"v{ver}  ·  {status}" if installed else "未安装")
         self.indicator.configure(foreground=GOOD if active else MUTED)
         if self.installing:
             ttk.Label(self.actions, text="正在核验扩展包…", style="ExtCard.TLabel").pack(side="right")
+        elif self.checking_update:
+            ttk.Label(self.actions, text="正在检查组件更新…", style="ExtCard.TLabel").pack(side="right")
         elif stale:
-            self.state.set("组件待更新 · 保留连接与队列")
+            self.state.set(f"组件待更新 · 目标 v{ver}")
             button(self.actions, "选择 ZIP", self.install_local)
             button(self.actions, "更新组件", self.install_online, accent=True, pad=self.px(6))
             button(self.actions, "卸载", lambda: self.disable(True))
@@ -144,6 +149,8 @@ class ExtensionCenter:
             else:
                 button(self.actions, "启用", self.enable, accent=True)
             button(self.actions, "卸载", lambda: self.disable(True), pad=self.px(6))
+        if installed and not self.installing and not self.checking_update:
+            button(self.actions, "检查组件更新", self.check_component_update, pad=self.px(6))
         if active:
             self.panel.pack(fill="both", expand=True)
         else:
@@ -158,21 +165,55 @@ class ExtensionCenter:
     def install_online(self):
         self.install(None)
 
+    def check_component_update(self):
+        if self.checking_update or self.installing:
+            return
+        self.checking_update = True
+        self.render()
+
+        def work():
+            try:
+                result = extension_host.check_component_update(self.store.installed_version())
+                self.component_updates.put((result, ""))
+            except ValueError as exc:
+                self.component_updates.put((None, str(exc)[:100]))
+            except Exception:
+                self.component_updates.put((None, "无法检查组件更新，请检查网络后重试。"))
+        threading.Thread(target=work, daemon=True).start()
+        self.schedule()
+
+    def install_component_update(self):
+        self._start_install(None)
+
     def install(self, path):
         source = ("将读取所选的本地 ZIP。" if path else
                   "将从工作台官方 GitHub 发布页下载扩展 ZIP，核对 SHA-256 后自动安装。")
-        if self.installing or not messagebox.askokcancel(
+        if self.installing or self.checking_update or not messagebox.askokcancel(
                 "安装 Navidrome 扩展", source+"\n\n"+PERMISSIONS+
                 "\n\n仅安装扩展，不安装服务器。安装后仍需单独启用。", parent=self.root):
             return
+        self._start_install(path)
+
+    def _start_install(self, path):
         self.installing = True
         self.render()
         self.note("正在读取安装包…" if path else "正在访问官方 GitHub 仓库…")
 
         def work():
             try:
-                data = read_limit(path) if path else download_package()
-                self.installs.put((data, ""))
+                if path:
+                    package = dict(data=read_limit(path))
+                else:
+                    cur = self.store.installed_version()
+                    try:
+                        package = extension_host.download_latest_package(cur)
+                    except (OSError, ValueError):
+                        # The pinned desktop release can only repair or install the bundled version.
+                        if cur != extension_host.NAVIDROME["version"]:
+                            raise
+                        package = dict(data=extension_host.download_package(), version=cur,
+                                       digest=extension_host.NAVIDROME_SHA256)
+                self.installs.put((package, ""))
             except ValueError as exc:
                 self.installs.put((None, str(exc)[:100]))
             except Exception:
@@ -262,14 +303,35 @@ class ExtensionCenter:
         if self.closed:
             return
         try:
+            if self.checking_update and not self.component_updates.empty():
+                res, error = self.component_updates.get_nowait()
+                self.checking_update = False
+                self.render()
+                if error:
+                    self.note(error, True)
+                elif not res["available"]:
+                    self.note(f"Navidrome 组件已是最新版本（v{res['current']}）。")
+                elif messagebox.askokcancel(
+                        "更新 Navidrome 组件",
+                        f"发现 Navidrome 组件 v{res['version']}（当前 v{res['current']}）。\n\n"
+                        "仅更新组件，无需更新桌面客户端。原连接、AI 配置、缓存与队列均会保留。\n\n立即下载并校验？",
+                        parent=self.root):
+                    self.install_component_update()
             if self.installing and not self.installs.empty():
-                data, error = self.installs.get_nowait()
+                package, error = self.installs.get_nowait()
                 try:
                     if error:
                         self.note(error, True)
                     else:
-                        self.store.install(data)
-                        self.note("安装完成，SHA-256 和扩展文件均已验证。点「启用」开始设置。")
+                        if self.worker:
+                            self.disconnect()
+                        if "version" in package:
+                            ver = package["version"]
+                            self.store.install(package["data"], version=ver, digest=package["digest"])
+                            self.note(f"组件 v{ver} 已安装并通过校验，点「启用」恢复服务。")
+                        else:
+                            self.store.install(package["data"])
+                            self.note("安装完成，SHA-256 和扩展文件均已验证。点「启用」开始设置。")
                 except ValueError as e:
                     self.note(str(e)[:120], True)
                 except Exception:
@@ -306,7 +368,7 @@ class ExtensionCenter:
                 elif callback:
                     callback(data)
         finally:
-            if self.worker or self.installing:
+            if self.worker or self.installing or self.checking_update:
                 self.schedule()
 
 

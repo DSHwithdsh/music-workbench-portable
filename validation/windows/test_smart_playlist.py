@@ -2,6 +2,7 @@
 
 import io
 import json
+import ssl
 import sys
 import tempfile
 import threading
@@ -10,7 +11,7 @@ import unittest
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
-from urllib.error import HTTPError
+from urllib.error import HTTPError, URLError
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path[:0] = [str(ROOT / p) for p in ("src", "extensions/navidrome")]
@@ -166,6 +167,47 @@ class CancelDuringQueue(unittest.TestCase):
 
 
 class Providers(unittest.TestCase):
+    def test_request_json_uses_default_proxy_and_blocks_redirects(self):
+        with patch("nd_ai.build_opener") as build:
+            build.return_value.open.return_value = io.BytesIO(b'{"base_resp":{"status_code":0}}')
+            result = nd_ai.request_json(URL, {}, {})
+        self.assertEqual(result["base_resp"]["status_code"], 0)
+        build.assert_called_once()
+        self.assertEqual(build.call_args.kwargs, {})
+        handler, = build.call_args.args
+        self.assertIsInstance(handler, nd_ai.NoRedirect)
+        self.assertEqual(build.return_value.open.call_args.kwargs["timeout"], 60)
+
+    def test_request_json_redacts_provider_and_network_errors(self):
+        minimax = {"base_resp": {"status_code": 1004, "status_msg": FAKE}}
+        for detail, hint in (
+            (TimeoutError(FAKE), "超时"),
+            (URLError(TimeoutError(FAKE)), "超时"),
+            (ssl.SSLError(FAKE), "证书"),
+            (URLError(ssl.SSLError(FAKE)), "证书"),
+            (URLError(FAKE), "系统代理"),
+            (OSError(FAKE), "系统代理"),
+            (io.BytesIO(b"<html>" + FAKE.encode()), "JSON"),
+            (io.BytesIO(json.dumps(minimax).encode()), "错误状态"),
+        ):
+            with self.subTest(detail=detail), patch("nd_ai.build_opener") as build:
+                build.return_value.open.side_effect = [detail]
+                with self.assertRaisesRegex(Access, hint) as err:
+                    nd_ai.request_json(URL, {"Authorization": FAKE}, {})
+                self.assertNotIn(FAKE, str(err.exception))
+                self.assertNotIn(URL, str(err.exception))
+
+    def test_curate_batch_sizes_and_timeouts(self):
+        catalog = [song(i) for i in range(1, 261)]
+        with patch("nd_ai.post", return_value=chat({"picks": []})) as post:
+            out = nd_ai.curate(make_cfg(), description="春节", catalog=catalog)
+        self.assertEqual(out["batches"], 2)
+        self.assertEqual(post.call_count, 2)
+        for call, size in zip(post.call_args_list, (250, 10)):
+            self.assertEqual(call.kwargs["timeout"], 90)
+            sent = json.loads(call.args[1].split("输入数据\n")[-1])
+            self.assertEqual(len(sent["tracks"]), size)
+
     def test_deepseek_theme_search_and_curate(self):
         cfg = make_cfg(web=True)
         catalog = [dict(id=i, title=f"歌{i}", artist="合成乙", year="", genre="") for i in (1, 2)]
@@ -187,7 +229,9 @@ class Providers(unittest.TestCase):
                 cfg, description='"春节":\\喜庆', catalog=catalog, use_web=True,
                 before_call=charge, progress=progress,
             )
-            request, *batches = [c.args[0] for c in build.return_value.open.call_args_list]
+            calls = build.return_value.open.call_args_list
+            self.assertEqual([c.kwargs["timeout"] for c in calls], [60, 90, 90])
+            request, *batches = [c.args[0] for c in calls]
         self.assertEqual(request.get_method(), "POST")
         self.assertEqual(request.full_url, "https://api.deepseek.com/v1/tools/search")
         payload = json.loads(request.data)
@@ -504,14 +548,14 @@ class Workflow(unittest.TestCase):
         with patch("nd_ai.request_json", side_effect=[first, second]) as http:
             out = self.curate(seeds=["seed"], count=5, per_artist=2, use_web=True)
         self.assertEqual(http.call_count, 2)
-        for call, start, size in zip(http.call_args_list, (1, 451), (450, 50)):
+        for call, start in zip(http.call_args_list, (1, 251)):
             endpoint, _, payload = call.args
             self.assertEqual(endpoint, "https://api.minimax.io/v1/chat/completions")
             self.assertNotIn("tools", payload)
             prompt = payload["messages"][0]["content"]
             sent = json.loads(prompt.split("输入数据\n")[-1])
             self.assertEqual(set(sent), {"tracks", "goal", "count", "per_artist"})
-            self.assertEqual(len(sent["tracks"]), size)
+            self.assertEqual(len(sent["tracks"]), 250)
             self.assertEqual(sent["tracks"][0], f"{start}|歌{start}|艺人{start}|2026|Pop")
             for private in ("private", "参考曲", "合成音轨", FAKE, "PRIVATE"):
                 self.assertNotIn(private, prompt)
@@ -528,9 +572,9 @@ class Workflow(unittest.TestCase):
 
     def test_curate_quota_fail_fast(self):
         self.config(web=True, daily=2)
-        self.server.songs = [song(str(i), title=str(i)) for i in range(451)]
+        self.server.songs = [song(str(i), title=str(i)) for i in range(251)]
         self.call("scan")
-        self.assertEqual(self.call("info")["curate_chunk"], 450)
+        self.assertEqual(self.call("info")["curate_chunk"], 250)
         with patch("nd_ai.request_json") as http, self.assertRaisesRegex(Access, "需 3 次，剩余 2 次"):
             self.curate(use_web=True)
         http.assert_not_called()
@@ -910,7 +954,7 @@ class SmartPageTests(unittest.TestCase):
             "config": {"configured": False}, "total": 1013, "cached": 0, "partial": False,
             "groups": ["流行", "摇滚", "古典", "爵士", "民谣", "电子", "其他"], "songs": [row],
         })
-        self.cfg = dict(make_cfg(web=True), configured=True, remaining=30, curate_chunk=450)
+        self.cfg = dict(make_cfg(web=True), configured=True, remaining=30, curate_chunk=250)
         del self.cfg["secret"]
 
     def test_ui_simplified_smart_page(self):
@@ -976,7 +1020,7 @@ class SmartPageTests(unittest.TestCase):
             ui.set_config(self.cfg)
             ui.preview()
             ask.assert_called_once()
-            for text in ("联网检索", "曲库 1013 首", "预计调用 4 次", "不传音频和路径"):
+            for text in ("联网检索", "曲库 1013 首", "预计调用 6 次", "不传音频和路径"):
                 self.assertIn(text, ask.call_args.args[1])
             ui.tools.request.assert_not_called()
             ask.return_value = True
@@ -986,7 +1030,7 @@ class SmartPageTests(unittest.TestCase):
             ui.set_config(dict(self.cfg, provider="minimax", model="MiniMax-M4", web=False))
             ui.preview()
             self.assertIn("AI 曲库语义精选", ask.call_args.args[1])
-            self.assertIn("预计调用 3 次", ask.call_args.args[1])
+            self.assertIn("预计调用 5 次", ask.call_args.args[1])
             self.assertFalse(ui.tools.request.call_args.kwargs["use_web"])
             ui.mode.current(2)
             ui.preview()

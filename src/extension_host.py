@@ -1,9 +1,11 @@
-"""Windows optional components. Executable bytes are pinned in the host, never extracted.
+"""Windows optional components. Verify host-pinned or trusted release bytes without extraction.
 
 Only a user-enabled component starts a process. The process is a fault boundary,
 not a security sandbox. Unreviewed third-party packages are not supported.
 """
 import base64
+from collections import Counter
+from contextlib import ExitStack, contextmanager, suppress
 import hashlib
 import io
 import json
@@ -26,13 +28,17 @@ from credentials_store import _crypt
 from music_core import ROOT, Settings, atomic_json
 
 
-NAVIDROME_SHA256 = "5fc23b7faaf52ed5a4eb10297887c696324651657ba420fa06b3c29f806a6a3c"
-NAVIDROME = dict(id="navidrome", version="1.2.0", platform="windows-x64", api=1,
+NAVIDROME_SHA256 = "0e20d9e84ae9d307150b2e8219374724f31318dd2e8093955996ca4ee1c27998"
+NAVIDROME = dict(id="navidrome", version="1.2.1", platform="windows-x64", api=1,
                   modules=["nd_api", "nd_files", "nd_release", "nd_service", "nd_deploy", "nd_manage",
                            "nd_trees", "nd_sftp", "nd_remote", "nd_sync", "nd_ai", "nd_mix", "nd_engine", "nd_worker"],
                   permissions=["archive:flac", "vault:profile", "library:read",
                                "target:create", "navidrome:connect", "playlist:write", "sync:confirm",
                                "server:local-uac", "assistant:pair", "ai:metadata-opt-in"])
+ALLOWED_PERMISSIONS = frozenset(NAVIDROME["permissions"])
+MIN_VERSION = (1, 2, 0)
+STANDALONE_TAG_RE = re.compile(r"^ext-navidrome-v(\d+\.\d+\.\d+)\+windows$")
+MODULE_NAME_RE = re.compile(r"^[a-z][a-z0-9_]{0,31}$")
 MAX_PACKAGE = 512 * 1024
 MAX_FRAME = 4 * 1024 * 1024
 NAME = "mw-ext-{id}-{version}-{platform}.zip".format(**NAVIDROME)
@@ -47,18 +53,47 @@ def read_limit(path, limit=MAX_PACKAGE):
     return data
 
 
-def check_package(data):
-    if len(data) > MAX_PACKAGE or hashlib.sha256(data).hexdigest() != NAVIDROME_SHA256:
-        raise ValueError("扩展包与此版本内置的 SHA-256 不符，未安装")
-    names = ["manifest.json", *(m+".py" for m in NAVIDROME["modules"])]
+def parse_version(text: str) -> tuple[int, int, int]:
+    if isinstance(text, str) and re.fullmatch(r"\d+\.\d+\.\d+", text):
+        try:
+            major, minor, patch = map(int, text.split("."))
+            return major, minor, patch
+        except ValueError:
+            pass
+    raise ValueError("扩展版本号无效")
+
+
+def check_package(data, expected_digest=None, *, expected_version=None):
+    digest = expected_digest or NAVIDROME_SHA256
+    if (len(data) > MAX_PACKAGE or not isinstance(digest, str) or not re.fullmatch(r"[a-f0-9]{64}", digest)
+            or hashlib.sha256(data).hexdigest() != digest):
+        raise ValueError("扩展包与预期的 SHA-256 不符，未安装")
     with zipfile.ZipFile(io.BytesIO(data)) as z:
-        if z.namelist() != names or any(i.compress_type != zipfile.ZIP_STORED or
-                                        i.file_size > MAX_PACKAGE or i.flag_bits & 1 for i in z.infolist()):
+        names = z.namelist()
+        if not names or names[0] != "manifest.json" or any(
+                i.compress_type != zipfile.ZIP_STORED or i.file_size > MAX_PACKAGE or i.flag_bits & 1
+                for i in z.infolist()):
             raise ValueError("扩展包结构不合法")
-        if json.loads(z.read("manifest.json")) != NAVIDROME:
+        manifest = json.loads(z.read("manifest.json"))
+        if (not isinstance(manifest, dict) or manifest.keys() != NAVIDROME.keys()
+                or manifest["id"] != NAVIDROME["id"] or manifest["platform"] != NAVIDROME["platform"]
+                or type(manifest["api"]) is not int or manifest["api"] != 1):
             raise ValueError("扩展接口、系统或权限清单不匹配")
+        if (parse_version(manifest["version"]) < MIN_VERSION
+                or expected_version is not None and manifest["version"] != expected_version):
+            raise ValueError("扩展版本不匹配")
+        permissions = manifest["permissions"]
+        if (not isinstance(permissions, list) or not all(isinstance(p, str) for p in permissions)
+                or not set(permissions) <= ALLOWED_PERMISSIONS):
+            raise ValueError("扩展权限清单不匹配")
+        modules = manifest["modules"]
+        if (not isinstance(modules, list) or "nd_worker" not in modules
+                or not all(isinstance(m, str) and MODULE_NAME_RE.fullmatch(m) for m in modules)
+                or len(set(modules)) != len(modules)
+                or names != ["manifest.json", *(m+".py" for m in modules)]):
+            raise ValueError("扩展模块清单不匹配")
         return {m: compile(z.read(m+".py"), "navidrome/"+m+".py", "exec", dont_inherit=True)
-                for m in NAVIDROME["modules"]}
+                for m in modules}
 
 
 def download_package():
@@ -106,6 +141,91 @@ def download_package():
     return data
 
 
+def _verified_asset(release, tag, name, limit):
+    import windows_update
+    items = [a for a in release["assets"] if isinstance(a, dict) and a.get("name") == name]
+    if len(items) != 1:
+        raise ValueError("缺少唯一的扩展文件或校验文件")
+    item = items[0]
+    url = item.get("browser_download_url")
+    if (item.get("state") != "uploaded" or type(item.get("size")) is not int
+            or not 0 < item["size"] <= limit
+            or url not in (f"{app_updater.RELEASES}/download/{quote(tag, safe='')}/{name}",
+                           f"{app_updater.RELEASES}/download/{tag}/{name}")):
+        raise ValueError("官方仓库附件不完整")
+    with windows_update.urlopen(Request(url, headers={"User-Agent": "MusicWorkbench"}), timeout=18) as r:
+        if not windows_update.trusted(r.geturl()):
+            raise ValueError("附件下载地址不可信")
+        data = r.read(limit+1)
+    if len(data) != item["size"] or "sha256:"+hashlib.sha256(data).hexdigest() != item.get("digest"):
+        raise ValueError("扩展文件与 GitHub 摘要不一致")
+    return data
+
+
+def _latest_release_candidate(min_version):
+    import windows_update
+    floor = parse_version(min_version)
+    api = f"https://api.github.com/repos/{app_updater.REPOSITORY}/releases?per_page=20"
+    with windows_update.urlopen(Request(api, headers={"User-Agent": "MusicWorkbench"}), timeout=12) as r:
+        if r.geturl() != api:
+            raise ValueError("组件来源不符")
+        releases = json.loads(r.read(2 * 1024**2))
+    if not isinstance(releases, list):
+        raise ValueError("组件发布列表无效")
+
+    best = None
+    best_key = None
+    for release in releases:
+        if (not isinstance(release, dict) or release.get("draft") is not False
+                or release.get("prerelease") is not False or not isinstance(release.get("assets"), list)):
+            continue
+        tag = release.get("tag_name")
+        if not isinstance(tag, str):
+            continue
+        standalone = STANDALONE_TAG_RE.fullmatch(tag)
+        if not standalone and not (tag == TAG and app_updater._windows_release(release)):
+            continue
+        counts = Counter(a["name"] for a in release["assets"]
+                         if isinstance(a, dict) and isinstance(a.get("name"), str))
+        for name, count in counts.items():
+            match = re.fullmatch(r"mw-ext-navidrome-(\d+\.\d+\.\d+)-windows-x64\.zip", name)
+            if not match or count != 1 or counts[name+".sha256"] != 1:
+                continue
+            ver = match[1]
+            if standalone and ver != standalone[1]:
+                continue
+            key = (parse_version(ver), bool(standalone))
+            if key[0] >= floor and (best_key is None or key > best_key):
+                best_key = key
+                best = dict(version=ver, tag=tag, release=release, name=name)
+    return best
+
+
+def check_component_update(installed_version=None):
+    cur = installed_version or NAVIDROME["version"]
+    cand = _latest_release_candidate(cur)
+    if cand and parse_version(cand["version"]) > parse_version(cur):
+        return dict(available=True, version=cand["version"], current=cur, tag=cand["tag"],
+                    notes=str(cand["release"].get("body") or "")[:400])
+    return dict(available=False, version=cur, current=cur, tag="", notes="")
+
+
+def download_latest_package(min_version=None):
+    cand = _latest_release_candidate(min_version or NAVIDROME["version"])
+    if cand is None:
+        raise ValueError("未找到可用的 Navidrome 组件正式包。")
+    release, tag, name, ver = cand["release"], cand["tag"], cand["name"], cand["version"]
+    sidecar = _verified_asset(release, tag, name+".sha256", 4096).decode("utf-8-sig").split()
+    if len(sidecar) != 2 or sidecar[1] != name or not re.fullmatch(r"[a-f0-9]{64}", sidecar[0]):
+        raise ValueError("扩展 SHA-256 核验未通过")
+    sha = sidecar[0]
+    data = _verified_asset(release, tag, name, MAX_PACKAGE)
+    if hashlib.sha256(data).hexdigest() != sha:
+        raise ValueError("扩展 SHA-256 核验未通过")
+    check_package(data, sha, expected_version=ver)
+    return dict(data=data, version=ver, digest=sha, tag=tag)
+
+
 def folder(path, create=False):
     if path.is_symlink() or path.is_junction() or path.resolve() != path:
         raise ValueError("组件存储目录不能是链接")
@@ -136,11 +256,48 @@ class ScopedVault:
         return json.loads(_crypt(data, encrypt=False, entropy_bytes=entropy))
 
 
+@contextmanager
+def _replace_file(path, data, limit):
+    """Keep a same-directory backup until all files in the install have been verified."""
+    temp = path.with_name(uuid.uuid4().hex+".tmp")
+    backup = temp.with_suffix(".old")
+    existed = path.is_file()
+    try:
+        with temp.open("xb") as f:
+            f.write(data)
+            f.flush()
+            os.fsync(f.fileno())
+        if existed:
+            with backup.open("xb") as old:
+                old.write(read_limit(path, limit))
+                old.flush()
+                os.fsync(old.fileno())
+        os.replace(temp, path)
+    except BaseException:
+        temp.unlink(missing_ok=True)
+        backup.unlink(missing_ok=True)
+        raise
+    try:
+        yield
+    except BaseException:
+        if existed:
+            os.replace(backup, path)
+        else:
+            path.unlink(missing_ok=True)
+        raise
+    else:
+        # Cleanup after commit must not trigger a partial rollback of the other file.
+        if existed:
+            with suppress(OSError):
+                backup.unlink(missing_ok=True)
+
+
 class Store:
     def __init__(self, root=ROOT):
         self.root = Path(root).resolve()
         self.base = self.root/"data"/"extensions"/NAVIDROME["id"]
         self.package = self.base/"package.zip"
+        self.trust = self.base/"trust.json"
         self.enabled = self.base/"enabled.json"
         self.state = self.base/"state"
         self.auto = self.state/"automatic.json"
@@ -152,60 +309,70 @@ class Store:
         for name in self.base.relative_to(self.root).parts:
             path = folder(path/name, create)
         folder(self.state)
-        for file in (self.enabled, self.package, self.auto):
+        for file in (self.enabled, self.package, self.trust, self.auto):
             if file.is_symlink() or file.is_junction():
                 raise ValueError("组件配置不能为链接")
+
+    def _read_trust(self):
+        return self.vault.open("0"*32, "package-trust", json.loads(read_limit(self.trust, 4096)))
+
+    def expected(self) -> tuple[str, str]:
+        try:
+            if self.trust.is_file() and not self.trust.is_symlink() and not self.trust.is_junction():
+                self.prepare()
+                record = self._read_trust()
+                if isinstance(record, dict):
+                    version, digest = record.get("version"), record.get("digest")
+                    if (parse_version(version) >= parse_version(NAVIDROME["version"])
+                            and isinstance(digest, str) and re.fullmatch(r"[a-f0-9]{64}", digest)):
+                        return version, digest
+        except (OSError, ValueError, TypeError, RecursionError):
+            pass
+        return NAVIDROME["version"], NAVIDROME_SHA256
+
+    def installed_version(self) -> str:
+        return self.expected()[0]
 
     def active(self):
         if not self.enabled.is_file() or not self.package.is_file():
             return False
         self.prepare()
-        return json.loads(read_limit(self.enabled, 1024)).get("digest") == NAVIDROME_SHA256
+        return json.loads(read_limit(self.enabled, 1024)).get("digest") == self.expected()[1]
 
-    def install(self, data):
-        check_package(data)
+    def install(self, data, *, version=None, digest=None):
+        if (version is None) != (digest is None):
+            raise ValueError("扩展版本和摘要必须同时提供")
         with self.lock:
+            target_ver, target_digest = self.expected()
+            if version is not None:
+                if parse_version(version) < parse_version(target_ver):
+                    raise ValueError("不允许降级安装旧版扩展")
+                if not digest:
+                    raise ValueError("扩展摘要无效")
+                target_ver, target_digest = version, digest
+            check_package(data, target_digest, expected_version=target_ver)
             self.prepare(True)
-            if self.active() and hashlib.sha256(read_limit(self.package)).hexdigest() == NAVIDROME_SHA256:
+            if (version is None and self.active()
+                    and hashlib.sha256(read_limit(self.package)).hexdigest() == target_digest):
                 raise ValueError("请先停用组件")
-            temp = self.base/(uuid.uuid4().hex+".tmp")
-            try:
-                with temp.open("xb") as f:
-                    f.write(data)
-                    f.flush()
-                    os.fsync(f.fileno())
-                check_package(read_limit(temp))
-                previous = self.base/(uuid.uuid4().hex+".old")
-                existed = self.package.is_file()
-                if existed:
-                    with previous.open("xb") as old:
-                        old.write(read_limit(self.package))
-                        old.flush()
-                        os.fsync(old.fileno())
-                try:
-                    os.replace(temp,self.package)
-                except BaseException:
-                    previous.unlink(missing_ok=True)
-                    raise
-                try:
-                    check_package(read_limit(self.package))
-                    self.enabled.unlink(missing_ok=True)
-                except BaseException:
-                    if existed:
-                        os.replace(previous,self.package)
-                    else:
-                        self.package.unlink(missing_ok=True)
-                    raise
-                previous.unlink(missing_ok=True)
-            finally:
-                temp.unlink(missing_ok=True)
+            with ExitStack() as transaction:
+                transaction.enter_context(_replace_file(self.package, data, MAX_PACKAGE))
+                if version is not None:
+                    record = dict(version=target_ver, digest=target_digest)
+                    sealed = self.vault.seal("0"*32, "package-trust", record)
+                    transaction.enter_context(_replace_file(self.trust, json.dumps(sealed).encode(), 4096))
+                    if self._read_trust() != record:
+                        raise ValueError("扩展信任记录校验失败")
+                check_package(read_limit(self.package), target_digest, expected_version=target_ver)
+                self.enabled.unlink(missing_ok=True)
 
     def enable(self):
         with self.lock:
             self.prepare()
-            check_package(read_limit(self.package))
+            ver, digest = self.expected()
+            check_package(read_limit(self.package), digest, expected_version=ver)
             folder(self.state, True)
-            atomic_json(self.enabled, dict(digest=NAVIDROME_SHA256))
+            atomic_json(self.enabled, dict(digest=digest, version=ver))
 
     def disable(self, uninstall=False):
         with self.lock:
@@ -213,6 +380,7 @@ class Store:
             self.enabled.unlink(missing_ok=True)
             if uninstall:
                 self.package.unlink(missing_ok=True)
+                self.trust.unlink(missing_ok=True)
 
     def profile_dir(self, key, create=False):
         folder(self.state, create)
@@ -425,9 +593,10 @@ def run_worker():
         guard.seek(0)
         msvcrt.locking(guard.fileno(), msvcrt.LK_NBLCK, 1)
         # No import from the install directory. Check the exact bytes we execute.
-        modules = check_package(read_limit(store.package))
+        ver, digest = store.expected()
+        modules = check_package(read_limit(store.package), digest, expected_version=ver)
         for name, code in modules.items():
             module = types.ModuleType(name)
             sys.modules[name] = module
             exec(code, vars(module))
-        module.run(stream, output, hello, store, Settings().ffmpeg, MAX_FRAME)
+        sys.modules["nd_worker"].run(stream, output, hello, store, Settings().ffmpeg, MAX_FRAME)

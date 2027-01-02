@@ -1,5 +1,6 @@
 """Offline Tk checks for the Windows Navidrome tools and extension center."""
 
+import hashlib
 from pathlib import Path
 import sys
 import tempfile
@@ -123,6 +124,67 @@ class NavidromeUITests(unittest.TestCase):
         self.assertEqual(frame.master.pack_slaves(), order)
         self.assertEqual(tools.toggle_pair_button["text"], "配对设置 ▴")
         self.assertEqual(tools.device.get(), "测试设备")
+
+    def test_component_update_action_and_installed_version(self):
+        store = Mock()
+        store.package.is_file.return_value = True
+        store.enabled.exists.return_value = False
+        store.installed_version.return_value = "1.2.2"
+        store.expected.return_value = ("1.2.2", hashlib.sha256(b"installed").hexdigest())
+        self.enterContext(patch.object(extension_ui, "Store", return_value=store))
+        self.enterContext(patch.object(extension_ui, "read_limit", return_value=b"installed"))
+        center = extension_ui.ExtensionCenter(ttk.Frame(self.root), self.app)
+        self.enterContext(patch.object(center, "schedule"))
+        self.enterContext(patch("extension_ui.threading.Thread",
+                                side_effect=lambda target, daemon: Mock(start=target)))
+        check = self.enterContext(patch("extension_host.check_component_update"))
+        check.return_value = dict(available=False, current="1.2.2")
+
+        def check_button():
+            self.assertIn("v1.2.2", center.state.get())
+            actions = {w["text"]: w for w in center.actions.winfo_children()}
+            self.assertIn("检查组件更新", actions)
+            return actions["检查组件更新"]
+
+        check_button().invoke()
+        center.poll()
+        check.assert_called_once_with("1.2.2")
+        self.assertEqual(center.notice.get(), "Navidrome 组件已是最新版本（v1.2.2）。")
+        center.worker = worker = Mock()
+        center.render()
+        check.return_value = dict(available=True, current="1.2.2", version="1.2.3")
+        package = dict(data=b"updated", version="1.2.3", digest="a"*64)
+        with patch("extension_ui.messagebox.askokcancel", return_value=True) as confirm, \
+                patch("extension_host.download_latest_package", return_value=package) as download:
+            check_button().invoke()
+            center.poll()
+            confirm.assert_called_once()
+            download.assert_called_once_with("1.2.2")
+        worker.close.assert_called_once()
+        store.install.assert_called_once_with(b"updated", version="1.2.3", digest="a"*64)
+        self.assertEqual(center.notice.get(), "组件 v1.2.3 已安装并通过校验，点「启用」恢复服务。")
+
+    def test_online_fallback_and_local_zip_install(self):
+        store = Mock()
+        store.package.is_file.return_value = False
+        store.installed_version.return_value = extension_ui.extension_host.NAVIDROME["version"]
+        self.enterContext(patch.object(extension_ui, "Store", return_value=store))
+        center = extension_ui.ExtensionCenter(ttk.Frame(self.root), self.app)
+        self.enterContext(patch.object(center, "schedule"))
+        self.enterContext(patch("extension_ui.threading.Thread",
+                                side_effect=lambda target, daemon: Mock(start=target)))
+        self.enterContext(patch("extension_ui.messagebox.askokcancel", return_value=True))
+        with patch("extension_host.download_latest_package", side_effect=OSError), \
+                patch("extension_host.download_package", return_value=b"pinned"):
+            center.install_online()
+            center.poll()
+        store.install.assert_called_once_with(b"pinned", version=store.installed_version.return_value,
+                                              digest=extension_ui.extension_host.NAVIDROME_SHA256)
+        store.install.reset_mock()
+        with patch("extension_ui.read_limit", return_value=b"local"):
+            center.install(Path("local.zip"))
+            center.poll()
+        store.install.assert_called_once_with(b"local")
 
     def test_extension_center(self):
         page = ttk.Frame(self.root)

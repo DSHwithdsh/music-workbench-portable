@@ -42,8 +42,10 @@ class System(unittest.TestCase):
     def setUp(self):
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
         self.store = host.Store(self.root)
-        self.package = build(self.root/"zip")
+        self.package = build(self.root/"zip", standalone=True)
         self.data = self.package.read_bytes()
+        # Model a matching desktop build for the legacy feed and local ZIP tests only.
+        self.enterContext(patch.object(host, "NAVIDROME_SHA256", hashlib.sha256(self.data).hexdigest()))
 
     def test_idle_and_no_disabled_worker(self):
         self.assertIsNone(self.store.on_archive("unused"))
@@ -165,6 +167,193 @@ class System(unittest.TestCase):
         self.assertEqual(pipe.on_archived.call_count,1)
         self.assertNotIn("private-token",pipe.log_path.read_text(encoding="utf-8"))
         self.assertFalse(pipe.results)
+
+
+class ComponentUpdates(unittest.TestCase):
+    api = f"https://api.github.com/repos/{app_updater.REPOSITORY}/releases?per_page=20"
+
+    def setUp(self):
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        self.store = host.Store(self.root)
+        self.bodies = {}
+        self.feed = [self.release("1.2.2")]
+        self.enterContext(patch("windows_update.urlopen", side_effect=self.fetch))
+
+    def fetch(self, request, timeout):
+        url = request.full_url
+        return FakeResponse(json.dumps(self.feed).encode() if url == self.api else self.bodies[url], url)
+
+    def package(self, version, **changes):
+        manifest = dict(host.NAVIDROME, version=version, modules=["nd_worker"], permissions=["library:read"])
+        manifest.update(changes)
+        data = io.BytesIO()
+        with zipfile.ZipFile(data, "w") as z:
+            z.writestr("manifest.json", json.dumps(manifest))
+            z.writestr("nd_worker.py", "def run(*args): pass")
+        return data.getvalue()
+
+    def release(self, version, desktop=False):
+        tag = host.TAG if desktop else f"ext-navidrome-v{version}+windows"
+        prefix = f"{app_updater.RELEASES}/download/{tag.replace('+', '%2B')}/"
+        name = f"mw-ext-navidrome-{version}-windows-x64.zip"
+        data = self.package(version)
+        side = (hashlib.sha256(data).hexdigest()+"  "+name+"\n").encode("utf-8-sig")
+        files = {name: data, name+".sha256": side}
+        if desktop:
+            for suffix in ("Setup-x64.exe", "Portable-Windows-x64.zip"):
+                installer = f"MusicWorkbench-{app_updater.APP_VERSION}-{suffix}"
+                files[installer] = files[installer+".sha256"] = b"desktop"
+        assets = []
+        for name, raw in files.items():
+            self.bodies[prefix+name] = raw
+            assets.append(dict(name=name, browser_download_url=prefix+name, state="uploaded",
+                               size=len(raw), digest="sha256:"+hashlib.sha256(raw).hexdigest()))
+        return dict(tag_name=tag, draft=False, prerelease=False, body="x"*450, assets=assets)
+
+    def install(self, version):
+        data = self.package(version)
+        self.store.install(data, version=version, digest=hashlib.sha256(data).hexdigest())
+
+    def test_standalone_builder_needs_no_desktop_pin(self):
+        with patch("build_extension.ROOT", self.root):
+            output = self.root/"dist"
+            package = build(output, standalone=True)
+            self.assertEqual(package.name, host.NAME)
+            digest = hashlib.sha256(package.read_bytes()).hexdigest()
+            self.assertEqual((output/(host.NAME+".sha256")).read_text().split(), [digest, host.NAME])
+            mock_host = self.root/"src"/"extension_host.py"
+            mock_host.parent.mkdir()
+            mock_host.write_bytes(b'NAVIDROME_SHA256 = "'+b'0'*64+b'"\n')
+            with self.assertRaisesRegex(ValueError, "refresh-pin"):
+                build(output)
+            build(output, refresh_pin=True)
+            self.assertIn(digest.encode(), mock_host.read_bytes())
+            self.assertEqual(build(output), package)
+
+    def test_standalone_discovery_download_trust_and_uninstall(self):
+        pin = host.NAVIDROME_SHA256
+        tag = "ext-navidrome-v1.2.2+windows"
+        self.assertEqual(host.check_component_update(), dict(available=True, current="1.2.1",
+                         version="1.2.2", tag=tag, notes="x"*400))
+        result = host.download_latest_package()
+        data, ver, digest = result["data"], result["version"], result["digest"]
+        self.assertEqual((result["tag"], ver, digest), (tag, "1.2.2", hashlib.sha256(data).hexdigest()))
+        self.assertNotEqual(pin, digest)
+        self.assertIn("nd_worker", host.check_package(data, digest, expected_version=ver))
+        self.store.install(data, version=ver, digest=digest)
+        store = host.Store(self.root)
+        sealed = json.loads(store.trust.read_bytes())
+        self.assertNotIn(digest, sealed)
+        self.assertEqual(store.vault.open("0"*32, "package-trust", sealed), dict(version=ver, digest=digest))
+        self.assertEqual(store.expected(), (ver, digest))
+        self.assertFalse(host.check_component_update(store.installed_version())["available"])
+        store.enable()
+        self.assertTrue(store.active())
+        self.assertEqual(json.loads(store.enabled.read_bytes()), dict(version=ver, digest=digest))
+        store.disable()
+        store.install(data)
+        self.assertEqual(store.expected(), (ver, digest))
+        store.disable(uninstall=True)
+        self.assertFalse(store.trust.exists())
+        self.assertFalse(store.package.exists())
+        self.assertEqual(store.expected(), ("1.2.1", pin))
+        self.assertEqual(host.NAVIDROME_SHA256, pin)
+
+    def test_version_floor_and_invalid_trust(self):
+        self.install("1.2.1")
+        with self.assertRaisesRegex(ValueError, "不允许降级"):
+            self.install("1.2.0")
+        self.install("1.2.2")
+        with self.assertRaisesRegex(ValueError, "不允许降级"):
+            self.install("1.2.1")
+        for kwargs in (dict(version="1.2.2"), dict(digest="a"*64)):
+            with self.assertRaisesRegex(ValueError, "必须同时提供"):
+                self.store.install(b"", **kwargs)
+        self.store.enable()
+        for version, digest in (("1.2.0", "a"*64), ("bad", "a"*64), ("1.2.3", "broken")):
+            core.atomic_json(self.store.trust, self.store.vault.seal(
+                "0"*32, "package-trust", dict(version=version, digest=digest)))
+            self.assertEqual(self.store.expected(), (host.NAVIDROME["version"], host.NAVIDROME_SHA256))
+        core.atomic_json(self.store.trust, "not a vault record")
+        self.assertFalse(self.store.active())
+        with self.assertRaises(ValueError):
+            self.store.enable()
+
+    def test_rollback_preserves_enabled_package_and_trust(self):
+        self.install("1.2.1")
+        self.store.enable()
+        files = (self.store.package, self.store.trust, self.store.enabled)
+        original = [p.read_bytes() for p in files]
+        replace, read = os.replace, host.read_limit
+
+        def fail_trust(src, dst):
+            if dst == self.store.trust:
+                raise PermissionError()
+            replace(src, dst)
+
+        def corrupt_final(path, *args):
+            if path == self.store.package and self.store.trust.read_bytes() != original[1]:
+                return b"changed after write"
+            return read(path, *args)
+
+        for target, fault, error in (("os.replace", fail_trust, PermissionError),
+                                     ("extension_host.read_limit", corrupt_final, ValueError)):
+            with patch(target, side_effect=fault), self.assertRaises(error):
+                self.install("1.2.2")
+            self.assertEqual([p.read_bytes() for p in files], original)
+            self.assertTrue(self.store.active())
+            self.assertEqual(set(self.store.base.iterdir()), {*files, self.store.state})
+        self.install("1.2.2")
+        self.assertFalse(self.store.enabled.exists())
+
+    def test_manifest_and_digest_validation(self):
+        for change in (dict(api=2), dict(api=True), dict(permissions=["unknown"]), dict(permissions=[{}]),
+                       dict(modules=[]), dict(modules=["bad"]), dict(modules=["nd_worker"]*2),
+                       dict(modules=["../x", "nd_worker"]), dict(extra=True), dict(platform="macos"),
+                       dict(version="1.1.9"), dict(version="1.2.2-beta")):
+            data = self.package(**{"version": "1.2.2", **change})
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                host.check_package(data, hashlib.sha256(data).hexdigest())
+        data = self.package("1.2.2")
+        digest = hashlib.sha256(data).hexdigest()
+        with self.assertRaises(ValueError):
+            host.check_package(data, digest, expected_version="1.2.3")
+        huge = b"x"*(host.MAX_PACKAGE+1)
+        with patch("zipfile.ZipFile", side_effect=AssertionError("parsed unverified ZIP")):
+            for raw, sha in ((data+b"!", digest), (data, "invalid"), (huge, hashlib.sha256(huge).hexdigest())):
+                with self.assertRaises(ValueError):
+                    host.check_package(raw, sha, expected_version="1.2.2")
+
+    def test_latest_eligible_release_and_tie(self):
+        self.feed = [self.release("1.2.9"), self.release("1.2.10", desktop=True)]
+        self.assertEqual(host.check_component_update()["tag"], host.TAG)
+        self.feed.append(self.release("1.2.10"))
+        self.assertEqual(host.check_component_update()["tag"], "ext-navidrome-v1.2.10+windows")
+        self.assertFalse(host.check_component_update("1.2.11")["available"])
+        with self.assertRaises(ValueError):
+            host.download_latest_package("1.2.11")
+
+    def test_reject_unofficial_incomplete_and_tampered_releases(self):
+        release = self.feed[0]
+        assets = release["assets"]
+        for change in (dict(draft=True), dict(prerelease=True), dict(tag_name="ext-navidrome-v1.2.3+windows"),
+                       dict(assets=assets[:1]), dict(assets=assets+[assets[0]]), dict(assets=assets+[assets[1]])):
+            self.feed = [dict(release, **change)]
+            self.assertFalse(host.check_component_update()["available"])
+            with self.assertRaises(ValueError):
+                host.download_latest_package()
+        self.feed = [release]
+        for item in assets:
+            for key, value in (("digest", "sha256:"+"0"*64), ("state", "new"), ("size", 0),
+                               ("browser_download_url", "https://example.invalid/file")):
+                with patch.dict(item, {key: value}), self.assertRaises(ValueError):
+                    host.download_latest_package()
+        side = assets[1]
+        raw = b"0"*64+b"  "+assets[0]["name"].encode()
+        self.bodies[side["browser_download_url"]] = raw
+        side.update(size=len(raw), digest="sha256:"+hashlib.sha256(raw).hexdigest())
+        with self.assertRaises(ValueError):
+            host.download_latest_package()
 
 
 class Protocol(unittest.TestCase):
@@ -465,7 +654,8 @@ class QueueLifecycle(unittest.TestCase):
         self.root.mkdir()
         self.stop = threading.Event()
         self.store = host.Store(self.base)
-        self.store.install(build(self.base/"zip").read_bytes())
+        data = build(self.base/"zip", standalone=True).read_bytes()
+        self.store.install(data, version=host.NAVIDROME["version"], digest=hashlib.sha256(data).hexdigest())
         self.store.enable()
         self.p = dict(id=uid(),root=str(self.root),label="offline",layout="artist",template="",
                       admin=True,library="1",library_name="Synthetic",kind="password",user="qa",
