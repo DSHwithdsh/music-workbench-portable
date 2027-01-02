@@ -109,7 +109,7 @@ class LibraryBrowser(ttk.Frame):
         self.query, self.artist, self.fmt = (tk.StringVar(self, value=v) for v in ("", "全部艺人", "全部格式"))
         self.view = tk.StringVar(self, value="专辑网格")
         self.note = tk.StringVar(self, value="选择刷新曲库以载入本地音乐")
-        head = app.heading(self, "我的音乐库")
+        head = app.heading(self, "我的音乐库", "浏览、筛选并试听本地音乐库；双击播放，右键曲目或专辑可编辑标签、转码、定位文件或发送到 Navidrome。")
         ttk.Button(head, text="刷新曲库", command=self.refresh).pack(side="right")
         ttk.Button(head, text="打开所在文件夹", command=self.reveal_selected).pack(side="right", padx=px(0, 6))
         for label in ("曲目列表", "专辑网格"):

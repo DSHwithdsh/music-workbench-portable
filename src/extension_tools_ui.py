@@ -47,9 +47,11 @@ class Tools:
         self.key = center.current
         self.profile = center.profiles.get(self.key, {})
         self.busy = self.closed = self.applying = False
+        self.modal = section == "deploy"
         self.top = top = tk.Toplevel(center.root)
         top.title("Navidrome · " + ("本机服务器" if section == "deploy" else self.profile["label"]))
-        top.transient(center.root)
+        if self.modal:
+            top.transient(center.root)
         center.app.size_window(top, 960, 660, minimum=(860, 585))
         top.protocol("WM_DELETE_WINDOW", self.close)
         shell = ttk.Frame(top, padding=self.px(18, 14))
@@ -82,12 +84,39 @@ class Tools:
             self.tabs.add(page, text="智能歌单")
             self.smart = SmartPage(self, page)
             self.status(self.profile["library_name"] + "    ·    " + self.profile["url"])
-        top.grab_set()
+        if self.modal:
+            top.grab_set()
 
     def line(self, page, pad=5, bottom=False):
         box = ttk.Frame(page)
         box.pack(side="bottom" if bottom else "top", fill="x", pady=self.px(pad, 0))
         return box
+
+    def intro(self, page, text):
+        style = ttk.Style(page)
+        style.configure("Intro.TFrame", background="#f5f5f8")
+        style.configure("Intro.TLabel", background="#f5f5f8", foreground=MUTED, font=("Microsoft YaHei UI", 9))
+        box = ttk.Frame(page, style="Intro.TFrame", padding=self.px(10, 6))
+        box.pack(fill="x", pady=self.px(0, 8))
+        ttk.Label(box, text=text, style="Intro.TLabel", wraplength=self.px(820), justify="left").pack(anchor="w")
+        return box
+
+    def dropdown(self, row, text):
+        mb = ttk.Menubutton(row, text=text, direction="below")
+        menu = tk.Menu(mb, tearoff=False)
+        mb["menu"] = menu
+        mb.pack(side="left", padx=self.px(6, 0))
+        return menu
+
+    def popup_row(self, event, menu):
+        tree = event.widget
+        item = tree.identify_row(event.y)
+        if not item:
+            return
+        if item not in tree.selection():
+            tree.selection_set(item)
+        tree.focus(item)
+        menu.tk_popup(event.x_root, event.y_root)
 
     def hint(self, page, text):
         ttk.Label(page, text=text, style="Muted.TLabel", wraplength=self.px(795), justify="left").pack(
@@ -382,20 +411,24 @@ class Tools:
             self.center.connect()
 
     def library(self, page):
+        self.intro(
+            page, "搜索服务器曲库、管理个人歌单；双击试听，右键曲目可执行收藏、评分、加入歌单或设为智能歌单参考。"
+        )
         top = self.line(page, 0)
         self.query = tk.StringVar(self.top)
         entry = ttk.Entry(top, textvariable=self.query, width=20)
         entry.pack(side="left", fill="x", expand=True)
         entry.bind("<Return>", lambda _: self.find())
-        for label, action in (
-            ("搜索", self.find),
-            ("我的收藏", self.stars),
-            ("统计", self.statistics),
-            ("扫描状态", self.scan_status),
-            ("扫描曲库", lambda: self.scan_status(True)),
-            ("官方管理页", lambda: webbrowser.open(self.profile["url"] + "/")),
-        ):
-            button(top, label, action, pad=self.px(4))
+        button(top, "搜索", self.find, accent=True, pad=self.px(6))
+        button(top, "我的收藏", self.stars, pad=self.px(6))
+        menu = self.dropdown(top, "更多操作 ▾")
+        menu.add_command(label="曲库统计", command=self.statistics)
+        menu.add_command(label="扫描状态", command=self.scan_status)
+        menu.add_command(label="扫描曲库", command=lambda: self.scan_status(True))
+        menu.add_command(label="打开官方管理页", command=lambda: webbrowser.open(self.profile["url"] + "/"))
+        menu.add_separator()
+        menu.add_command(label="改名当前歌单", command=lambda: self.edit_list("rename"))
+        menu.add_command(label="删除当前歌单", command=lambda: self.edit_list("delete"))
         lists = self.line(page, 8)
         self.playlists = []
         self.playlist = ttk.Combobox(lists, state="readonly", width=20)
@@ -404,24 +437,14 @@ class Tools:
         self.playlist.bind("<<ComboboxSelected>>", lambda _: self.open_list())
         self.view = {}
         self.mode = ""
-        for label, action in (
-            ("获取歌单", lambda: self.request("manage", self.set_lists, action="lists")),
-            ("查看", self.open_list),
-            ("新建", lambda: self.edit_list("create")),
-            ("改名", lambda: self.edit_list("rename")),
-            ("删除歌单", lambda: self.edit_list("delete")),
-        ):
-            button(lists, label, action, pad=self.px(4))
-        self.hint(page, "统计和搜索按当前曲库查询，歌单属于当前服务器账号。列表最多显示 1000 首。")
+        button(lists, "获取歌单", lambda: self.request("manage", self.set_lists, action="lists"), pad=self.px(6))
+        button(lists, "新建歌单", lambda: self.edit_list("create"), pad=self.px(6))
         bar = self.line(page, 6, True)
         for label, action in (
-            ("选作参考", "seed"),
             ("试听", "play"),
             ("停止", "stop_audio"),
-            ("收藏", "star"),
-            ("取消收藏", "unstar"),
             ("加入歌单", "append"),
-            ("移出歌单", "drop"),
+            ("设为参考曲", "seed"),
         ):
             button(bar, label, lambda op=action: self.track_action(op), pad=self.px(4))
         button(bar, "评分", lambda: self.track_action("rate"), side="right")
@@ -443,6 +466,17 @@ class Tools:
             self.px,
         )
         self.tracks.bind("<Double-1>", lambda _: self.track_action("play"))
+        self.track_menu = tk.Menu(self.tracks, tearoff=False)
+        self.track_menu.add_command(label="试听", command=lambda: self.track_action("play"))
+        self.track_menu.add_command(label="停止", command=lambda: self.track_action("stop_audio"))
+        self.track_menu.add_command(label="设为智能歌单参考", command=lambda: self.track_action("seed"))
+        self.track_menu.add_separator()
+        self.track_menu.add_command(label="收藏", command=lambda: self.track_action("star"))
+        self.track_menu.add_command(label="取消收藏", command=lambda: self.track_action("unstar"))
+        self.track_menu.add_separator()
+        self.track_menu.add_command(label="加入当前歌单", command=lambda: self.track_action("append"))
+        self.track_menu.add_command(label="移出当前歌单", command=lambda: self.track_action("drop"))
+        self.tracks.bind("<Button-3>", lambda event: self.popup_row(event, self.track_menu))
 
     def statistics(self):
         def done(data):
@@ -597,18 +631,22 @@ class Tools:
             self.request("manage", self.refresh_tracks, **kw)
 
     def sync_page(self, page):
+        self.intro(
+            page,
+            "让本机曲库与服务器目录保持一致（仅处理 FLAC、歌词和封面）。步骤：① 选择本机目录并绑定 → "
+            "② 点击「比较差异」预览变更 → ③ 确认后再同步（替换前原文件自动备份到回收区）。",
+        )
         self.plan = {}
         self.binding = None
         self.local = self.field(page, "本地曲库", "", "directory")
         row = self.line(page, 8)
-        for label, action in (
-            ("绑定目录", self.bind_folders),
-            ("当前绑定", self.read_binding),
-            ("解除绑定", self.unbind_folders),
-            ("比较差异", self.compare),
-            ("完整核验", lambda: self.compare(True)),
-        ):
-            button(row, label, action, pad=self.px(4), accent=label == "比较差异")
+        button(row, "比较差异", self.compare, accent=True)
+        button(row, "绑定目录", self.bind_folders, pad=self.px(6))
+        menu = self.dropdown(row, "绑定管理 ▾")
+        menu.add_command(label="查看当前绑定", command=self.read_binding)
+        menu.add_command(label="完整哈希核验", command=lambda: self.compare(True))
+        menu.add_separator()
+        menu.add_command(label="解除绑定", command=self.unbind_folders)
         self.notice = ttk.Label(
             page,
             text="仅同步两个独立目录下的 FLAC、LRC、TTML 和专辑封面。首次请选择本地曲库并绑定。",
@@ -616,9 +654,7 @@ class Tools:
             wraplength=self.px(800),
         )
         self.notice.pack(fill="x", pady=self.px(6))
-        self.hint(
-            page, "仅补标签会保留现有字段、封面与音频。默认只报告删除。变化超过 20 个文件或 10% 时暂停写入。"
-        )
+        self.hint(page, "仅补标签保留现有字段与封面；变化超过 20 个文件或 10% 时暂停写入。")
         bar = self.line(page, 8, True)
         self.modes = {
             "本地 → 服务器": "push",
@@ -640,6 +676,10 @@ class Tools:
         )
         self.diff.configure(selectmode="extended")
         self.diff.bind("<Double-1>", self.detail_diff)
+        self.diff_menu = tk.Menu(self.diff, tearoff=False)
+        self.diff_menu.add_command(label="查看校验摘要", command=self.detail_diff)
+        self.diff_menu.add_command(label="按当前所选方式处理…", command=self.selected_sync)
+        self.diff.bind("<Button-3>", lambda event: self.popup_row(event, self.diff_menu))
 
     def read_binding(self):
         self.request("sync", self.binding_info, action="status")
@@ -730,8 +770,14 @@ class Tools:
         self.notice.configure(text=text, foreground=ALERT if data["blocked"] else GOOD)
         self.status(f"第 {data['offset'] // 200 + 1} 页，最多显示 200 项。按 Ctrl 或 Shift 可多选。")
 
-    def detail_diff(self, event):
-        item = self.diff.identify_row(event.y)
+    def detail_diff(self, event=None):
+        if event is not None:
+            item = self.diff.identify_row(event.y)
+        else:
+            item = self.diff.focus()
+            selected = self.diff.selection()
+            if selected and item not in selected:
+                item = selected[0]
         if item and self.plan:
             row = self.plan["rows"][int(item) - self.plan["offset"]]
             messagebox.showinfo(
@@ -789,11 +835,12 @@ class Tools:
         )
 
     def trash_page(self, page):
-        self.recycle = {}
-        self.hint(
+        self.intro(
             page,
-            "原件保留在对应磁盘的 .mw-trash 目录。恢复前核对 SHA-256。已有同名文件时可另存，保留当前版本。",
+            "同步回收区：双向同步替换或删除文件前，原件会自动备份到磁盘的 .mw-trash 目录。"
+            "此处核对 SHA-256 后可无损恢复，不会覆盖现有同名文件。",
         )
+        self.recycle = {}
         box = self.line(page, 6)
         button(box, "刷新回收记录", self.load_trash)
         button(box, "恢复原位置", lambda: self.restore(False), accent=True, pad=self.px(8))
@@ -836,7 +883,11 @@ class Tools:
             self.request("sync", self.show_trash, action="restore", receipt=selected[0], alternate=alternate)
 
     def sftp_page(self, page):
-        self.heading(page, "通过 SFTP 同步")
+        self.intro(
+            page,
+            "远程 SFTP 同步（进阶可选）：本机或局域网共享目录无需配置此页。"
+            "仅当 Navidrome 运行在远程 Linux / NAS 且需要 SSH 公钥双向同步时使用。",
+        )
         self.hint(
             page,
             "请先添加不带文件夹的 Navidrome 连接，使用已授权的 SFTP 账号和核对过指纹的主机记录。"
@@ -866,31 +917,40 @@ class Tools:
         self.bind_folders(params)
 
     def assistant_page(self, page):
-        self.heading(page, "可选服务器助手")
-        self.hint(
+        self.intro(
             page,
-            "普通连接和 SFTP 均无需此助手。仅连接另行安装并授权的助手，证书指纹请在服务器上核对。"
-            "不会更新其他方式安装的 Navidrome 或远端服务。",
+            "可选服务器助手（进阶可选）：日常听歌、管理歌单、智能歌单与 SFTP 均无需安装。"
+            "仅用于远程安全上传 FLAC、查看脱敏日志或请求备份/重启。",
         )
+        row = self.line(page, 0)
+        self.toggle_pair_button = button(row, "配对设置 ▴", self.toggle_pair)
+        ttk.Label(row, text="仅连接另行安装并授权的助手，证书指纹请在服务器上核对。", style="Muted.TLabel").pack(
+            side="left", padx=self.px(8)
+        )
+        self.pair_frame = ttk.Frame(page)
+        self.pair_frame.pack(fill="x")
         host = urlsplit(self.profile["url"]).hostname
-        self.helper_url = self.field(page, "助手 HTTPS 地址", "https://" + host + ":8453")
-        self.pin = self.field(page, "证书 SHA-256")
-        self.pair_code = self.field(page, "一次性配对码", secret=True)
-        self.device = self.field(page, "设备名称", "Windows 工作台")
-        box = self.line(page, 9)
+        self.helper_url = self.field(self.pair_frame, "助手 HTTPS 地址", "https://" + host + ":8453")
+        self.pin = self.field(self.pair_frame, "证书 SHA-256")
+        self.pair_code = self.field(self.pair_frame, "一次性配对码", secret=True)
+        self.device = self.field(self.pair_frame, "设备名称", "Windows 工作台")
+        self.pair_actions = self.line(page, 9)
         for text, op in (
             ("配对", "pair"),
             ("配对状态", "local"),
             ("容量与权限", "status"),
-            ("脱敏日志", "logs"),
-            ("审计记录", "audit"),
-            ("撤销设备", "forget"),
-            ("清除本机记录", "clear"),
+            ("发送 FLAC…", "upload"),
         ):
-            button(box, text, lambda action=op: self.helper(action), pad=self.px(3), accent=op == "pair")
-        actions = self.line(page, 6)
-        for text, op in (("发送 FLAC…", "upload"), ("请求备份…", "backup"), ("请求重启…", "restart")):
-            button(actions, text, lambda action=op: self.helper(action), pad=self.px(4))
+            button(self.pair_actions, text, lambda action=op: self.helper(action), pad=self.px(4), accent=op == "pair")
+        menu = self.dropdown(self.pair_actions, "运维与凭据 ▾")
+        menu.add_command(label="脱敏日志", command=lambda: self.helper("logs"))
+        menu.add_command(label="审计记录", command=lambda: self.helper("audit"))
+        menu.add_separator()
+        menu.add_command(label="请求备份…", command=lambda: self.helper("backup"))
+        menu.add_command(label="请求重启…", command=lambda: self.helper("restart"))
+        menu.add_separator()
+        menu.add_command(label="撤销设备", command=lambda: self.helper("forget"))
+        menu.add_command(label="清除本机记录", command=lambda: self.helper("clear"))
         self.hint(page, "仅在助手端明确授权后可执行对应操作。服务端升级仅在「本机服务器」中提供。")
         box = ttk.Frame(page)
         box.pack(fill="both", expand=True)
@@ -899,6 +959,14 @@ class Tools:
         self.output.configure(yscrollcommand=scroll.set)
         scroll.pack(side="right", fill="y")
         self.output.pack(side="left", fill="both", expand=True)
+
+    def toggle_pair(self):
+        if self.pair_frame.winfo_manager():
+            self.pair_frame.pack_forget()
+            self.toggle_pair_button.configure(text="配对设置 ▾")
+        else:
+            self.pair_frame.pack(before=self.pair_actions, fill="x")
+            self.toggle_pair_button.configure(text="配对设置 ▴")
 
     def helper(self, action):
         if self.busy:

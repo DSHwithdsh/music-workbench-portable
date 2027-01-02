@@ -6,6 +6,7 @@ import tkinter as tk
 from tkinter import filedialog, messagebox, simpledialog, ttk
 from urllib.parse import urlsplit
 
+import lan_discovery
 from extension_host import Store, Worker, NAVIDROME, download_package, read_limit
 
 
@@ -63,8 +64,7 @@ class ExtensionCenter:
         self.timer = None
         self.state = tk.StringVar(self.root)
         self.notice = tk.StringVar(self.root)
-        header = app.heading(page, "扩展中心")
-        ttk.Label(header, text="可选组件", style="Muted.TLabel").pack(side="left", padx=px(12))
+        app.heading(page, "扩展中心", "可选扩展：只用下载、转码和标签整理时无需安装；需要连接本机或局域网 Navidrome 音乐服务器时在此启用。")
         style = ttk.Style(page)
         style.configure("ExtCard.TFrame", background="#f5f5f8")
         style.configure("ExtCard.TLabel", background="#f5f5f8", foreground=TEXT)
@@ -317,7 +317,7 @@ class ExtensionCenter:
         ttk.Label(top, text="当前连接").pack(side="left", padx=px(0, 7))
         button(top, "添加连接", self.connect, side="right", accent=True)
         button(top, "本机服务器", lambda: self.tools("deploy"), side="right", pad=px(6))
-        self.manage_button = button(top, "曲库管理与同步", lambda: self.tools("library"), side="right")
+        self.manage_button = button(top, "打开曲库与智能歌单", lambda: self.tools("library"), side="right")
         self.pick = ttk.Combobox(top, state="readonly", width=22)
         self.pick.pack(side="left", fill="x", expand=True, padx=px(0, 8))
         self.pick.bind("<<ComboboxSelected>>", lambda _: self.choose(list(self.profiles)[self.pick.current()]))
@@ -352,6 +352,8 @@ class ExtensionCenter:
                                ("target", "入库路径", 180), ("detail", "说明", 214)], px)
         self.queue.bind("<Double-Button-1>", lambda _: self.details_dialog())
         self.queue.bind("<Return>", lambda _: self.details_dialog())
+        ttk.Label(s, text="快速搜索并试听当前连接的曲库；管理歌单、双向同步或 AI 智能歌单请点击上方「打开曲库与智能歌单」。",
+                  style="Muted.TLabel").pack(anchor="w", pady=px(0, 6))
         bar = ttk.Frame(s)
         bar.pack(fill="x", pady=px(0, 4))
         self.query = ttk.Entry(bar)
@@ -363,6 +365,8 @@ class ExtensionCenter:
         self.results = table(s, [("title", "歌名", 210), ("artist", "艺人", 135),
                                  ("album", "专辑", 205), ("fmt", "格式", 65)], px)
         self.results.bind("<Double-Button-1>", lambda _: self.play())
+        ttk.Label(p, text="查看当前服务器连接参数、测试连通性或更新账号凭据。",
+                  style="Muted.TLabel").pack(anchor="w", pady=px(0, 6))
         self.info = ttk.Label(p, textvariable=self.details, justify="left", anchor="nw", wraplength=px(665))
         tools = ttk.Frame(p)
         tools.pack(side="bottom", fill="x")
@@ -483,7 +487,11 @@ class ExtensionCenter:
 
     def tools(self, section):
         if self.tools_window:
-            self.tools_window.top.lift()
+            top = self.tools_window.top
+            if top.state() == "iconic":
+                top.deiconify()
+            top.lift()
+            top.focus_force()
             return
         from extension_tools_ui import Tools
         self.tools_window = Tools(self, section)
@@ -653,6 +661,12 @@ class ConnectionDialog:
     def __init__(self, center, local=None):
         self.local = local or {}
         self.center = center
+        self.closed = False
+        self.step = 1
+        self.scan_cancel = self.scan_timer = None
+        self.scanning = self.url_edited = False
+        self.auto_label = ""
+        self.discovered = {}
         self.top = top = tk.Toplevel(center.root)
         px = center.px
         top.title("添加 Navidrome 连接")
@@ -673,21 +687,30 @@ class ConnectionDialog:
         self.fields.pack(fill="both", expand=True)
         self.fields.columnconfigure(1, weight=1)
         self.label = self.row(0, "连接名称")
-        self.url = self.row(1, "服务器地址")
-        self.url.insert(0, self.local.get("url","http://127.0.0.1:4533"))
+        ttk.Label(self.fields, text="服务器地址").grid(row=1, column=0, sticky="w", padx=px(0, 12), pady=px(5))
+        self.url = ttk.Combobox(self.fields, state="normal")
+        self.url.grid(row=1, column=1, columnspan=1, sticky="ew", pady=px(5))
+        self.url.set(self.local.get("url", "http://127.0.0.1:4533"))
+        self.url.bind("<KeyRelease>", lambda _: setattr(self, "url_edited", True))
+        self.url.bind("<<ComboboxSelected>>", self.on_url_selected)
+        self.scan_button = ttk.Button(self.fields, text="扫描局域网", command=self.start_lan_scan, width=0)
+        self.scan_button.grid(row=1, column=2, padx=px(6, 0))
         if self.local:
-            self.label.insert(0,"本机 Navidrome")
+            self.auto_label = "本机 Navidrome"
+            self.label.insert(0, self.auto_label)
         self.kind = self.row(2, "认证方式", ["用户名与密码", "API 密钥"])
         self.user = self.row(3, "用户名")
         self.secret = self.row(4, "密码或密钥")
         self.secret.configure(show="●")
         self.kind.bind("<<ComboboxSelected>>", lambda _: self.user.configure(
             state="disabled" if self.kind.current() else "normal"))
-        self.tip(5, "支持带子路径的完整地址，如 https://music.example.com/nd 。"
-                    "建议使用 HTTPS。HTTP 不加密，只应在可信网络内使用。")
+        self.tip(5, "支持自动识别局域网中的 Navidrome 地址（默认端口 4533），也可手动输入完整地址或 HTTPS 子路径。"
+                    "账号和密码需手动填写。HTTP 仅应在可信局域网内使用。")
         self.label.focus_set()
         self.busy = False
         top.grab_set()
+        if not self.local and getattr(center.app, "interactive", True):
+            self.scan_timer = top.after(50, lambda: self.start_lan_scan(automatic=True))
 
     def row(self, i, text, values=None):
         px = self.center.px
@@ -704,13 +727,106 @@ class ConnectionDialog:
         ttk.Label(self.fields, text=text, style="Muted.TLabel", wraplength=self.center.px(520)).grid(
             row=i, column=0, columnspan=3, sticky="w", pady=self.center.px(8, 0))
 
+    def _update_server_label(self, server):
+        if self.label.get().strip() in ("", self.auto_label):
+            self.auto_label = ("本机 Navidrome" if server.host == "127.0.0.1"
+                               else f"局域网 Navidrome ({server.host})")
+            self.label.delete(0, "end")
+            self.label.insert(0, self.auto_label)
+
+    def on_url_selected(self, event=None):
+        self.url_edited = True
+        server = self.discovered.get(self.url.get())
+        if server:
+            self._update_server_label(server)
+
+    def _cancel_lan_scan(self):
+        if self.scan_cancel:
+            self.scan_cancel.set()
+        if self.scan_timer is not None:
+            self.top.after_cancel(self.scan_timer)
+            self.scan_timer = None
+        self.scanning = False
+        if not self.closed and self.step == 1 and self.scan_button.winfo_exists():
+            self.scan_button.configure(text="扫描局域网", state="disabled" if self.busy else "normal")
+
+    def start_lan_scan(self, *, automatic=False):
+        if self.closed or self.step != 1 or self.scanning or self.busy:
+            return
+        ports = [lan_discovery.DEFAULT_PORT]
+        try:
+            port = urlsplit(self.url.get().strip()).port
+            if port and port not in ports:
+                ports.append(port)
+        except ValueError:
+            pass
+        self._cancel_lan_scan()
+        self.scan_cancel = cancel = threading.Event()
+        self.scanning = True
+        self.scan_button.configure(state="disabled", text="扫描中…")
+        self.message.configure(text="正在自动扫描局域网内的 Navidrome 服务器…", foreground=MUTED)
+        results = queue.SimpleQueue()
+
+        def scan():
+            try:
+                servers = lan_discovery.discover_lan_servers(ports=tuple(ports), cancel=cancel)
+                results.put((cancel, servers, None))
+            except Exception as error:
+                results.put((cancel, [], error))
+
+        def poll():
+            try:
+                if self.closed or not self.top.winfo_exists() or cancel is not self.scan_cancel:
+                    return
+                try:
+                    token, servers, error = results.get_nowait()
+                except queue.Empty:
+                    self.scan_timer = self.top.after(80, poll)
+                    return
+                self.scan_timer = None
+                if not token.is_set():
+                    self.finish_lan_scan(servers, error, automatic)
+            except tk.TclError:
+                return
+
+        threading.Thread(target=scan, daemon=True).start()
+        self.scan_timer = self.top.after(80, poll)
+
+    def finish_lan_scan(self, servers, error, automatic):
+        self.scanning = False
+        if self.closed or self.step != 1:
+            return
+        if self.scan_button.winfo_exists():
+            self.scan_button.configure(text="扫描局域网", state="disabled" if self.busy else "normal")
+        self.discovered = {s.url: s for s in servers}
+        self.url.configure(values=[s.url for s in servers])
+        if servers:
+            first = servers[0]
+            if not self.url_edited and self.url.get().strip() in ("", "http://127.0.0.1:4533"):
+                self.url.set(first.url)
+                self._update_server_label(first)
+                if not self.user.instate(["disabled"]):
+                    self.user.focus_set()
+            if len(servers) == 1:
+                version = f" (v{first.version})" if first.version else ""
+                text = f"已识别服务器：{first.url}{version}，请手动填写账号和密码。"
+            else:
+                text = f"已识别 {len(servers)} 台局域网服务器，可在地址下拉框切换，请手动填写账号和密码。"
+        else:
+            text = "未在局域网默认端口（4533）发现 Navidrome，可手动输入地址或点击「扫描局域网」重试。"
+        if not self.busy:
+            self.message.configure(text=text, foreground=MUTED)
+
     def set_busy(self, busy, text):
         self.busy = busy
         self.message.configure(text=text, foreground=MUTED if busy else ALERT)
         self.next.configure(state="disabled" if busy else "normal")
         self.cancel.configure(state="disabled" if busy else "normal")
+        if self.step == 1 and self.scan_button.winfo_exists():
+            self.scan_button.configure(state="disabled" if busy or self.scanning else "normal")
 
     def discover(self):
+        self._cancel_lan_scan()
         label = self.label.get().strip()
         if not label or not self.secret.get():
             return self.set_busy(False, "请填写连接名称和登录信息。")
@@ -731,8 +847,10 @@ class ConnectionDialog:
         self.secret.delete(0, "end")
 
     def connected(self, info):
+        self._cancel_lan_scan()
         if self.center.dialog is not self:
             return
+        self.step = 2
         self.info = info
         px = self.center.px
         for child in self.fields.winfo_children():
@@ -794,8 +912,12 @@ class ConnectionDialog:
         self.close()
 
     def close(self, force=False):
+        if self.closed:
+            return
         if not force and self.busy and self.center.worker and self.center.worker.proc.poll() is None:
             return
+        self.closed = True
+        self._cancel_lan_scan()
         if not force and self.center.worker and self.center.worker.proc.poll() is None:
             self.center.call("forget")
         self.center.dialog = None

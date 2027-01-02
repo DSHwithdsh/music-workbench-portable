@@ -128,13 +128,20 @@ def main():
         return
     if "--doctor" in sys.argv or "--service" in sys.argv:
         raise SystemExit("Unsupported desktop option")
-    import threading
-    import windows_update
-    if windows_update.recover_on_startup(ROOT):
+    from single_instance import SingleInstance
+    guard = SingleInstance(ROOT)
+    if not guard.acquire():
         return
-    threading.Thread(target=windows_update.cleanup, kwargs={"handoff_only": True}, daemon=True).start()
-    from apple_music_ui import main as ui_main
-    ui_main()
+    try:
+        import threading
+        import windows_update
+        if windows_update.recover_on_startup(ROOT):
+            return
+        threading.Thread(target=windows_update.cleanup, kwargs={"handoff_only": True}, daemon=True).start()
+        from apple_music_ui import main as ui_main
+        ui_main(instance_guard=guard)
+    finally:
+        guard.release()
 
 
 if __name__ == "__main__":

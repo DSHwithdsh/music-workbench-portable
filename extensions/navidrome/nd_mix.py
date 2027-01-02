@@ -17,6 +17,7 @@ PAGE = 80
 MAX_SONGS = 100_000
 MAX_LOOKUPS = 30
 CACHE_SECONDS = 90 * 86400
+PRIVATE_METADATA = re.compile(r"(?i)(?:[a-z]:[\\/]|\\|://|^/|[^\s@]+@[^\s@]+)")
 ALIASES = {
     "日语": ("日文", "日本語", "japanese", "ja", "jpn"),
     "英语": ("英文", "english", "en", "eng"),
@@ -39,6 +40,14 @@ ALIASES = {
     "钢琴": ("piano",),
     "抒情": ("ballad",),
 }
+FUZZY_EXPANSIONS = {
+    ("春节", "过年", "新年", "贺岁", "拜年"): ("春节", "过年", "新年", "贺岁", "喜庆", "恭喜", "发财", "好运", "吉祥", "团圆", "拜年", "欢快", "热闹", "红", "福", "春"),
+    ("喜庆", "开心", "快乐", "欢快", "热闹"): ("喜庆", "开心", "快乐", "欢快", "愉快", "轻松", "阳光", "热闹", "派对", "舞曲", "Pop", "Dance"),
+    ("开车", "驾驶", "公路"): ("开车", "驾驶", "公路", "节奏", "动感", "摇滚", "电子", "Rock", "Electronic"),
+    ("夜晚", "深夜", "助眠", "睡觉", "安静", "放松"): ("夜晚", "安静", "舒缓", "轻音乐", "钢琴", "纯音乐", "治愈", "温柔", "Ambient", "Piano", "Acoustic"),
+    ("运动", "健身", "跑步"): ("运动", "健身", "跑步", "燃", "节奏", "动感", "摇滚", "电子", "Hip-Hop", "Rock", "Electronic"),
+    ("伤感", "失恋", "难过", "emo"): ("伤感", "失恋", "温柔", "抒情", "慢歌", "民谣", "孤独", "Ballad", "Folk"),
+}
 
 
 def norm(s):
@@ -51,6 +60,17 @@ LEXICON = {norm(w): tag for tag, words in ALIASES.items() for w in words}
 def canonical(s):
     key = norm(s)
     return LEXICON.get(key, key)
+
+
+def expand_fuzzy_terms(terms):
+    labels = {canonical(term): term for term in terms if term.strip()}
+    # Match composite prompts such as 春节喜庆, without recursively expanding synonyms.
+    original = tuple(labels)
+    for triggers, related in FUZZY_EXPANSIONS.items():
+        if any(word in term for term in original for word in triggers):
+            for label in related:
+                labels.setdefault(canonical(label), label)
+    return set(labels), labels
 
 
 def bounded(n, hi):
@@ -109,10 +129,7 @@ def safe_metadata(row):
     return (
         row["title"]
         and row["artist"]
-        and not any(
-            re.search(r"(?i)(?:[a-z]:[\\/]|\\|://|^/|[^\s@]+@[^\s@]+)", s)
-            for s in (row["title"], row["artist"], row["album"])
-        )
+        and not any(PRIVATE_METADATA.search(s) for s in (row["title"], row["artist"], row["album"]))
     )
 
 
@@ -163,7 +180,7 @@ def matches_filters(keys, patterns):
     return patterns["require"] <= keys and not keys & patterns["exclude"]
 
 
-def rank(rows, rules, seeds, count, per_artist):
+def rank(rows, rules, seeds, count, per_artist, *, fuzzy=False):
     """Hard filters first. Rank by shared, human-readable traits, never by an AI-supplied ID."""
     patterns = {k: set(map(canonical, rules[k])) for k in ("require", "prefer", "exclude")}
     ref = Counter(t for sid in seeds for t in tag_map(rows[sid]))
@@ -171,6 +188,13 @@ def rank(rows, rules, seeds, count, per_artist):
         raise Access("参考曲还没有特征，请先识别曲风或换一首有标签的歌曲")
     if not ref and not any(patterns.values()):
         raise Access("请输入偏好或选一首参考曲")
+    needles = {}
+    if fuzzy and rules["prefer"]:
+        _, labels = expand_fuzzy_terms(rules["prefer"])
+        # Use full genre names for substring matching. Short aliases like "en" are tag-only.
+        for key, label in labels.items():
+            needles[key] = {key, norm(label)}
+            needles[key].update(norm(alias) for alias in ALIASES.get(key, ()) if len(alias) >= 3)
     ranked = []
     for sid, row in rows.items():
         if sid in seeds:
@@ -181,10 +205,23 @@ def rank(rows, rules, seeds, count, per_artist):
             continue
         matched = keys & (patterns["prefer"] | patterns["require"])
         common = keys & ref.keys()
-        if (ref or patterns["prefer"] or patterns["require"]) and not (common or matched):
+        hits = []
+        if needles:
+            fields = "\n".join(map(norm, (row["title"], row["artist"], row["album"], *tags.values())))
+            for key, variants in needles.items():
+                if key not in matched and (key in keys or any(word in fields for word in variants)):
+                    hits.append(key)
+                    if len(hits) == 2:  # Even multiple fuzzy hits rank below one exact tag.
+                        break
+        if (ref or patterns["prefer"] or patterns["require"]) and not (common or matched or hits):
             continue
         score = len(matched) * 3 + 4 * sum(ref[t] for t in common) / max(1, len(ref) * len(seeds))
         reason = "、".join(tags[k] for k in tags if k in matched | common)
+        if hits:
+            score += len(hits)
+            key = hits[0]
+            kind = "关键词" if key in patterns["prefer"] else "氛围联想"
+            reason = reason or f"{kind}「{labels[key]}」"
         ranked.append((-score, norm(row["title"]), sid, reason or "已排除指定标签"))
     out, repeats = [], Counter()
     used = {(norm(rows[k]["title"]), norm(rows[k]["artist"])) for k in seeds}
@@ -208,6 +245,7 @@ class Mix:
 
     def reset(self):
         self.rows = {}
+        self.curated = {}
         self.owner = self.plan = self.approval = None
         self.partial = False
 
@@ -238,7 +276,8 @@ class Mix:
         public = {k: v for k, v in cfg.items() if k != "secret"}
         daily = cfg.get("daily", 30)
         return dict(
-            public, configured=bool(cfg), remaining=self.quota(d, daily), used=500 - self.quota(d, 500)
+            public, configured=bool(cfg), remaining=self.quota(d, daily), used=500 - self.quota(d, 500),
+            curate_chunk=nd_ai.CURATE_CHUNK,
         )
 
     def configure(self, d, provider, base, model, secret, web, daily, test=False):
@@ -400,7 +439,7 @@ class Mix:
         self.check()
         return {"added": added, "skipped": skipped, "error": error, "config": self.info(d)}
 
-    def preview(self, d, text, seeds, count, per_artist, use_ai=False):
+    def preview(self, d, text, seeds, count, per_artist, use_ai=False, fuzzy=False):
         self.plan = None
         self.check()
         bounded(count, 100)
@@ -417,7 +456,77 @@ class Mix:
             rules = local_rules(text)
         count = rules.get("count", count)
         per_artist = rules.get("per_artist", per_artist)
-        selected = rank(self.rows, rules, set(seeds), count, per_artist)
+        selected = rank(self.rows, rules, set(seeds), count, per_artist, fuzzy=fuzzy and not use_ai)
+        self.curated = {}
+        return self._preview_plan(d, selected, count, per_artist, rules)
+
+    def curate(self, d, text, seeds, count, per_artist, use_web=False):
+        self.plan = None
+        self.check()
+        bounded(count, 100)
+        bounded(per_artist, 100)
+        if not isinstance(text, str) or not text.strip() or len(text) > 400:
+            raise Access("请用 1 至 400 个字描述歌单")
+        if (
+            not isinstance(seeds, list) or len(seeds) > 3
+            or any(not isinstance(k, str) or k not in self.rows for k in seeds)
+        ):
+            raise Access("请从当前曲库选择最多 3 首参考曲")
+        d.api.ensure_folder(d.profile)
+        cfg = get_setting(d, "smart")
+        if not cfg:
+            raise Access("请先在 AI 设置中配置接口")
+
+        catalog, index = [], {}
+        for sid, row in self.rows.items():
+            self.check()
+            if sid in seeds or not safe_metadata(row):
+                continue
+            genre = row["native"][0] if row["native"] else ""
+            if PRIVATE_METADATA.search(genre):
+                continue
+            i = len(catalog) + 1
+            index[i] = (sid, row)
+            catalog.append({
+                "id": i, "title": row["title"], "artist": row["artist"],
+                "year": row["year"], "genre": genre,
+            })
+        if not catalog:
+            raise Access("当前曲库没有可供 AI 挑选的歌曲")
+        needed = nd_ai.curate_batches(cfg, len(catalog), use_web=use_web)
+        rem = self.quota(d, cfg["daily"])
+        if rem < needed:
+            raise Access(f"今日 AI 额度不足（需 {needed} 次，剩余 {rem} 次）")
+        result = nd_ai.curate(
+            cfg, description=text, catalog=catalog, count=count, per_artist=per_artist,
+            use_web=use_web, before_call=lambda: self.charge(d, cfg), progress=self.progress,
+        )
+        self.check()
+        selected, repeats, self.curated = [], Counter(), {}
+        used = {(norm(self.rows[k]["title"]), norm(self.rows[k]["artist"])) for k in seeds}
+        sources = result["sources"]
+        for pick in result["picks"]:
+            sid, row = index[pick["id"]]
+            title, artist = norm(row["title"]), norm(row["artist"])
+            if (title, artist) in used or repeats[artist] >= per_artist:
+                continue
+            used.add((title, artist))
+            repeats[artist] += 1
+            self.curated[sid] = {
+                "reason": pick["reason"], "sources": sources,
+                "model": cfg["model"], "provider": cfg["provider"],
+            }
+            item = brief(row, pick["reason"])
+            item["source"] = "AI 联网精选" if sources else "AI 精选"
+            selected.append(item)
+            if len(selected) == count:
+                break
+
+        rules = {"require": [], "prefer": [text], "exclude": []}
+        plan = self._preview_plan(d, selected, count, per_artist, rules)
+        return dict(plan, summary=result["summary"], sources=sources, mode="curate")
+
+    def _preview_plan(self, d, selected, count, per_artist, rules):
         self.check()
         token = uuid.uuid4().hex
         filters = {k: set(map(canonical, rules[k])) for k in ("require", "exclude")}
@@ -527,7 +636,10 @@ class Mix:
             if args["song"] not in self.rows:
                 raise Access("当前曲库未找到这首歌")
             row = self.rows[args["song"]]
-            return dict(brief(row), native=row["native"], ai=row.get("ai"))
+            return dict(
+                brief(row), native=row["native"], ai=row.get("ai"),
+                curated=getattr(self, "curated", {}).get(args["song"]),
+            )
         if action == "play":
             song = args["song"]
             if song not in self.rows:
@@ -539,6 +651,6 @@ class Mix:
                 return self.engine.play(d, song)
             finally:
                 self.engine.search = old
-        if action not in ("prepare", "enrich", "preview", "save"):
+        if action not in ("prepare", "enrich", "preview", "curate", "save"):
             raise Access("智能歌单操作无效")
         return getattr(self, action)(d, **args)

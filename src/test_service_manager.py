@@ -77,6 +77,11 @@ def result(code=0, stdout="", stderr="", encoding="utf-8"):
 
 
 class ServiceTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        if os.name == "nt":
+            import windows_drop  # Load real ctypes WINFUNCTYPE bindings before setUp patches ctypes.windll.
+
     def setUp(self):
         self.enterContext(patch.object(sm, "has_account_session", return_value=False))
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()

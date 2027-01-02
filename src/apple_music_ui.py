@@ -29,6 +29,7 @@ from music_catalog import STOREFRONTS, artwork_png, extract_apple_music_url, ite
 from music_core import (AUTOMATION_OPTIONS, CONFIG, FOLDER_LAYOUT_LABELS, ROOT, Pipeline, Settings,
                         download_item, failed_download_urls, parse_links, redact, status_tags, visible_result)
 from music_organizer import apply_legacy_plan, plan_legacy_task_folders
+from template_picker import TemplatePicker
 
 RED = "#fa243c"
 INK = "#1d1d1f"
@@ -193,6 +194,8 @@ class AppleMusicApp(MusicApp):
         self.art_image = None
         self.release_notice = ReleaseNotice(root, ROOT)
         super().__init__(root, interactive=interactive)
+        self.root.bind("<Map>", self.restore_modal_child, add="+")
+        self.root.bind("<FocusIn>", self.restore_modal_child, add="+")
         self.file_drop = ExplorerDrop(root)
         self.file_drop.enable(self.current_page)
         if interactive:
@@ -208,6 +211,22 @@ class AppleMusicApp(MusicApp):
         if interactive:
             self.root.after(500, self.load_recent)
             self.root.after(1200, lambda: self.check_updates(automatic=True) if update_dialog.automatic(ROOT) else None)
+
+    def restore_modal_child(self, event=None):
+        if event is not None and event.widget is not self.root:
+            return
+        try:
+            grab = self.root.grab_current()
+            if grab is None:
+                return
+            win = grab.winfo_toplevel()
+            if win is self.root:
+                return
+            if win.state() == "iconic":
+                win.deiconify()
+            win.lift()
+        except tk.TclError:
+            pass
 
     def _widget_styles(self):
         px = self.px
@@ -305,6 +324,10 @@ class AppleMusicApp(MusicApp):
         self.service_button.pack(fill="x", pady=px(0, 6))
         ttk.Button(service_box, text="刷新服务状态", command=self.refresh_service).pack(fill="x")
 
+        tk.Button(sidebar, text="? 功能导览", command=self.show_guide, relief="flat", borderwidth=0,
+                  bg=SIDE, fg=SECONDARY, activebackground="#ebebf0", activeforeground=INK,
+                  font=(FONT, 10), cursor="hand2", pady=px(3)).pack(side="bottom", fill="x", padx=px(10))
+
         self.update_badge = Pill(sidebar, SIDE, SELECTED, SELECTED, px)
         self.release_button = tk.Button(self.update_badge, text="发现新版本 ↗", relief="flat", bg=SELECTED,
                                         fg="#ad1733", activebackground=SELECTED, borderwidth=0, cursor="hand2",
@@ -394,6 +417,36 @@ class AppleMusicApp(MusicApp):
         self.tag_panel.pack(fill="both", expand=True)
         self.show_page("discover")
 
+    def show_guide(self):
+        px = self.px
+        dialog = tk.Toplevel(self.root)
+        dialog.title("Music 工作台 · 功能导览")
+        dialog.transient(self.root)
+        body = ttk.Frame(dialog, padding=px(22, 16))
+        body.pack(fill="both", expand=True)
+        ttk.Label(body, text="功能导览", font=(FONT, 16, "bold")).pack(anchor="w", pady=px(0, 10))
+        pages = (
+            ("搜索发现", "需解密服务下载", "搜索 Apple Music 目录或粘贴链接解析专辑与曲目。"),
+            ("我的音乐库", "离线可用", "浏览、筛选与试听本地音乐库，右键批量整理或发送到 Navidrome。"),
+            ("标签与歌词", "离线可用", "批量编辑元数据、封面与歌词，支持在线自动匹配补全与文件重命名。"),
+            ("下载与任务", "需解密服务", "查看下载与转码进度、重试失败项、一键定位成品文件夹及日志。"),
+            ("本地转码", "离线可用", "批量转换为 FLAC / AAC / Opus 或整轨 CUE 自动分轨；高级 DSP 可按需展开。"),
+            ("扩展中心", "按需启用", "可选安装 Navidrome 扩展，管理局域网/本机音乐服务器、同步与 AI 智能歌单。"),
+            ("设置", "离线可用", "配置音乐库目录、保存解密服务账号、自动流水线、缓存清理与软件更新。"),
+        )
+        table = ttk.Frame(body)
+        table.pack(fill="x")
+        for row, (name, availability, description) in enumerate(pages):
+            ttk.Label(table, text=name, font=(FONT, 10, "bold")).grid(row=row, column=0, sticky="w", pady=px(8))
+            ttk.Label(table, text=availability, foreground=SECONDARY, font=(FONT, 9)).grid(
+                row=row, column=1, sticky="w", padx=px(16))
+            ttk.Label(table, text=description).grid(row=row, column=2, sticky="w")
+        ttk.Separator(body).pack(fill="x", pady=px(10, 14))
+        ttk.Button(body, text="知道了", style="Accent.TButton", command=dialog.destroy).pack(side="right")
+        ttk.Label(body, text="本地试听、标签编辑和转码可离线使用。下载 Apple Music 音乐需开启 Apple 解密服务。",
+                  style="Muted.TLabel").pack(side="left", padx=px(0, 12))
+        return dialog
+
     def heading(self, parent, text, subtitle=""):
         px = self.px
         row = ttk.Frame(parent)
@@ -456,7 +509,7 @@ class AppleMusicApp(MusicApp):
 
     def build_queue(self, page):
         px = self.px
-        self.heading(page, "下载与任务")
+        self.heading(page, "下载与任务", "粘贴 Apple Music 链接或从「搜索发现」加入任务；支持失败重试、一键定位成品文件及查看实时日志。")
         link_card = card(page, highlightthickness=px(1), padx=px(10), pady=px(8))
         link_card.pack(fill="x")
         self.links = scrolledtext.ScrolledText(link_card, undo=True, height=2, font=("Segoe UI", 10), wrap="word", relief="flat", borderwidth=0, padx=px(9), pady=px(8))
@@ -659,7 +712,7 @@ class AppleMusicApp(MusicApp):
 
     def build_convert(self, page):
         px = self.px
-        top = self.heading(page, "本地转码")
+        top = self.heading(page, "本地转码", "离线批量将本地音频转为 FLAC / AAC / Opus，或将整轨 CUE 自动分轨；无需开启解密服务。")
         self.studio_mode = tk.StringVar(value="batch")
         for text, value in (("整轨 CUE 自动分轨", "cue"), ("文件 / 文件夹批量转码", "batch")):
             ttk.Radiobutton(top, text=text, variable=self.studio_mode, value=value,
@@ -679,8 +732,15 @@ class AppleMusicApp(MusicApp):
         self.delete_preset_button.pack(side="right")
         ttk.Button(row, text="保存为自定义预设", command=self.preset_dialog).pack(side="right", padx=px(6))
 
+        bar = ttk.Frame(page)
+        bar.pack(fill="x", pady=px(8))
+        self.dsp_toggle_button = ttk.Button(bar, text="高级 DSP 选项 ▾", command=self.toggle_dsp)
+        self.dsp_toggle_button.pack(side="left")
+        self.dsp_summary = ttk.Label(bar, style="Muted.TLabel")
+        self.dsp_summary.pack(side="left", padx=px(12, 0))
+
         dsp = card(page, highlightthickness=px(1), padx=px(14), pady=px(8))
-        dsp.pack(fill="x", pady=px(8))
+        self.dsp_card = dsp
         tk.Label(dsp, text="Hi-Res DSP", bg=CARD, fg=INK, font=(FONT, 11, "bold")).pack(anchor="w")
         row = tk.Frame(dsp, bg=CARD)
         row.pack(fill="x", pady=px(6, 2))
@@ -699,6 +759,7 @@ class AppleMusicApp(MusicApp):
                  font=(FONT, 9), fg=SECONDARY, bg=CARD).pack(anchor="w")
 
         output_bar = ttk.Frame(page)
+        self.convert_output_bar = output_bar
         output_bar.pack(fill="x", pady=px(0, 8))
         ttk.Label(output_bar, text="转码输出目录").pack(side="left", padx=px(0, 6))
         self.transcode_path_text = tk.StringVar(self.root)
@@ -813,6 +874,20 @@ class AppleMusicApp(MusicApp):
         except (OSError, ValueError) as exc:
             messagebox.showerror("读取 CUE", str(exc), parent=self.root)
 
+    def toggle_dsp(self):
+        if self.dsp_card.winfo_manager():
+            self.dsp_card.pack_forget()
+            self.dsp_toggle_button.configure(text="高级 DSP 选项 ▾")
+        else:
+            self.dsp_card.pack(fill="x", pady=self.px(0, 8), before=self.convert_output_bar)
+            self.dsp_toggle_button.configure(text="高级 DSP 选项 ▴")
+
+    def update_dsp_summary(self):
+        sr_label = self.dsp_inputs["sample_rate"][0].get()
+        bd_label = self.dsp_inputs["bit_depth"][0].get()
+        loud_label = self.dsp_inputs["loudness"][0].get()
+        self.dsp_summary.configure(text=f"当前：采样率 {sr_label} · 位深 {bd_label} · 响度 {loud_label}")
+
     def refresh_profiles(self):
         self.profile_list = list(profiles(self.settings.transcode_presets).values())
         self.profile_box.configure(values=[p.name for p in self.profile_list])
@@ -823,6 +898,7 @@ class AppleMusicApp(MusicApp):
         self.active_output.set("自定义预设: " + (p.name if len(p.name) <= 12 else p.name[:11] + "…"))
         for key, (box, choices) in self.dsp_inputs.items():
             box.set(choices[getattr(p.dsp, key)])
+        self.update_dsp_summary()
 
     def persist_studio(self, settings):
         try:
@@ -897,7 +973,7 @@ class AppleMusicApp(MusicApp):
 
     def build_settings(self, page):
         px = self.px
-        self.heading(page, "设置", "管理音乐库位置、下载选项和软件更新。")
+        self.heading(page, "设置", "管理音乐库路径、解密服务登录、下载后自动化、缓存清理与软件更新。")
         canvas = tk.Canvas(page, bg="white", highlightthickness=0, yscrollincrement=px(20))
         scroll = ttk.Scrollbar(page, command=canvas.yview)
         scroll.pack(side="right", fill="y")
@@ -961,9 +1037,10 @@ class AppleMusicApp(MusicApp):
         fields.columnconfigure(1, weight=1)
         for row, title in enumerate(("整理模板（简洁布局取文件名）", "下载目录层级")):
             tk.Label(fields, text=title, bg=CARD, fg=SECONDARY, font=(FONT, 10)).grid(
-                row=row, column=0, sticky="w", padx=px(0, 6))
+                row=row, column=0, sticky="nw" if row == 0 else "w", padx=px(0, 6), pady=px(3, 0) if row == 0 else 0)
         self.vars["organize_template"] = tk.StringVar(value=self.settings.organize_template)
-        ttk.Entry(fields, textvariable=self.vars["organize_template"]).grid(row=0, column=1, columnspan=2, sticky="ew", pady=px(0, 4))
+        self.template_picker = TemplatePicker(fields, self.vars["organize_template"], px=px, bg=CARD, fg=SECONDARY, font=(FONT, 9))
+        self.template_picker.grid(row=0, column=1, columnspan=2, sticky="ew", pady=px(0, 4))
         self.layout_box = ttk.Combobox(fields, values=tuple(FOLDER_LAYOUT_LABELS.values()),
                                        state="readonly", width=22)
         self.layout_box.set(FOLDER_LAYOUT_LABELS[self.settings.folder_layout])
@@ -1734,12 +1811,26 @@ class AppleMusicApp(MusicApp):
             return
 
 
-def main():
-    enable_windows_dpi_awareness()
-    root = tk.Tk()
-    AppleMusicApp(root)
-    root.after(100, lambda: root.state("zoomed"))
-    root.mainloop()
+def main(instance_guard=None):
+    from single_instance import SingleInstance
+    owned_guard = None
+    guard = instance_guard
+    if guard is None:
+        owned_guard = SingleInstance(ROOT)
+        if not owned_guard.acquire():
+            return
+        guard = owned_guard
+    try:
+        enable_windows_dpi_awareness()
+        root = tk.Tk()
+        AppleMusicApp(root)
+        root.update_idletasks()
+        guard.register_window(root)
+        root.after(100, lambda: (root.state("zoomed"), guard.register_window(root)))
+        root.mainloop()
+    finally:
+        if owned_guard is not None:
+            owned_guard.release()
 
 
 if __name__ == "__main__":

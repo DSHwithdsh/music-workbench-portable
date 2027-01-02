@@ -26,7 +26,7 @@ from credentials_store import _crypt
 from music_core import ROOT, Settings, atomic_json
 
 
-NAVIDROME_SHA256 = "0d38e18f923ae58dadc5300847354407b7fef06fa471b9f7096bba5b0c4c83d9"
+NAVIDROME_SHA256 = "5fc23b7faaf52ed5a4eb10297887c696324651657ba420fa06b3c29f806a6a3c"
 NAVIDROME = dict(id="navidrome", version="1.2.0", platform="windows-x64", api=1,
                   modules=["nd_api", "nd_files", "nd_release", "nd_service", "nd_deploy", "nd_manage",
                            "nd_trees", "nd_sftp", "nd_remote", "nd_sync", "nd_ai", "nd_mix", "nd_engine", "nd_worker"],

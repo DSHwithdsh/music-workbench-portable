@@ -15,13 +15,13 @@ from music_tags import (SUPPORTED, TagWriter, apply_batch_edits, export_cover, e
                         proposed_changes, read_folder_lyric, read_track,
                         resize_image, search_lyrics, shift_lrc_timestamps)
 from music_organizer import DEFAULT_TEMPLATE, apply_extracted_tags, execute_rename, plan_rename, preview_extract_tags
+from template_picker import TemplatePicker
 
 
 LABELS = {"title": "歌名", "artist": "艺人", "album": "专辑", "album_artist": "专辑艺人", "track": "曲目",
           "track_total": "曲目总数", "disc": "碟号", "disc_total": "碟片总数", "year": "年份", "genre": "流派",
           "lyricist": "作词", "composer": "作曲", "comment": "注释"}
 KEEP = "保持各曲目原值"
-TEMPLATES = (DEFAULT_TEMPLATE, "{track:02d} - {title}", "{artist} - {title}", "{track}. {title}")
 
 
 class LrcConflictDialog(tk.Toplevel):
@@ -176,7 +176,7 @@ class TagPanel(ttk.Frame):
         self.plan_version = 0
         self.plan_running = False
         self.plan_data = None
-        header = self.app.heading(self, "MusicTag Studio")
+        header = self.app.heading(self, "标签与歌词", "离线编辑元数据、管理封面与歌词、批量重命名整理；支持在线自动匹配补全，无需开启解密服务。")
         self.button(header, "选择文件", self.pick_files).pack(side="right")
         self.button(header, "选择文件夹", self.pick_folder).pack(side="right", padx=px(6))
         ttk.Button(header, text="打开所在文件夹", command=self.reveal_selected).pack(side="right")
@@ -343,10 +343,11 @@ class TagPanel(ttk.Frame):
         bar.pack(fill="x")
         bar.columnconfigure(1, weight=1)
         ttk.Combobox(bar, textvariable=self.org_mode, values=("标签 → 路径", "路径 → 标签"),
-                     width=10, state="readonly").grid(row=0, column=0)
-        ttk.Combobox(bar, textvariable=self.template, values=TEMPLATES, width=12).grid(row=0, column=1, sticky="ew", padx=px(6))
-        self.button(bar, "预览改动", self.queue_plan).grid(row=0, column=2)
-        self.button(bar, "确认执行", self.apply_plan, accent=True).grid(row=0, column=3, padx=px(6, 0))
+                     width=10, state="readonly").grid(row=0, column=0, sticky="n")
+        self.template_picker = TemplatePicker(bar, self.template, px=px)
+        self.template_picker.grid(row=0, column=1, sticky="ew", padx=px(6))
+        self.button(bar, "预览改动", self.queue_plan).grid(row=0, column=2, sticky="n")
+        self.button(bar, "确认执行", self.apply_plan, accent=True).grid(row=0, column=3, sticky="n", padx=px(6, 0))
         ttk.Label(bar, text="目标根目录").grid(row=1, column=0, sticky="w")
         ttk.Entry(bar, width=10, textvariable=self.org_base).grid(row=1, column=1, columnspan=2, sticky="ew", padx=px(6, 0), pady=px(6))
         def pick():
