@@ -1,5 +1,18 @@
 # Music 工作台维护交接
 
+## Windows x64 0.4.8 已发布
+
+[正式版 v0.4.8+windows](https://github.com/DSHwithdsh/music-workbench-portable/releases/tag/v0.4.8%2Bwindows) · [源码 31cf8eb](https://github.com/DSHwithdsh/music-workbench-portable/commit/31cf8eb92f236629cfd4ccbc556d386570619325) · [公开附件清单](validation/releases/v0.4.8+windows.json) · [Windows 11 本地验收](validation/windows/v0.4.8-release.json) · [本版更新日志](CHANGELOG-v0.4.8.md)
+
+- **MiniMax 联网选歌**　通过 `/v1/responses` 调用 `web_search`，M4 系列默认使用低思考深度（`reasoning_effort: "low"`）。后续批次失败时保留已选歌曲，红字提示中断原因。
+- **节奏筛选与曲库识别**　优先读取 Navidrome 原生 BPM。「批量识别曲库…」批量打标并加密缓存结果，不修改音频。「AI 整理热词」根据脱敏统计动态生成最多 9 个中文热词。
+- **歌单追加与导出**　仅向本人的普通歌单按预览顺序去重追加，写入后复核。M3U8 导出使用 UTF-8 无 BOM，防止路径穿越和控制字符注入。
+- **Navidrome 组件 1.2.2**　扩展包 SHA-256 为 `73d97047…57138`，接口兼容下限保持 `MIN_VERSION = (1, 2, 0)`。
+
+**Windows 11 验收**　0.4.7 → 0.4.8 升级保留配置（`settings_preserved: true`）。安装版和便携版各运行 181 项冻结测试（各跳过 1 项），源码运行 324 项（跳过 2 项）。`validation/windows` 下 8 个模块共 204/204 OK。冻结版单实例冒烟测试仅出现一个窗口（`second_exit: 0`，`first_exit: 0`）。
+
+**系统代理实测**　通过 `127.0.0.1:7897` 探测 `api.minimax.cn` 和 `api.minimax.io` 的 `/v1/responses`，均返回 HTTP 401。实际调用 MiniMax 付费联网检索 API 仍待外部验证。
+
 ## Windows x64 0.4.7 已发布
 
 [正式版 v0.4.7+windows](https://github.com/DSHwithdsh/music-workbench-portable/releases/tag/v0.4.7%2Bwindows) · [源码 a3f317b](https://github.com/DSHwithdsh/music-workbench-portable/commit/a3f317bef39c59ce7a55ff8d4202da9344370aa8) · [公开附件清单](validation/releases/v0.4.7+windows.json) · [Windows 11 本地验收](validation/windows/v0.4.7-release.json) · [本版更新日志](CHANGELOG-v0.4.7.md)

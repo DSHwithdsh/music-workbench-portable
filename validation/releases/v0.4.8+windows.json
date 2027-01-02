@@ -1,0 +1,59 @@
+{
+  "tag": "v0.4.8+windows",
+  "source": "31cf8eb92f236629cfd4ccbc556d386570619325",
+  "release": "https://github.com/DSHwithdsh/music-workbench-portable/releases/tag/v0.4.8%2Bwindows",
+  "latest": true,
+  "verified_public_assets": [
+    {
+      "name": "MusicWorkbench-0.4.8-Portable-Windows-x64.zip",
+      "bytes": 249256977,
+      "sha256": "4e624eb06bbc5ad8229380019ebf7490a5ef6f4c48fbff5c83f24fce03f8ba5e",
+      "url": "https://github.com/DSHwithdsh/music-workbench-portable/releases/download/v0.4.8%2Bwindows/MusicWorkbench-0.4.8-Portable-Windows-x64.zip"
+    },
+    {
+      "name": "MusicWorkbench-0.4.8-Portable-Windows-x64.zip.sha256",
+      "bytes": 113,
+      "sha256": "d5fc3ce070e4f218d50aadbb17d88b31a5ebe264326e00f1718934a1fb771d6f",
+      "url": "https://github.com/DSHwithdsh/music-workbench-portable/releases/download/v0.4.8%2Bwindows/MusicWorkbench-0.4.8-Portable-Windows-x64.zip.sha256"
+    },
+    {
+      "name": "MusicWorkbench-0.4.8-Setup-x64.exe",
+      "bytes": 209381507,
+      "sha256": "eb6807f9b0a5200affc0023f569fcb61a31c8f7955c87d03e873053186dc617e",
+      "url": "https://github.com/DSHwithdsh/music-workbench-portable/releases/download/v0.4.8%2Bwindows/MusicWorkbench-0.4.8-Setup-x64.exe"
+    },
+    {
+      "name": "MusicWorkbench-0.4.8-Setup-x64.exe.sha256",
+      "bytes": 101,
+      "sha256": "b25c729232700914a9885e9f94159fee056adce942c832f32a06f61568debb06",
+      "url": "https://github.com/DSHwithdsh/music-workbench-portable/releases/download/v0.4.8%2Bwindows/MusicWorkbench-0.4.8-Setup-x64.exe.sha256"
+    },
+    {
+      "name": "mw-ext-navidrome-1.2.2-windows-x64.zip",
+      "bytes": 253687,
+      "sha256": "73d97047f6d4e8c5a5b49346ff546007641a60e8e651ed2ea2d1b0855c457138",
+      "url": "https://github.com/DSHwithdsh/music-workbench-portable/releases/download/v0.4.8%2Bwindows/mw-ext-navidrome-1.2.2-windows-x64.zip"
+    },
+    {
+      "name": "mw-ext-navidrome-1.2.2-windows-x64.zip.sha256",
+      "bytes": 105,
+      "sha256": "8a186f962a1b46584f3aacd18d5eed766396c1b46b51e79335d9989c73cd9087",
+      "url": "https://github.com/DSHwithdsh/music-workbench-portable/releases/download/v0.4.8%2Bwindows/mw-ext-navidrome-1.2.2-windows-x64.zip.sha256"
+    },
+    {
+      "name": "mw-nd-assistant-1.0.0-windows-x64.zip",
+      "bytes": 16453744,
+      "sha256": "6eb7c629c93ed489325094c384266e6889cbea80b5c4cfdad8420d8ac5dcfe16",
+      "url": "https://github.com/DSHwithdsh/music-workbench-portable/releases/download/v0.4.8%2Bwindows/mw-nd-assistant-1.0.0-windows-x64.zip"
+    },
+    {
+      "name": "mw-nd-assistant-1.0.0-windows-x64.zip.sha256",
+      "bytes": 105,
+      "sha256": "8e0967d7e0821d202275148830f0ad9c9536dc70b1bd34125943b9033cf98556",
+      "url": "https://github.com/DSHwithdsh/music-workbench-portable/releases/download/v0.4.8%2Bwindows/mw-nd-assistant-1.0.0-windows-x64.zip.sha256"
+    }
+  ],
+  "builds": {
+    "windows": "local"
+  }
+}
