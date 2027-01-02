@@ -1,5 +1,16 @@
 # Music 工作台维护交接
 
+## Windows x64 0.4.7 已发布
+
+[正式版 v0.4.7+windows](https://github.com/DSHwithdsh/music-workbench-portable/releases/tag/v0.4.7%2Bwindows) · [源码 a3f317b](https://github.com/DSHwithdsh/music-workbench-portable/commit/a3f317bef39c59ce7a55ff8d4202da9344370aa8) · [公开附件清单](validation/releases/v0.4.7+windows.json) · [Windows 11 本地验收](validation/windows/v0.4.7-release.json) · [本版更新日志](CHANGELOG-v0.4.7.md)
+
+- **AI 接口与代理修复**　`nd_ai.py` 移除了 `ProxyHandler({})`，请求沿用 Windows 系统代理。AI 精选改为每批 250 首（`CURATE_CHUNK = 250`），超时放宽至 90 秒。新增 MiniMax `base_resp` 检查，区分超时、证书、代理或网络故障、非 JSON 响应和 MiniMax 错误，诊断信息会隐去密钥。
+- **Navidrome 组件独立更新**　从 1.2.1 起，使用 `build_extension.py --standalone` 构建独立包，通过 `ext-navidrome-v*+windows` 通道发布。用户可在扩展中心选择「检查组件更新」，无需升级桌面客户端。更新器使用 DPAPI 封存 `trust.json`，并阻止版本降级。
+
+**Windows 11 验收**　0.4.6 → 0.4.7 升级保留配置（`settings_preserved: true`）。安装版和便携版各运行 181 项冻结测试（各跳过 1 项），源码运行 324 项（跳过 2 项）。冻结版单实例冒烟测试仅出现一个窗口（`second_exit: 0`，`first_exit: 0`）。Navidrome 扩展包 1.2.1 的 SHA-256 为 `0e20d9e8…1c27998`。
+
+**系统代理实测**　通过 `127.0.0.1:7897` 访问的 5 个 AI 主机均返回了 HTTP 响应，连通性检查全部通过。付费联网检索 API 调用仍待验证。
+
 ## Windows x64 0.4.6 已发布
 
 [正式版 v0.4.6+windows](https://github.com/DSHwithdsh/music-workbench-portable/releases/tag/v0.4.6%2Bwindows) · [源码 9340797](https://github.com/DSHwithdsh/music-workbench-portable/commit/93407973e0020bbcfbe4a723a354ab2ded850565) · [公开附件清单](validation/releases/v0.4.6+windows.json) · [Windows 11 本地验收](validation/windows/v0.4.6-release.json) · [本版更新日志](CHANGELOG-v0.4.6.md)

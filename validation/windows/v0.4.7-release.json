@@ -1,0 +1,121 @@
+{
+  "platform": "Windows x64",
+  "version": "0.4.7",
+  "source": "a3f317bef39c59ce7a55ff8d4202da9344370aa8",
+  "manifest": "../releases/v0.4.7+windows.json",
+  "components": {
+    "navidrome": "1.2.1",
+    "assistant": "1.0.0"
+  },
+  "local_windows_11": {
+    "upgrade_from": "0.4.6",
+    "archives": {
+      "MusicWorkbench-0.4.7-Setup-x64.exe": {
+        "bytes": 209338888,
+        "sha256": "f01bf720b2efc9c495a55526662b02bb188e97b82cb2dee763dfc4c80f3f2a7a"
+      },
+      "MusicWorkbench-0.4.7-Portable-Windows-x64.zip": {
+        "bytes": 249234447,
+        "sha256": "0e6afeae45579008525c83135894f46c0e2c2100b4942bf38f2f84cd178f903e"
+      }
+    },
+    "settings_preserved": true,
+    "variants": {
+      "installer": {
+        "manifest_files": 669,
+        "source_files": 48,
+        "gui_pages": [
+          "discover",
+          "library",
+          "tags",
+          "queue",
+          "convert",
+          "extensions",
+          "settings"
+        ],
+        "codec_outputs": 2,
+        "frozen_tests": {
+          "run": 181,
+          "skipped": [
+            "test_wsl_exec_argument_and_session_fidelity"
+          ]
+        },
+        "normal_launch": {
+          "previous_seen_retained": true,
+          "first_launch_visible": true,
+          "close_button_or_window": "WM_CLOSE",
+          "second_launch_suppressed": true,
+          "version": "0.4.7"
+        }
+      },
+      "portable": {
+        "manifest_files": 668,
+        "source_files": 48,
+        "gui_pages": [
+          "discover",
+          "library",
+          "tags",
+          "queue",
+          "convert",
+          "extensions",
+          "settings"
+        ],
+        "codec_outputs": 2,
+        "frozen_tests": {
+          "run": 181,
+          "skipped": [
+            "test_wsl_exec_argument_and_session_fidelity"
+          ]
+        },
+        "normal_launch": {
+          "previous_seen_retained": true,
+          "first_launch_visible": true,
+          "close_button_or_window": "WM_CLOSE",
+          "second_launch_suppressed": true,
+          "version": "0.4.7"
+        }
+      }
+    },
+    "source_tests": {
+      "run": 324,
+      "skipped": [
+        "test_file_symlink",
+        "test_wsl_exec_argument_and_session_fidelity"
+      ]
+    }
+  },
+  "frozen_single_instance_check": {
+    "second_exit": 0,
+    "first_exit": 0,
+    "windows": [
+      "Music 工作台 v0.4.7 · 标签与歌词"
+    ]
+  },
+  "live_proxy_smoke": {
+    "system_proxy": "127.0.0.1:7897",
+    "hosts": {
+      "api.minimax.cn": 404,
+      "api.minimax.io": 404,
+      "api.deepseek.com": 401,
+      "api.openai.com": 421,
+      "generativelanguage.googleapis.com": 404
+    }
+  },
+  "targeted_windows_suites": {
+    "test_smart_playlist": "41/41 OK",
+    "test_navidrome": "45/45 OK",
+    "test_navidrome_041": "17/17 OK",
+    "test_navidrome_ui": "8/8 OK",
+    "test_lan_ui": "3/3 OK",
+    "test_single_instance": "17/17 OK",
+    "test_ui_intro": "9/9 OK",
+    "test_service_manager": "35 OK, 1 skipped, 0 errors",
+    "test_lan_discovery": "19/19 OK"
+  },
+  "remaining_external_checks": [
+    "Windows 11 <-> Mac mini cross-machine SMB (WinError 65)",
+    "interactive standard-user UAC deployment",
+    "manual foreground switch check with elevated fullscreen game",
+    "real paid LLM provider web-search API call"
+  ]
+}

@@ -4,25 +4,23 @@ Music 工作台把 AMDL 下载、fre:ac 本地转码、标签与歌词编辑放�
 
 接手开发请从 [维护交接](HANDOVER.md) 开始。这里列有两套源码的模块入口、可运行的测试、构建依赖和仍需真机复核的问题。[AI 协作入口](AGENTS.md) · [发布与校验](docs/releasing.md)
 
-## Windows 0.4.6 下载安装
+## Windows 0.4.7 下载安装
 
-[正式发布页 v0.4.6+windows](https://github.com/DSHwithdsh/music-workbench-portable/releases/tag/v0.4.6%2Bwindows) · [更新日志](CHANGELOG-v0.4.6.md) · [校验清单](validation/releases/v0.4.6+windows.json) · [验收记录](validation/windows/v0.4.6-release.json)
+[正式发布页 v0.4.7+windows](https://github.com/DSHwithdsh/music-workbench-portable/releases/tag/v0.4.7%2Bwindows) · [更新日志](CHANGELOG-v0.4.7.md) · [校验清单](validation/releases/v0.4.7+windows.json) · [验收记录](validation/windows/v0.4.7-release.json)
 
 如果旧版的「检查更新」无法检测到新版本，可以直接下载下方对应的包，无需逐版升级。
 
 | 系统 | 官方下载 | 安装与升级 |
 | --- | --- | --- |
-| Windows 10 / 11 x64 | [下载安装版 EXE](https://github.com/DSHwithdsh/music-workbench-portable/releases/download/v0.4.6%2Bwindows/MusicWorkbench-0.4.6-Setup-x64.exe) | 退出工作台，运行安装程序。已有安装版请选择原安装目录覆盖升级。 |
-| Windows 10 / 11 x64 | [下载便携版 ZIP](https://github.com/DSHwithdsh/music-workbench-portable/releases/download/v0.4.6%2Bwindows/MusicWorkbench-0.4.6-Portable-Windows-x64.zip) | 退出工作台，先备份原目录。完整解压到可写目录，运行 MusicWorkbench.exe。确认配置和曲库正常后再处理旧目录。 |
+| Windows 10 / 11 x64 | [下载安装版 EXE](https://github.com/DSHwithdsh/music-workbench-portable/releases/download/v0.4.7%2Bwindows/MusicWorkbench-0.4.7-Setup-x64.exe) | 退出工作台，运行安装程序。已有安装版请选择原安装目录覆盖升级。 |
+| Windows 10 / 11 x64 | [下载便携版 ZIP](https://github.com/DSHwithdsh/music-workbench-portable/releases/download/v0.4.7%2Bwindows/MusicWorkbench-0.4.7-Portable-Windows-x64.zip) | 退出工作台，先备份原目录。完整解压到可写目录，运行 MusicWorkbench.exe。确认配置和曲库正常后再处理旧目录。 |
 
-## Windows 0.4.6 更新
+## Windows 0.4.7 更新
 
-- **局域网发现**　Navidrome 连接弹窗支持自动扫描并填入局域网地址与名称，账号和密码仍手动填写。
-- **智能歌单升级**　支持模糊场景联想（无缓存也可匹配）、联网检索与 AI 精选，界面精简为 3 行；保留原加密 AI 配置与特征缓存。
-- **单实例与前台唤醒**　重复启动不再打开第二窗口；Navidrome 曲库改为独立非模态窗口，优化全屏游戏切回后的前台 Z 序唤醒。
-- **界面简化与模板组合器**　各页补充通俗说明并新增「功能导览」；设置页与「标签与歌词」提供可视化中文命名组合与一键字段拼接。[完整更新说明](CHANGELOG-v0.4.6.md)
+- **AI 接口与代理修复**　改为遵循 Windows 系统代理，选歌分批缩小为 250 首并将超时放宽至 90 秒；细分超时、证书、代理/网络、非 JSON 及 MiniMax 错误提示（不泄露密钥）。
+- **独立组件更新（1.2.1）**　扩展中心新增「检查组件更新」，后续纯组件修复走 `ext-navidrome-v*+windows` 独立通道（约 220 KB），无需更新桌面客户端。[完整更新说明](CHANGELOG-v0.4.7.md)
 
-Navidrome 组件版本仍为 1.2.0。请在「扩展中心」安装或更新[组件 1.2.0](https://github.com/DSHwithdsh/music-workbench-portable/releases/download/v0.4.6%2Bwindows/mw-ext-navidrome-1.2.0-windows-x64.zip)，确认权限后重新启用。原连接和队列会保留，无需重装服务器。[服务器助手 1.0.0](https://github.com/DSHwithdsh/music-workbench-portable/releases/download/v0.4.6%2Bwindows/mw-nd-assistant-1.0.0-windows-x64.zip) 仅配对管理时需要。只用下载、转码和标签功能时无需安装组件。
+Navidrome 组件版本更新为 1.2.1。请在「扩展中心」安装或更新[组件 1.2.1](https://github.com/DSHwithdsh/music-workbench-portable/releases/download/v0.4.7%2Bwindows/mw-ext-navidrome-1.2.1-windows-x64.zip)，确认权限后重新启用。原连接和队列会保留，无需重装服务器。[服务器助手 1.0.0](https://github.com/DSHwithdsh/music-workbench-portable/releases/download/v0.4.7%2Bwindows/mw-nd-assistant-1.0.0-windows-x64.zip) 仅配对管理时需要。只用下载、转码和标签功能时无需安装组件。
 
 [双端下载首页](https://github.com/DSHwithdsh/music-workbench-portable#readme) · [macOS Apple Silicon 正式版](https://github.com/DSHwithdsh/music-workbench-portable/releases/tag/v0.4.1%2Bmacos)
 
@@ -41,7 +39,7 @@ Windows 安装和升级方式见[使用说明](使用说明.md)。Mac 的安装�
 
 | 平台 | 源码与构建 | 验收记录 |
 | --- | --- | --- |
-| Windows x64 | [工作台源码](src) · [重建指南](packaging/windows/README.md) · [发布提交 9340797](https://github.com/DSHwithdsh/music-workbench-portable/tree/93407973e0020bbcfbe4a723a354ab2ded850565) | [本版验收](validation/windows/v0.4.6-release.json) · [公开附件清单](validation/releases/v0.4.6+windows.json) |
+| Windows x64 | [工作台源码](src) · [重建指南](packaging/windows/README.md) · [发布提交 a3f317b](https://github.com/DSHwithdsh/music-workbench-portable/tree/a3f317bef39c59ce7a55ff8d4202da9344370aa8) | [本版验收](validation/windows/v0.4.7-release.json) · [公开附件清单](validation/releases/v0.4.7+windows.json) |
 | macOS arm64 | [Mac 源码和构建入口](https://github.com/DSHwithdsh/music-workbench-portable/tree/dev/macos-0.4.1/macos-v0.3) | [独立交接记录](https://github.com/DSHwithdsh/music-workbench-portable/blob/main/HANDOVER.md) |
 
 本版在 Windows 11 x64 与 GitHub 的 Windows Server 2025 临时环境中验收。未使用真实账号或付费 AI 服务，未复测 Windows 10 和真实 WSL 会话。
