@@ -176,7 +176,7 @@ class ComponentUpdates(unittest.TestCase):
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
         self.store = host.Store(self.root)
         self.bodies = {}
-        self.feed = [self.release("1.2.2")]
+        self.feed = [self.release("1.2.3")]
         self.enterContext(patch("windows_update.urlopen", side_effect=self.fetch))
 
     def fetch(self, request, timeout):
@@ -232,12 +232,12 @@ class ComponentUpdates(unittest.TestCase):
 
     def test_standalone_discovery_download_trust_and_uninstall(self):
         pin = host.NAVIDROME_SHA256
-        tag = "ext-navidrome-v1.2.2+windows"
-        self.assertEqual(host.check_component_update(), dict(available=True, current="1.2.1",
-                         version="1.2.2", tag=tag, notes="x"*400))
+        tag = "ext-navidrome-v1.2.3+windows"
+        self.assertEqual(host.check_component_update(), dict(available=True, current="1.2.2",
+                         version="1.2.3", tag=tag, notes="x"*400))
         result = host.download_latest_package()
         data, ver, digest = result["data"], result["version"], result["digest"]
-        self.assertEqual((result["tag"], ver, digest), (tag, "1.2.2", hashlib.sha256(data).hexdigest()))
+        self.assertEqual((result["tag"], ver, digest), (tag, "1.2.3", hashlib.sha256(data).hexdigest()))
         self.assertNotEqual(pin, digest)
         self.assertIn("nd_worker", host.check_package(data, digest, expected_version=ver))
         self.store.install(data, version=ver, digest=digest)
@@ -256,21 +256,22 @@ class ComponentUpdates(unittest.TestCase):
         store.disable(uninstall=True)
         self.assertFalse(store.trust.exists())
         self.assertFalse(store.package.exists())
-        self.assertEqual(store.expected(), ("1.2.1", pin))
+        self.assertEqual(store.expected(), ("1.2.2", pin))
         self.assertEqual(host.NAVIDROME_SHA256, pin)
 
     def test_version_floor_and_invalid_trust(self):
-        self.install("1.2.1")
-        with self.assertRaisesRegex(ValueError, "不允许降级"):
-            self.install("1.2.0")
         self.install("1.2.2")
+        for version in ("1.2.1", "1.2.0"):
+            with self.subTest(version=version), self.assertRaisesRegex(ValueError, "不允许降级"):
+                self.install(version)
+        self.install("1.2.3")
         with self.assertRaisesRegex(ValueError, "不允许降级"):
-            self.install("1.2.1")
-        for kwargs in (dict(version="1.2.2"), dict(digest="a"*64)):
+            self.install("1.2.2")
+        for kwargs in (dict(version="1.2.3"), dict(digest="a"*64)):
             with self.assertRaisesRegex(ValueError, "必须同时提供"):
                 self.store.install(b"", **kwargs)
         self.store.enable()
-        for version, digest in (("1.2.0", "a"*64), ("bad", "a"*64), ("1.2.3", "broken")):
+        for version, digest in (("1.2.1", "a"*64), ("bad", "a"*64), ("1.2.4", "broken")):
             core.atomic_json(self.store.trust, self.store.vault.seal(
                 "0"*32, "package-trust", dict(version=version, digest=digest)))
             self.assertEqual(self.store.expected(), (host.NAVIDROME["version"], host.NAVIDROME_SHA256))
@@ -280,7 +281,7 @@ class ComponentUpdates(unittest.TestCase):
             self.store.enable()
 
     def test_rollback_preserves_enabled_package_and_trust(self):
-        self.install("1.2.1")
+        self.install("1.2.2")
         self.store.enable()
         files = (self.store.package, self.store.trust, self.store.enabled)
         original = [p.read_bytes() for p in files]
@@ -299,11 +300,11 @@ class ComponentUpdates(unittest.TestCase):
         for target, fault, error in (("os.replace", fail_trust, PermissionError),
                                      ("extension_host.read_limit", corrupt_final, ValueError)):
             with patch(target, side_effect=fault), self.assertRaises(error):
-                self.install("1.2.2")
+                self.install("1.2.3")
             self.assertEqual([p.read_bytes() for p in files], original)
             self.assertTrue(self.store.active())
             self.assertEqual(set(self.store.base.iterdir()), {*files, self.store.state})
-        self.install("1.2.2")
+        self.install("1.2.3")
         self.assertFalse(self.store.enabled.exists())
 
     def test_manifest_and_digest_validation(self):
@@ -336,7 +337,7 @@ class ComponentUpdates(unittest.TestCase):
     def test_reject_unofficial_incomplete_and_tampered_releases(self):
         release = self.feed[0]
         assets = release["assets"]
-        for change in (dict(draft=True), dict(prerelease=True), dict(tag_name="ext-navidrome-v1.2.3+windows"),
+        for change in (dict(draft=True), dict(prerelease=True), dict(tag_name="ext-navidrome-v1.2.4+windows"),
                        dict(assets=assets[:1]), dict(assets=assets+[assets[0]]), dict(assets=assets+[assets[1]])):
             self.feed = [dict(release, **change)]
             self.assertFalse(host.check_component_update()["available"])

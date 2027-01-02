@@ -28,8 +28,8 @@ from credentials_store import _crypt
 from music_core import ROOT, Settings, atomic_json
 
 
-NAVIDROME_SHA256 = "0e20d9e84ae9d307150b2e8219374724f31318dd2e8093955996ca4ee1c27998"
-NAVIDROME = dict(id="navidrome", version="1.2.1", platform="windows-x64", api=1,
+NAVIDROME_SHA256 = "73d97047f6d4e8c5a5b49346ff546007641a60e8e651ed2ea2d1b0855c457138"
+NAVIDROME = dict(id="navidrome", version="1.2.2", platform="windows-x64", api=1,
                   modules=["nd_api", "nd_files", "nd_release", "nd_service", "nd_deploy", "nd_manage",
                            "nd_trees", "nd_sftp", "nd_remote", "nd_sync", "nd_ai", "nd_mix", "nd_engine", "nd_worker"],
                   permissions=["archive:flac", "vault:profile", "library:read",

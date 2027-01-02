@@ -1,8 +1,10 @@
 """Playlist UI for the optional Navidrome worker. No model or provider SDK in the host."""
 
+import re
 import tkinter as tk
 import webbrowser
-from tkinter import messagebox, simpledialog, ttk
+from pathlib import Path
+from tkinter import filedialog, messagebox, simpledialog, ttk
 from urllib.parse import urlsplit
 
 from extension_ui import GOOD, MUTED, button, table
@@ -28,6 +30,7 @@ LABELS = {
     "instruments": "乐器",
     "energy": "节奏与能量",
     "scene": "场景",
+    "bpm": "BPM / 节奏",
 }
 
 
@@ -63,6 +66,7 @@ class SmartPage:
         header = line(page, 0)
         self.read_button = button(header, "刷新曲库", self.scan, accent=True)
         button(header, "AI 设置…", self.preferences, side="right")
+        self.batch_enrich_button = button(header, "批量识别曲库…", self.batch_identify, side="right", pad=px(6))
         self.summary = span(header, text="   刷新曲库后即可选歌")
 
         fields = line(page, 8)
@@ -72,7 +76,10 @@ class SmartPage:
         self.prompt.bind("<Return>", lambda _: self.preview())
         self.count = number(fields, "首数", 20, 100, px)
         button(fields, "智能生成", self.preview, accent=True, pad=px(8))
-        self.chips = line(page, 5)
+        chips_row = line(page, 5)
+        self.hotspots_button = button(chips_row, "AI 整理热词", self.generate_hotspots, side="right", pad=px(6))
+        self.chips = ttk.Frame(chips_row)
+        self.chips.pack(side="left", fill="x", expand=True)
         self.set_chips([])
 
         bar = line(page, 8)
@@ -92,7 +99,9 @@ class SmartPage:
         self.forward = button(nav, "下页", lambda: self.turn(1))
         self.results = results = ttk.Frame(bar)
         button(results, "曲库列表", self.show_library)
-        button(results, "新建歌单…", self.save, accent=True, side="right")
+        self.save_button = button(results, "新建歌单…", self.save, accent=True, side="right")
+        self.append_button = button(results, "追加到歌单…", self.append_to_playlist, side="right", pad=px(5))
+        self.export_button = button(results, "导出 M3U8…", self.export_m3u8, side="right", pad=px(5))
         button(results, "移出", self.remove, side="right", pad=px(5))
         self.outcome = span(results)
 
@@ -155,12 +164,19 @@ class SmartPage:
         elif self.mode.current() == 2:
             self.mode.current(0)
 
-    def set_chips(self, groups):
+    def set_chips(self, groups, hotspots=None):
         for child in self.chips.winfo_children():
             child.destroy()
-        examples = ("春节喜庆", "开车动感", "深夜放松")
-        for label in dict.fromkeys((*examples, *groups[:6])):
-            short = label if len(label) <= 8 else label[:7] + "…"
+        dynamic = [t.strip() for t in (hotspots or []) if isinstance(t, str) and t.strip()]
+        if dynamic:
+            items = list(dict.fromkeys(dynamic))[:9]
+            self.hotspots_button.configure(text="刷新 AI 热词")
+        else:
+            examples = ("春节喜庆", "开车动感", "深夜放松")
+            items = list(dict.fromkeys((*examples, *groups[:6])))
+            self.hotspots_button.configure(text="AI 整理热词")
+        for label in items:
+            short = label if len(label) <= 10 else label[:9] + "…"
             chip = ttk.Button(
                 self.chips, text=short, width=0, padding=self.px(5, 2),
                 command=lambda term=label: self.set_prompt(term),
@@ -195,6 +211,9 @@ class SmartPage:
         menu.add_separator()
         if self.plan:
             menu.add_command(label="移出预览", command=self.remove)
+            menu.add_command(label="新建歌单…", command=self.save)
+            menu.add_command(label="追加到已有歌单…", command=self.append_to_playlist)
+            menu.add_command(label="导出 M3U8…", command=self.export_m3u8)
         else:
             menu.add_command(label="设为参考曲", command=self.use_selected)
             menu.add_command(label="识别此曲特征…", command=lambda: self.identify_one(iid))
@@ -214,7 +233,7 @@ class SmartPage:
 
     def call(self, action, done=None, **kwargs):
         self.tools.request(
-            "mix", done, action=action, can_cancel=action in ("scan", "enrich", "preview", "curate"), **kwargs
+            "mix", done, action=action, can_cancel=action in ("scan", "enrich", "preview", "curate", "hotspots"), **kwargs
         )
 
     def set_config(self, cfg):
@@ -258,7 +277,7 @@ class SmartPage:
             return
         self.catalog, self.plan, self.query = None, None, ""
         self.filter.set("")
-        self.set_chips([])
+        self.set_chips([], [])
         self.show_library()
         self.summary.configure(text="   正在读取当前连接的曲库…")
         self.call(
@@ -271,9 +290,10 @@ class SmartPage:
             self.set_config(data["config"])
         self.read_button.configure(style="TButton")
         self.filter.configure(values=data["groups"])
-        self.set_chips(data["groups"])
+        self.set_chips(data["groups"], data.get("hotspots"))
         self.summary.configure(
             text=f"   曲库 {data['total']} 首  ·  AI 缓存 {data['cached']} 首"
+            + (f"  ·  含 BPM {data['with_bpm']} 首" if data.get("with_bpm") else "")
             + ("  ·  仅读取了部分曲目" if data["partial"] else "")
         )
         self.show_library()
@@ -293,7 +313,7 @@ class SmartPage:
         if not self.nav.winfo_manager():
             self.nav.pack(side="left", fill="x", expand=True, padx=self.px(0, 8))
         self.hint.configure(
-            text="输入「春节」等模糊词即可自动联想，右键歌曲可试听、设参考曲或移出。"
+            text="输入「春节」「120 BPM」「快节奏」等即可选歌。预览后可新建歌单、追加到已有歌单或导出 M3U8。"
         )
         self.enrich_button.configure(state="normal")
         self.draw((self.catalog or {}).get("songs", []))
@@ -359,6 +379,105 @@ class SmartPage:
         if rows := self.selected():
             self.call("detail", self.detail, song=rows[0]["id"])
 
+    def batch_identify(self):
+        if self.tools.busy or self.plan:
+            return
+        if not self.catalog:
+            self.tools.status("请先读取曲库。", True)
+            return
+        if not self.config.get("configured"):
+            self.preferences()
+            return
+
+        dlg, body, dismiss = self.dialog("批量识别曲库特征", 640, 380)
+        tools, px = self.tools, self.px
+        total = self.catalog.get("total", 0)
+        cached = self.catalog.get("cached", 0)
+        uncached = self.catalog.get("uncached", max(0, total - cached))
+        selected_ids = [self.visible[int(k)]["id"] for k in self.tree.selection()]
+        tools.heading(body, "批量识别 BPM、曲风与氛围特征")
+        tools.hint(body, f"曲库 {total} 首  ·  已缓存 {cached} 首  ·  未识别 {uncached} 首")
+        scope_var = tk.StringVar(dlg, value="library")
+        ttk.Radiobutton(
+            body, text="识别未标记曲库（自动跳过已缓存）", variable=scope_var, value="library",
+        ).pack(anchor="w")
+        ttk.Radiobutton(
+            body, text="仅识别当前选中曲目", variable=scope_var, value="ids",
+            state="normal" if selected_ids else "disabled",
+        ).pack(anchor="w", pady=px(4, 0))
+        limit_box = number(tools.line(body, 8), "本次最多识别", min(250, max(1, uncached or 250)), 2000, px)
+        limit = tk.StringVar(dlg, value=limit_box.get())
+        limit_box.configure(textvariable=limit)
+        batch_web = tk.BooleanVar(dlg, value=False)
+        ttk.Checkbutton(
+            body, variable=batch_web, state="normal" if self.config.get("web") else "disabled",
+            text="本次批量识别启用联网搜索（可能按次计费；不勾选则纯模型分批识别，更省更快）",
+        ).pack(anchor="w", pady=px(8, 0))
+        estimate = ttk.Label(body, style="Muted.TLabel", wraplength=px(590), justify="left")
+        estimate.pack(fill="x", pady=px(8, 0))
+        actions = tools.line(body, 6, True)
+        alert = ttk.Label(body, foreground="#b6213e")
+        alert.pack(fill="x", pady=px(4, 0))
+
+        def update_estimate(*_):
+            alert.configure(text="")
+            try:
+                limit_val = integer(limit_box, 2000)
+            except ValueError as exc:
+                estimate.configure(text="")
+                alert.configure(text=str(exc))
+                return
+            pool = uncached if scope_var.get() == "library" else len(selected_ids)
+            target = min(limit_val, pool) if pool else 0
+            cfg = self.config
+            use_web = bool(batch_web.get() and cfg.get("web"))
+            if use_web and cfg.get("provider") == "deepseek":
+                batch_size, reqs = 1, target * 2
+            else:
+                if use_web:
+                    batch_size = int(cfg.get("enrich_web_batch") or 10)
+                else:
+                    batch_size = int(cfg.get("enrich_batch") or 25)
+                reqs = (target + batch_size - 1) // batch_size if target else 0
+            estimate.configure(
+                text=f"约 {batch_size} 首/批 · 预计消耗 {reqs} 次请求 · 今日剩余 {cfg.get('remaining', 0)} 次\n"
+                "仅发送歌名/艺人/专辑/年份等文字资料，不修改音频文件，可随时取消续跑。"
+            )
+
+        def start():
+            try:
+                limit_val = integer(limit_box, 2000)
+            except ValueError as exc:
+                alert.configure(text=str(exc))
+                return
+            scope = scope_var.get()
+            if scope == "ids" and not selected_ids:
+                alert.configure(text="请先在表格中选曲。")
+                return
+            use_web = bool(batch_web.get() and self.config.get("web"))
+            dismiss()
+            self.call(
+                "prepare", self.run_prepared_batch, ids=selected_ids if scope == "ids" else [],
+                limit=limit_val, batch=True, scope=scope, use_web=use_web, on_failure=self.refresh_after_error,
+            )
+
+        traces = [(var, var.trace_add("write", update_estimate)) for var in (scope_var, limit, batch_web)]
+
+        def remove_traces(event):
+            if event.widget == dlg:
+                for var, trace in traces:
+                    var.trace_remove("write", trace)
+
+        dlg.bind("<Destroy>", remove_traces)
+        update_estimate()
+        button(actions, "开始识别", start, side="right", accent=True)
+        button(actions, "取消", dismiss, side="right", pad=px(6))
+
+    def run_prepared_batch(self, data):
+        if "config" in data:
+            self.set_config(data["config"])
+        self.call("enrich", self.enriched, token=data["token"], on_failure=self.refresh_after_error)
+
     def identify(self):
         if self.tools.busy or self.plan:
             return
@@ -421,6 +540,8 @@ class SmartPage:
     def enriched(self, result):
         self.set_config(result["config"])
         notice = f"已识别 {result['added']} 首，依据不足 {result['skipped']} 首。{result['error']}"
+        if result.get("added", 0) > 0 and not result.get("error"):
+            notice += " 可点「AI 整理热词」更新曲库热词。"
 
         def updated(data):
             if not data["songs"] and self.offset:
@@ -431,6 +552,40 @@ class SmartPage:
                 self.loaded(data, notice, bool(result["error"]))
 
         self.call("page", updated, query=self.query, offset=self.offset)
+
+    def generate_hotspots(self):
+        if self.tools.busy:
+            return
+        if not self.catalog:
+            self.tools.status("请先读取曲库。", True)
+            return
+        if not self.config.get("configured"):
+            self.preferences()
+            return
+        cfg = self.config
+        provider = cfg["provider"]
+        if not messagebox.askyesno(
+            "AI 整理曲库热词",
+            f"{PROVIDERS[provider][0]} · {cfg['model']}\n{cfg['base']}\n\n"
+            f"将汇总当前曲库（{self.catalog['total']} 首）的高频流派、已识别特征、艺人与节奏统计，"
+            "调用 1 次 AI 生成动态热词芯片。\n"
+            "仅发送高频统计词，不发送完整歌单、音频或文件路径。继续吗？",
+            parent=self.top, default="no",
+        ):
+            self.tools.status("已取消整理热词。")
+            return
+        self.call("hotspots", self.hotspots_ready, on_failure=self.refresh_after_error)
+
+    def hotspots_ready(self, data):
+        if not isinstance(data, dict):
+            raise ValueError("invalid hotspots")
+        if isinstance(data.get("config"), dict):
+            self.set_config(data["config"])
+        hotspots = data.get("hotspots") or []
+        if self.catalog is not None:
+            self.catalog["hotspots"] = hotspots
+        self.set_chips((self.catalog or {}).get("groups", []), hotspots)
+        self.tools.status(f"已根据曲库高频特征生成 {len(hotspots)} 个动态热词，点击即可填入搜索。")
 
     def preview(self):
         if self.tools.busy:
@@ -460,7 +615,7 @@ class SmartPage:
         )
         if automatic:
             total = self.catalog["total"]
-            chunk = cfg.get("curate_chunk", 450)
+            chunk = cfg.get("curate_chunk", 250)
             web = bool(cfg.get("web"))
             provider = cfg["provider"]
             batches = max(1, (total + chunk - 1) // chunk) + int(web and provider == "deepseek")
@@ -472,6 +627,7 @@ class SmartPage:
                 "将发送歌单描述和曲库资料（只发送歌名/艺人/年份/流派，不传音频和路径）。",
                 parent=self.top, default="no",
             ):
+                self.tools.status("已取消智能生成。")
                 return
         elif rule_mode:
             if not cfg.get("configured"):
@@ -484,6 +640,7 @@ class SmartPage:
                 "若描述中指定了数量，以描述为准。",
                 parent=self.top, default="no",
             ):
+                self.tools.status("已取消智能生成。")
                 return
         if self.plan:
             self.show_library()
@@ -495,25 +652,29 @@ class SmartPage:
             self.call("preview", self.generated, use_ai=rule_mode, fuzzy=not rule_mode, **args)
 
     def generated(self, result):
+        if not isinstance(result, dict):
+            raise ValueError("invalid plan")
         text, local = self.preview_request or (self.prompt.get().strip(), self.mode.current() != 2)
         self.preview_request = None
-        self.set_config(result["config"])
+        if isinstance(result.get("config"), dict):
+            self.set_config(result["config"])
         self.plan = result
         self.nav.pack_forget()
         self.results.pack(side="left", fill="x", expand=True, padx=self.px(0, 8))
+        self.results.lift()
         self.enrich_button.configure(state="disabled")
         self.sources_button.pack_forget()
-        rules = result["rules"]
+        rules = result.get("rules") or {"require": [], "prefer": [], "exclude": []}
         if result.get("mode") == "curate":
-            label = result.get("summary") or "AI 精选 · " + "、".join(rules["prefer"])
+            label = result.get("summary") or "AI 精选 · " + "、".join(rules.get("prefer") or [])
             if result.get("sources"):
                 self.sources_button.configure(text=f"联网来源 {len(result['sources'])} 条")
                 self.sources_button.pack(side="right")
         else:
             label = "   ".join(
-                title + " " + "、".join(rules[k])
+                title + " " + "、".join(values)
                 for k, title in (("require", "必须"), ("prefer", "偏好"), ("exclude", "排除"))
-                if rules[k]
+                if (values := rules.get(k) or [])
             )
         self.hint.configure(text=label or "按参考曲的共有特征选歌。")
         self.render_plan()
@@ -530,12 +691,15 @@ class SmartPage:
         self.draw(songs)
         n = len(songs)
         self.outcome.configure(
-            text=f"   选歌预览 {n} / {count} 首   ·   每位艺人最多 {self.plan['per_artist']} 首"
+            text=f"  预览 {n}/{count} 首 · 每位艺人最多 {self.plan['per_artist']} 首"
         )
-        self.tools.status(
-            (f"比目标少 {count - n} 首，可放宽条件或补充曲目特征。" if n < count else "")
-            + "双击查看特征和出处。确认新建前不会写入服务器。"
-        )
+        if self.plan.get("warning"):
+            self.tools.status(self.plan["warning"], True)
+        else:
+            self.tools.status(
+                (f"比目标少 {count - n} 首，可放宽条件或补充曲目特征。" if n < count else "")
+                + "双击查看特征和出处。确认新建或追加前不会写入服务器。"
+            )
 
     def remove(self):
         if not self.tools.busy and self.plan and (rows := self.selected()):
@@ -570,6 +734,97 @@ class SmartPage:
 
         self.call(
             "save", saved, name=name, token=self.plan["token"], ids=[r["id"] for r in self.visible]
+        )
+
+    def append_to_playlist(self):
+        if self.tools.busy or not self.plan:
+            return
+        if not self.visible:
+            self.tools.status("没有可追加的歌曲。", True)
+            return
+        self.call("playlists", self.choose_append_target)
+
+    def choose_append_target(self, lists):
+        if not isinstance(lists, list):
+            raise ValueError("invalid playlists")
+        if not lists:
+            self.tools.status("当前没有可写入的自建普通歌单，请先点「新建歌单…」。", True)
+            return
+
+        dlg, body, dismiss = self.dialog("追加到已有歌单", 540, 300)
+        self.tools.heading(body, "选择要追加的歌单")
+        self.tools.hint(body, "仅显示你创建的普通歌单，重复歌曲会自动跳过。")
+        combo = ttk.Combobox(
+            body, state="readonly",
+            values=[f"{p['name']}（{p.get('count', 0)} 首）" for p in lists],
+        )
+        combo.pack(fill="x", pady=self.px(8))
+        combo.current(0)
+
+        def done(data):
+            self.show_library()
+            skipped = int(data.get("skipped") or 0)
+            skip_note = f"（跳过重复 {skipped} 首）" if skipped else ""
+            self.tools.status(
+                f"已向「{data['name']}」追加 {data['added']} 首{skip_note}，现共 {data['total']} 首。"
+            )
+
+        def confirm():
+            target = lists[combo.current()]
+            dismiss()
+            if messagebox.askyesno(
+                "确认追加歌曲",
+                f"向「{self.tools.profile['label']}」的「{target['name']}」追加 {len(self.visible)} 首预览歌曲？\n"
+                "重复歌曲会自动跳过，保留当前预览顺序。",
+                parent=self.top, default="no",
+            ):
+                self.call(
+                    "append", done, token=self.plan["token"], playlist=target["id"],
+                    ids=[r["id"] for r in self.visible],
+                )
+
+        actions = self.tools.line(body, 5, True)
+        button(actions, "追加到所选歌单", confirm, accent=True, side="right")
+        button(actions, "取消", dismiss, side="right", pad=self.px(5))
+
+    def export_m3u8(self):
+        if self.tools.busy or not self.plan:
+            return
+        if not self.visible:
+            self.tools.status("没有可导出的歌曲。", True)
+            return
+        stem = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "", self.prompt.get().strip())
+        stem = " ".join(stem.split())[:40].rstrip(". ") or "智能歌单"
+        target = filedialog.asksaveasfilename(
+            title="导出 M3U8 歌单", initialfile=f"{stem}.m3u8", defaultextension=".m3u8",
+            filetypes=[("M3U8 歌单", "*.m3u8"), ("所有文件", "*.*")], parent=self.top,
+        )
+        if not target:
+            return
+        playlist_name = stem
+
+        def done(data):
+            if not isinstance(data, dict) or not isinstance(data.get("content"), str):
+                raise ValueError("invalid m3u8")
+            try:
+                Path(target).write_text(data["content"], encoding="utf-8", newline="\n")
+            except OSError as exc:
+                self.tools.status(f"导出失败：{exc}", True)
+                return
+            parts = []
+            for key, label in (
+                ("local_paths", "本机路径"), ("relative_paths", "相对路径"), ("fallback_paths", "回退名称"),
+            ):
+                if count := data.get(key):
+                    parts.append(f"{label} {count} 首")
+            self.tools.status(
+                f"已导出 {data['count']} 首至 {Path(target).name}"
+                + (f"（{'，'.join(parts)}）" if parts else "") + "。"
+            )
+
+        self.call(
+            "export_m3u8", done, token=self.plan["token"],
+            ids=[r["id"] for r in self.visible], name=playlist_name,
         )
 
     def dialog(self, title, width, height):
@@ -616,19 +871,22 @@ class SmartPage:
         dlg, body, dismiss = self.dialog("特征与出处", 680, 500)
         ai = data["ai"] or {}
         curated = data.get("curated") or {}
+        labels = {**LABELS, **(self.config.get("tag_labels") or {})}
         button(self.tools.line(body, 5, True), "关闭", dismiss, side="right")
         fields = [
             data["title"] + "  ·  " + data["artist"],
             data["album"],
             f"推荐理由    {curated['reason']}  ·  {curated['model']}" if curated else "",
-            "曲库标签及版本信息    " + ("、".join(data["native"]) or "暂无"),
-            data["source"] + "    " + ai.get("model", ""),
         ]
+        if data.get("bpm"):
+            fields.append(f"BPM    {data['bpm']}" + (f"（{data['bpm_source']}）" if data.get("bpm_source") else ""))
+        fields.append("曲库标签及版本信息    " + ("、".join(data["native"]) or "暂无"))
+        fields.append(data["source"] + "    " + ai.get("model", ""))
         if ai:
             fields.extend(
                 label + "    " + "、".join(ai["tags"][key])
-                for key, label in LABELS.items()
-                if ai["tags"].get(key)
+                for key, label in labels.items()
+                if key != "bpm" and ai["tags"].get(key)
             )
             fields.append("AI 结果仅供参考，保存在本机，不修改音频标签。")
         links = self.tools.line(body, 6, True)
@@ -659,13 +917,19 @@ class SmartPage:
 
     def settings(self, cfg):
         self.set_config(cfg)
+        web_providers = tuple(cfg.get("web_providers") or ("responses", "deepseek", "minimax", "minimax_cn"))
+        minimax_hint = (
+            "开启联网后将调用 MiniMax Responses API 服务端 web_search 工具（可能按次计费）。"
+            "已自动采用低思考深度提速；大曲库也可选 MiniMax-M4-Highspeed。"
+            "主题选歌默认联网，批量识别曲库时可单独勾选是否联网。"
+        )
         dlg, body, dismiss = self.dialog("智能歌单 · AI 设置", 690, 550)
         px, tools = self.px, self.tools
         tools.heading(body, "选择 AI 服务")
         tools.hint(
             body,
-            "仅当前连接生效，调用前会请你确认。DeepSeek 和 OpenAI Responses 支持联网检索。\n"
-            "MiniMax、Gemini 和 Chat 直接按曲库语义精选，不联网检索。",
+            "仅当前连接生效，调用前会请你确认。MiniMax、DeepSeek 和 OpenAI Responses 支持联网检索。\n"
+            "Gemini 和 Chat 直接按曲库语义精选，不联网检索。",
         )
         provider = ttk.Combobox(
             tools.line(body), state="readonly", values=[v[0] for v in PROVIDERS.values()]
@@ -710,11 +974,13 @@ class SmartPage:
             model.configure(state="readonly" if code == "deepseek" else "normal", values=choices)
             model.set(cfg["model"] if same else choices[0])
             secret.delete(0, "end")
-            web.set(same and cfg["web"])
-            allow.configure(state="normal" if code in ("responses", "deepseek") else "disabled")
+            web.set(bool(same and cfg.get("web") and code in web_providers))
+            allow.configure(state="normal" if code in web_providers else "disabled")
             info.configure(
                 text={
                     "deepseek": "开启后，精选歌单先检索一次主题，再分批选歌。单曲特征识别每首最多请求两次。搜索另计费。",
+                    "minimax": minimax_hint,
+                    "minimax_cn": minimax_hint,
                     "responses": "联网检索需要模型支持 web_search，并在回复中提供可点击的来源。",
                     "chat": "请填写可信的 HTTPS 基础地址（不含 /chat/completions）和模型。仅支持文本推断。",
                 }.get(code, "此模式使用文本推断，不提供联网出处。")
@@ -805,7 +1071,7 @@ class SmartPage:
 
                 def cleared(_):
                     self.catalog = None
-                    self.set_chips([])
+                    self.set_chips([], [])
                     self.read_button.configure(style="Accent.TButton")
                     self.set_seeds([])
                     self.show_library()

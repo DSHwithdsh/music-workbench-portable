@@ -204,7 +204,10 @@ class Tools:
                 finish()
                 self.status("操作完成")
                 if callback:
-                    callback(data)
+                    try:
+                        callback(data)
+                    except Exception as exc:
+                        self.status(f"界面更新失败（{type(exc).__name__}），请重试。", True)
 
         def failed(error):
             if not self.closed:
