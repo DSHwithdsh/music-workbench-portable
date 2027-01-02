@@ -1,5 +1,17 @@
 # Music 工作台维护交接
 
+## Windows x64 0.4.6 已发布
+
+[正式版 v0.4.6+windows](https://github.com/DSHwithdsh/music-workbench-portable/releases/tag/v0.4.6%2Bwindows) · [源码 9340797](https://github.com/DSHwithdsh/music-workbench-portable/commit/93407973e0020bbcfbe4a723a354ab2ded850565) · [公开附件清单](validation/releases/v0.4.6+windows.json) · [Windows 11 本地验收](validation/windows/v0.4.6-release.json) · [本版更新日志](CHANGELOG-v0.4.6.md)
+
+- **局域网发现与智能歌单**　Navidrome 连接弹窗可扫描局域网并填入地址和名称，账号和密码仍需手动填写。智能歌单界面精简为 3 行，支持无缓存时的模糊场景联想、联网检索与 AI 精选，保留原有的 `'smart'` 加密配置和 `mw_traits` 特征缓存。
+- **窗口与界面**　工作台改为单实例，重复启动时唤醒已有窗口。Navidrome 曲库改为独立非模态窗口，优化从全屏游戏切回时的前台 Z 序恢复。各页简化说明并新增「功能导览」，设置页与「标签与歌词」通过 `TemplatePicker` 提供可视化命名模板组合与字段拼接。
+- **测试修复**　修复了 `test_service_manager.py` 中的 mock。服务管理测试通过 35 项，跳过 1 项，错误 0 项。
+
+**Windows 11 验收**　0.4.5 → 0.4.6 升级保留配置（`settings_preserved: true`）。安装版和便携版各运行 181 项冻结测试（各跳过 1 项），源码运行 324 项（跳过 2 项）。冻结版单实例冒烟测试仅出现一个窗口（`second_exit: 0`，`first_exit: 0`）。Navidrome 扩展包（`ext`）SHA-256 为 `5fc23b7f…06a6a3c`。
+
+**待外部复核**　Windows 11 ↔ Mac mini 跨机 SMB（WinError 65）、标准用户交互式 UAC 部署、手动从以管理员权限运行的全屏游戏切回工作台，以及实际调用付费大模型（LLM）服务商的联网检索 API。
+
 ## Windows x64 0.4.5 已发布
 
 [正式版](https://github.com/DSHwithdsh/music-workbench-portable/releases/tag/v0.4.5%2Bwindows) · [源码 9182af6](https://github.com/DSHwithdsh/music-workbench-portable/commit/9182af6b164cad049e010266c4406e147acb6f28) · [公开附件清单](validation/releases/v0.4.5+windows.json) · [Windows 11 本地验收](validation/windows/v0.4.5-release.json) · [本版更新日志](CHANGELOG-v0.4.5.md)
